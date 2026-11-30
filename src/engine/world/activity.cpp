@@ -294,8 +294,13 @@ int range_if_visible(const World& world, ObjId item_id, ObjId other_id) {
     const ShapeInfo* info = world.shape_info(other->shape);
     const int height = info ? info->footpad_z : 0;
     if (height > 1) to.z = (to.z + (height - 1) * 8) & 0xFF;
-    const SweepResult r = sweep(world, item->shape, item_id, from, to, kSweepNoGround);
-    if (r.blocker != other_id && r.blocker != 0) return 0;
+    // `other` is the sweep's goal: seen only when it is met, and before any
+    // other item (two bytes of the search the collision callback sets).
+    // Meeting nothing is not seeing it: from an NPC to itself (the mover is
+    // ignored) the answer is 0 (No Regret's golden spider mine relies on it,
+    // its issue #6).
+    const SweepResult r = sweep(world, item->shape, item_id, from, to, kSweepNoGround, 0, other_id);
+    if (!r.goal_hit || !r.goal_first) return 0;
     int distance = std::max({std::abs(static_cast<std::int16_t>(from.x - to.x)),
                              std::abs(static_cast<std::int16_t>(from.y - to.y)), std::abs(from.z - to.z)}) / 16;
     if (distance & 0xF) ++distance;

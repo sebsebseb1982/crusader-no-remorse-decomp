@@ -37,7 +37,7 @@ bool sees_controlled(const World& world, const AnimDat& anims, ObjId npc, bool l
 // Item::I_getRangeIfVisible (1130:1C01): a sweep with `item`'s shape from
 // it to `other` (raised by (footpad height - 1) * 8) meets `other` first:
 // the distance / 16 (rounded up when its low four bits are set), when under
-// 49; else 0.
+// 49; else 0, also when it meets nothing (an item and itself).
 int range_if_visible(const World& world, ObjId item, ObjId other);
 
 // CRUSADER_1138_2daf: a shot by the controlled NPC wakes the NPCs on screen

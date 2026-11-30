@@ -3712,6 +3712,13 @@ void test_security_camera(const std::filesystem::path& data) {
         if (in_view) w.move_item(1, cam->x + 256, cam->y + 256, 0);
         else w.move_item(1, cam->x - 64, cam->y + 400, 0);
         const int range = range_if_visible(w, kCamera, 1);
+        // Seeing is meeting `other` in the sweep: no NPC sees itself (the
+        // port took a sweep that met nothing for a sight, No Regret issue #6).
+        int self_seen = 0;
+        w.for_each([&](const Item& i) {
+            if (is_npc_id(i.id) && !i.off_map && !i.parent && range_if_visible(w, i.id, i.id) != 0) ++self_seen;
+        });
+        CHECK(self_seen == 0);
         std::set<int> frames;
         bool beep = false;
         for (int f = 0; f < 600; ++f) {
