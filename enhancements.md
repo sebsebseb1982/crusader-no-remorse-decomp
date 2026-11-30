@@ -92,7 +92,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | CAMERA FOLLOW / SUIVI CAMERA | Toggles camera follow | `followplayer` |
 | 3D LIGHTING / ECLAIRAGE 3D | Lights the world in 3D, with shadows (section 7d) | `lighting` |
 | VOLUMETRIC SMOKE / FUMEE 3D | With the 3D lighting: smoke of explosions and shots, steam of liquids (section 7d); on by default | `volumetricsmoke` |
-| FLASHLIGHT / LAMPE TORCHE | With the 3D lighting: the Silencer's lamp lights in front of him (section 7d); on by default, L or the controller's FLASHLIGHT action (LT) switches it in play | `flashlight` |
+| FLASHLIGHT / LAMPE TORCHE | With the 3D lighting: the Silencer's lamp lights in front of him (section 7d); on by default, L or the controller's FLASHLIGHT action (Select) switches it in play | `flashlight` |
 | CEILING LIGHTS / PLAFONNIERS | With the 3D lighting: lamps under the rooms' ceilings light them, placed by hand room by room (section 7d); on by default | `ceilinglights` |
 | AMBIENT LIGHT / LUMIERE AMBIANTE | With the 3D lighting: how bright the scene stays where no lamp reaches, 0 to 100 % by 5 (left / right); 85 % by default | `ambientlight` |
 
@@ -132,7 +132,7 @@ Only `STATIC/ANIM.DAT`, `STATIC/WPNOVLAY.DAT` and entry 1 of `STATIC/SHAPES.FLX`
 | FRONT ROLL / ROULADE AVANT | Ctrl + Up (Ctrl with an absolute keypad key): the front roll (action 5); running straight on, it replaces the run at once, and it can be turned while it plays. Ctrl + Up no longer jumps (keypad / and Tab still do) | `frontroll` |
 | CROUCHED STEPS / PAS ACCROUPIS | Kneeling: Alt + Up / Down / Left / Right (gray Home, End, Del, PgDn; keypad 7 and 9 with Num Lock on) step forward, back, left, right (0x34, 0x33, 0x35, 0x1B) | `crouchedsteps` |
 
-Under the panel, two lines recall the keys: CTRL + UP: FRONT ROLL / CTRL + HAUT : ROULADE AVANT, then KNEELING, ALT + ARROWS: STEPS / ACCROUPI, ALT + FLECHES : PAS. The controller screen has a FRONT ROLL / ROULADE AVANT action (Ctrl + Up), unassigned by default; its panel reaches y 477 for that row.
+Under the panel, two lines recall the keys: CTRL + UP: FRONT ROLL / CTRL + HAUT : ROULADE AVANT, then KNEELING, ALT + ARROWS: STEPS / ACCROUPI, ALT + FLECHES : PAS. The controller screen has a FRONT ROLL / ROULADE AVANT action (Ctrl + Up), unassigned by default.
 
 `noregret` (a path, kept as written, case and spaces included) is never written by the port.
 
@@ -179,6 +179,7 @@ Each controller input is **translated into a key, or a key combination, of the o
 | SELECT / SELECTIONNER | `s` (selection mode, then next item) |
 | FORWARD / BACKWARD / TURN LEFT / TURN RIGHT | ↑ / ↓ / ← / → |
 | FLASHLIGHT / LAMPE TORCHE | `l` (port key: the Silencer's lamp, section 7d) |
+| DETONATE BOMB / FAIRE EXPLOSER | `b` (sets off the detpacs; issue #44) |
 
 ### 2.3 Configurable inputs (24)
 - 12 buttons: A, B, X, Y, LB, RB, LT, RT, left stick click (L3), right stick click (R3), Start, Select.
@@ -193,12 +194,12 @@ Each controller input is **translated into a key, or a key combination, of the o
 | X | Enter |
 | Y | Next weapon |
 | LB / RB | Roll left / right |
-| LT | Flashlight |
+| LT | Detonate bomb |
 | RT | Fire |
 | L3 | Run |
 | R3 | Crouch / stand |
 | Start | Menu |
-| Select | None |
+| Select | Flashlight |
 | Left stick ↑ / ↓ | Forward / backward |
 | Left stick ← / → | Step left / right |
 | Right stick ← / → | Turn left / right |
@@ -472,7 +473,7 @@ The original draws flat sprites under a fixed light. With this option the world 
 - Flashes, explosions and shots (sprites) light the surface under them.
 - Firearms flash at the muzzle: each shot of the BA-40, BA-41, RP-22, RP-32, SG-A1, AC-88 and GL-303, the player's or an enemy's, lights a warm flash at the end of the gun for a fifteenth of a second, which lights the shooter and the walls around; the shooter, the player or an enemy, casts its shadow behind it, on the floor and the walls. Where a bullet lands, the spark gives only a small light. Energy weapons and rockets need no flash: their shot glows by itself from the muzzle on.
 - The Silencer carries a lamp (FLASHLIGHT / LAMPE TORCHE option, on by default): a beam from his chest the way he faces, tipped down, that lights the floor and what stands in front of him (a cone of 40 degrees, full within 23). He never shadows it himself.
-- **L** switches the lamp on or off in play, the same setting as the option (saved); Ctrl+L stays the cheat. On the controller, the FLASHLIGHT action sends L; it is on **LT** by default. Without the 3D lighting, L does nothing, as in the original.
+- **L** switches the lamp on or off in play, the same setting as the option (saved); Ctrl+L stays the cheat. On the controller, the FLASHLIGHT action sends L; it is on **Select** by default (LT sets off the detpacs). Without the 3D lighting, L does nothing, as in the original.
 - Ceiling lights (CEILING LIGHTS / PLAFONNIERS option, on by default): the original draws no ceiling, and its rooms have only the light painted in their sprites. Lamps placed by hand under each room's ceiling, a plan per mission (editable JSON next to the executable: `ceiling_lights/mapNNN.json` for the lamps, `ceiling_lights/kinds.json` for their kinds' colour, strength, reach and how much they lower the ambient light; read at start-up, a mod's own `ceiling_lights/` first; tools/lights/README.md), few and strong (some 1150 units apart, far reaching), light the floor in wide pools and the walls near them, and make crates, desks, machines and people cast long, dark shadows; round them the ambient light is much lower, so that the room is lit by its lamps. They are not drawn: the ceiling is not. Warm white in offices and quarters, cold white tubes in labs, corridors and machine rooms, orange sodium in stores and docks. Closets and recesses, the outside and the rooms that a radioactive pool already lights get none. So far: missions 1 to 15, their variant maps included.
 - The rest of the scene keeps most of its light (AMBIENT LIGHT / LUMIERE AMBIANTE option, 85 % of its light by default), so the game stays readable. Lower, the lamps stand out more; 100 does not darken the scene at all.
 

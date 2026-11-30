@@ -136,9 +136,13 @@ void check_config() {
               "config ambientlight round trip");
         check(GameConfig::parse("ambientlight=150\r\n").ambient_light == 100, "config ambientlight clamped");
     }
-    // The controller's left trigger switches the lamp (L) by default.
-    check(PadSettings{}.buttons[kPadLeftTrigger] == kPadFlashlight && kPadActions[kPadFlashlight].scancode == 0x26,
-          "pad left trigger: flashlight");
+    // By default the controller's left trigger sets off the detpacs (B, issue #44)
+    // and Select switches the lamp (L).
+    check(PadSettings{}.buttons[kPadLeftTrigger] == kPadDetonate && kPadActions[kPadDetonate].scancode == 0x30 &&
+              kPadActions[kPadDetonate].ascii == 'b',
+          "pad left trigger: detonate");
+    check(PadSettings{}.buttons[kPadBack] == kPadFlashlight && kPadActions[kPadFlashlight].scancode == 0x26,
+          "pad select: flashlight");
     // "viewzoom" (port addition): hundredths, whole values keep their old file form, x1.5 is new.
     check(GameConfig::parse("irq=7\r\n").view_zoom_pct == 200 && GameConfig::parse("lighting=true\r\n").view_zoom_pct == 0,
           "config viewzoom default x2 for a fresh install, else auto");

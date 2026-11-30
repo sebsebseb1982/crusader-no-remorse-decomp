@@ -34,6 +34,8 @@ enum PadActionId : int {
     // Port addition: Ctrl + up, No Regret's front roll when its moves are on
     // (engine/world/no_regret_moves.hpp), the original's jump otherwise.
     kPadFrontRoll,
+    // B, the detpacs set off (issue #44).
+    kPadDetonate,
     kPadActionCount,
 };
 
@@ -65,6 +67,7 @@ constexpr std::array<PadAction, kPadActionCount> kPadActions = {{
     {"TURN RIGHT", 0x4D, true, 0},
     {"FLASHLIGHT", 0x26, false, 'l'},
     {"FRONT ROLL", 0x48, true, 0, kScCtrl},
+    {"DETONATE BOMB", 0x30, false, 'b'},
 }};
 
 // The inputs of the controller, in the order of PadSettings::buttons: the
@@ -112,12 +115,12 @@ struct PadSettings {
         b[kPadY] = kPadNextWeapon;
         b[kPadLeftBumper] = kPadRollLeft;
         b[kPadRightBumper] = kPadRollRight;
-        b[kPadLeftTrigger] = kPadFlashlight;
+        b[kPadLeftTrigger] = kPadDetonate;
         b[kPadRightTrigger] = kPadFire;
         b[kPadLeftStick] = kPadRun;
         b[kPadRightStick] = kPadCrouch;
         b[kPadStart] = kPadMenu;
-        b[kPadBack] = kPadNone;
+        b[kPadBack] = kPadFlashlight;
         // Left stick: forward / backward, step aside left / right. Right stick
         // left / right turn (so it no longer moves the mouse sideways), up / down
         // keep the aim; the d-pad uses the inventory and the medkit.
