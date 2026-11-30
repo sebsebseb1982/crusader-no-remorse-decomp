@@ -136,6 +136,22 @@ void check_config() {
               "config ambientlight round trip");
         check(GameConfig::parse("ambientlight=150\r\n").ambient_light == 100, "config ambientlight clamped");
     }
+    // "lightingquality" (port addition, issue #35): medium by default, written
+    // only when changed, low / high read back, anything else medium.
+    {
+        GameConfig quality = GameConfig::parse("irq=7\r\n");
+        check(quality.lighting_quality == 1 && quality.text().find("lightingquality") == std::string::npos,
+              "config lightingquality default medium");
+        quality.lighting_quality = 0;
+        check(quality.text().find("lightingquality=low") != std::string::npos &&
+                  GameConfig::parse(quality.text()).lighting_quality == 0,
+              "config lightingquality low round trip");
+        quality.lighting_quality = 2;
+        check(quality.text().find("lightingquality=high") != std::string::npos &&
+                  GameConfig::parse(quality.text()).lighting_quality == 2,
+              "config lightingquality high round trip");
+        check(GameConfig::parse("lightingquality=ultra\r\n").lighting_quality == 1, "config lightingquality unknown");
+    }
     // By default the controller's left trigger sets off the detpacs (B, issue #44)
     // and Select switches the lamp (L).
     check(PadSettings{}.buttons[kPadLeftTrigger] == kPadDetonate && kPadActions[kPadDetonate].scancode == 0x30 &&

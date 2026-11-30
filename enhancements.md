@@ -91,6 +91,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | SMOOTHING / LISSAGE | Bilinear filtering of the picture | `smoothscaling` |
 | CAMERA FOLLOW / SUIVI CAMERA | Toggles camera follow | `followplayer` |
 | 3D LIGHTING / ECLAIRAGE 3D | Lights the world in 3D, with shadows (section 7d) | `lighting` |
+| LIGHTING QUALITY / QUALITE ECLAIRAGE | With the 3D lighting: LOW (old GPUs: shadows found at half resolution, coarser smoke), MEDIUM, HIGH (smoother soft shadows, the lamps' shadows soft too, finer smoke and steam); Enter cycles, left / right step; MEDIUM by default (section 7d) | `lightingquality` |
 | VOLUMETRIC SMOKE / FUMEE 3D | With the 3D lighting: smoke of explosions and shots, steam of liquids (section 7d); on by default | `volumetricsmoke` |
 | FLASHLIGHT / LAMPE TORCHE | With the 3D lighting: the Silencer's lamp lights in front of him (section 7d); on by default, L or the controller's FLASHLIGHT action (Select) switches it in play | `flashlight` |
 | CEILING LIGHTS / PLAFONNIERS | With the 3D lighting: lamps under the rooms' ceilings light them, placed by hand room by room (section 7d); on by default | `ceilinglights` |
@@ -476,6 +477,11 @@ The original draws flat sprites under a fixed light. With this option the world 
 - **L** switches the lamp on or off in play, the same setting as the option (saved); Ctrl+L stays the cheat. On the controller, the FLASHLIGHT action sends L; it is on **Select** by default (LT sets off the detpacs). Without the 3D lighting, L does nothing, as in the original.
 - Ceiling lights (CEILING LIGHTS / PLAFONNIERS option, on by default): the original draws no ceiling, and its rooms have only the light painted in their sprites. Lamps placed by hand under each room's ceiling, a plan per mission (editable JSON next to the executable: `ceiling_lights/mapNNN.json` for the lamps, `ceiling_lights/kinds.json` for their kinds' colour, strength, reach and how much they lower the ambient light; read at start-up, a mod's own `ceiling_lights/` first; tools/lights/README.md), few and strong (some 1150 units apart, far reaching), light the floor in wide pools and the walls near them, and make crates, desks, machines and people cast long, dark shadows; round them the ambient light is much lower, so that the room is lit by its lamps. They are not drawn: the ceiling is not. Warm white in offices and quarters, cold white tubes in labs, corridors and machine rooms, orange sodium in stores and docks. Closets and recesses, the outside and the rooms that a radioactive pool already lights get none. So far: missions 1 to 15, their variant maps included.
 - The rest of the scene keeps most of its light (AMBIENT LIGHT / LUMIERE AMBIANTE option, 85 % of its light by default), so the game stays readable. Lower, the lamps stand out more; 100 does not darken the scene at all.
+
+**Quality and performance** (LIGHTING QUALITY / QUALITE ECLAIRAGE option, No Remorse issue #35)
+- MEDIUM is the lighting as described here. LOW is for old GPUs: the shadows are found once for each 2 x 2 block of pixels, then spread over the pixels of the same surface (the lighting itself stays per pixel, bumps included), the soft shadows with 4 points of the source instead of 12, the smoke sampled at 4 points along each view ray instead of 8 with two octaves of noise instead of three. HIGH spends more: 24 points for the soft shadows (smoother penumbrae, no grain), the lamps get a small round source so that their shadows soften with distance too, the smoke is sampled at 16 points with a fourth octave of finer detail, and the steam is lit at each point instead of at its centre.
+- On the acid lake of mission 7 at 640 x 480 (RTX 4080), the GPU shades a frame in about 0.7 ms at LOW, 1.8 ms at MEDIUM, 2.7 ms at HIGH. On the processor (no OpenGL 3.3), LOW and HIGH change the points and the smoke, not the resolution of the shadows.
+- **F11** in play (or `--perf` at start) shows where a frame's time goes, in the top left corner, averaged over half a second: frames per second and the worst frame; the game's update (GAME), the world drawn (DRAW), the lighting (LIGHT) and the picture shown (SHOW, which includes the wait for the screen's refresh when vsync is on); then the lighting step by step: the world's pixels recorded (CAPTURE), the lights, occluders and smoke found (GATHER), the frame and its tiles' lists built for the GPU (PREPARE) or the shading on the processor (PROCESSOR), the GPU's part (SEND the data, SHADE, READ the picture back), what it had to light (LIGHTS, BOXES, PUFFS, TILE: the most lights a 32 x 32 tile has), the view's size, the quality and the GPU. A screenshot of it says what to make faster.
 
 **Shadows**
 - Item boxes cast shadows, cut by their sprites: railings, grids and bodies cast their outline; the liquids' glow, spread over their surface, casts soft ones. A light is never shadowed by the item that gives it, except a muzzle flash, whose shooter casts its shadow; lasers, electrified floors and flat items (floors, grates, mats) cast none.
@@ -868,6 +874,7 @@ The original reads much of its data from the CD and needs it in the drive. The p
   - `--size WxH`, `--scroll DX DY`, `--walk`, `--fire`, `--use ID`;
   - `--menu`, `--menu-load`, `--menu-credits`, `--menu-options`, `--menu-gamepad`, `--menu-new`, `--movie NAME`, `--movie-overlay NAME`;
   - `--debug-title`: diagnostics in the window title (FPS, processes, missing intrinsics…).
+  - `--perf`: the performance overlay from the start (F11 in play; section 7d).
   - `--offline`: no update notice nor news for this run; `--check-online`: fetches them, prints what the menu would show and exits; `--online-from DIR` (with `--online-ask`, `--menu-news`): reads `DIR/release.json` and `DIR/news.json` instead of the network (section 12c). `--port-version V`: the program believes it is version V (to test the update notice and the install with `--online-from`, whose DIR then also holds the release's archive and `SHA256SUMS`, found by name); `--install-update DIR`: installs the latest release from the network into the folder DIR, prints the steps and exits.
 - Bundled tools: `shapeview`, `mapview` (shape and map viewers), `shapedump`, `sortcheck`, `ucsmoke` (runs the scripts of every map and reports missing intrinsics), `useprobe`, `diffcheck` (runs the original routines in an emulator and compares them with the port).
 
@@ -909,6 +916,7 @@ The original reads much of its data from the CD and needs it in the drive. The p
 | `volumetricsmoke` | true | `false` |
 | `flashlight` | true; a fresh install: false | always |
 | `ambientlight` | 85, clamped to 0..100 | ≠ 85 |
+| `lightingquality` | `medium` (`low`, `medium`, `high`; anything else medium) | ≠ medium |
 | `language` | empty (AUTO) | a language folder is picked: its id (`fr`, `en`, `pt-br`...) |
 | `checkupdates` | none (the main menu asks) | answered: `true` or `false` (section 12c) |
 | `newsseen` | empty | the ids of the news read (hex, comma separated, the last 64) |

@@ -16,7 +16,9 @@
 //   view fills the screen, "zoom" (GameConfig::view_zoom): auto, then pixels
 //   of 1 to 4 screen pixels, "lissage" (GameConfig::smooth_scaling):
 //   bilinear filtering, and "suivi camera" (GameConfig::follow_player): the
-//   controlled NPC stays at the centre of the screen;
+//   controlled NPC stays at the centre of the screen, then the 3D lighting
+//   and its options, "qualite eclairage" (GameConfig::lighting_quality:
+//   basse, moyenne, haute) among them;
 // - "effets": "impacts" (GameConfig::impact_marks): shots mark the scenery,
 //   "sang" (GameConfig::blood_marks, gore_mode): off, the wounded
 //   bleed on it, or "gore": much more, and "douilles" (GameConfig::casings):
@@ -50,7 +52,7 @@
 // rows. Keys: up / '8' and down / '2' change row, Enter opens or toggles,
 // Escape (or "retour") goes back from a page to the first one, with the
 // page's row focused, and closes the window from the first one. Left / right
-// adjust vibration intensity and the ambient light. Mouse: pressing a row
+// adjust vibration intensity, the lighting quality and the ambient light. Mouse: pressing a row
 // focuses and activates it. While the controller screen is open it gets every event.
 
 #include "core/font.hpp"
@@ -87,7 +89,7 @@ public:
         // Controls.
         Pad, Directional, Aim, Draw, PreciseAim, Run, Vibration, VibrationIntensity,
         // Display.
-        Native, Zoom, Smooth, Follow, Lighting, Smoke, Flashlight, CeilingLights, Ambient,
+        Native, Zoom, Smooth, Follow, Lighting, LightingQuality, Smoke, Flashlight, CeilingLights, Ambient,
         // Effects.
         Impact, Blood, Casings, BarrelLeaks, GlassDebris,
         // Game.
@@ -127,7 +129,7 @@ public:
     // The row of `entry` on the page shown, -1 when it is not there.
     int row_of(Entry entry) const;
     // Whether `entry` is greyed and does nothing: the 3D lighting's options
-    // (smoke, flashlight, ceiling lights, ambient light) while it is off.
+    // (quality, smoke, flashlight, ceiling lights, ambient light) while it is off.
     bool inactive(Entry entry) const;
     const GamepadScreen* gamepad() const { return pad_.get(); }
     Rect row_rect(int row) const;

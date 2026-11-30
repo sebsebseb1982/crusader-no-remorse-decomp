@@ -80,9 +80,33 @@ struct PointLight {
 bool beam_meets(const Vec3& lo, const Vec3& hi, const Vec3& o, const Vec3& c, float ax, float ay);
 
 // Points of a spread source a shadow is tested against (PointLight::area_x):
-// the first kAreaFirst, then the others only where those disagree.
+// the first kAreaFirst, then the others only where those disagree. These are
+// the medium quality's; LightingQualityParams gives each quality's, never
+// more than kMaxAreaSamples (a bit each in a 32-bit mask).
 constexpr int kAreaSamples = 12;
 constexpr int kAreaFirst = 4;
+constexpr int kMaxAreaSamples = 32;
+
+// How much work the lighting does for its picture (GameConfig::
+// lighting_quality, No Remorse issue #35): low for old GPUs, high for those
+// that have time to spare.
+enum class LightingQuality : std::uint8_t { kLow, kMedium, kHigh };
+
+// What a quality changes. Medium is the lighting as it was before qualities.
+struct LightingQualityParams {
+    int area_samples = kAreaSamples;  // soft shadows: points of a spread source (seen_share)
+    int area_first = kAreaFirst;      // of which tested first
+    int smoke_steps = 8;              // samples along a view ray through a puff (a steam's: half)
+    int smoke_octaves = 3;            // of the smoke's noise (smoke_noise)
+    bool steam_lit_per_step = false;  // a liquid's steam lit at each sample, not at its centre
+    // Lamps (point lights) given a small round source of this half size, so
+    // that their shadows are soft too (0: points, hard shadows).
+    float lamp_size = 0;
+    // GPU: the shadows found at one pixel of each 2 x 2 block, then spread to
+    // the others of the same surface (the lighting itself stays per pixel).
+    bool half_res_shadows = false;
+};
+LightingQualityParams lighting_quality_params(LightingQuality quality);
 
 // `pos` (lighting space) moved along `ahead` (unit, level) out of the box of
 // `item` (TYPEFLAG footpads), a little beyond its face, when it is in it; as
@@ -102,6 +126,7 @@ struct LightingOptions {
     bool player_lamp = true;     // the Silencer's lamp (item 1): a beam in front of him
     bool smoke = true;           // explosions and shots leave smoke, broken electric things smoulder
     bool liquids = true;         // liquids glow green and steam (the steam with smoke)
+    LightingQuality quality = LightingQuality::kMedium;
     bool show_normals = false;
     // Turned camera (reproject).
     float yaw = 0, pitch = 0;
@@ -174,6 +199,7 @@ struct LitFrame {
     // lights reaching each puff.
     static constexpr int kTile = 32, kTileHeader = 6;
     int tiles_x = 0;
+    int max_tile_lights = 0;  // the most lights a tile has (diagnostics)
     std::vector<std::int32_t> tiles;
     // 16 floats a puff (PuffState: centre, radius, density, heat, grey, seed, time, feature, emit, 0;
     // first and count of the lights reaching it in `tiles`, 0, 0), far to near.
@@ -198,6 +224,25 @@ public:
     // The lit frame in `argb` (0xAARRGGBB). False on failure: the caller
     // shades it itself.
     virtual bool shade(const LitFrame& frame, std::uint32_t* argb) = 0;
+    // Where the last shade's time went, in milliseconds: handing the frame
+    // over, the shaders running (waited for), reading the picture back.
+    struct Times {
+        double upload = 0, draw = 0, readback = 0;
+    };
+    virtual Times last_times() const { return {}; }
+};
+
+// Where the time of the last lit frame went, in milliseconds (the game's
+// performance overlay, lightview --bench), and what it had to light.
+struct LightingTimes {
+    double capture = 0;  // the world's pixels recorded (capture)
+    double gather = 0;   // lights, occluders, smoke found (shade)
+    double prepare = 0;  // GPU: the frame and its tiles' lists built
+    double cpu = 0;      // processor: the shading itself
+    LightingGpu::Times gpu;
+    bool used_gpu = false;
+    std::size_t lights = 0, boxes = 0, puffs = 0;
+    int max_tile_lights = 0;
 };
 
 class WorldLighting {
@@ -210,6 +255,8 @@ public:
     // Shade on this GPU (null: on the processor).
     void set_gpu(LightingGpu* gpu) { gpu_ = gpu; }
     bool used_gpu() const { return used_gpu_; }
+    // Where the time of the last capture and shade went.
+    const LightingTimes& times() const { return times_; }
 
     // The world just drawn on `screen` from `list` (in draw order), with the
     // view's top-left corner at (view_left, view_top), at game tick `ticks`
@@ -323,6 +370,8 @@ private:
     const AnimDat* anims_;
     LightingGpu* gpu_ = nullptr;
     bool used_gpu_ = false;
+    LightingTimes times_;
+    LightingQualityParams quality_;  // the last shade's
     std::unique_ptr<Pool> pool_;
     std::unordered_map<const ShapeFrame*, std::unique_ptr<Decoded>> decoded_;
 
@@ -405,10 +454,10 @@ private:
     std::unordered_map<std::uint32_t, std::optional<AnimPose>> anim_of_frame_;
 };
 
-// The smoke's noise (value noise, three octaves), shared with the shaders:
-// 0..1 at lighting-space point p for a puff of seed `seed` at time t, with
-// features of about `feature` units.
-float smoke_noise(const Vec3& p, float seed, float t, float feature);
+// The smoke's noise (value noise, three octaves; two to four with `octaves`),
+// shared with the shaders: 0..1 at lighting-space point p for a puff of seed
+// `seed` at time t, with features of about `feature` units.
+float smoke_noise(const Vec3& p, float seed, float t, float feature, int octaves = 3);
 
 // How much a liquid glows (about 0.3..1.3) at lighting-space point p at time
 // t (seconds), shared with the shaders: slow patches that drift and breathe.

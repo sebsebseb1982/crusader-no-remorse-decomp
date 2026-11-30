@@ -134,6 +134,11 @@ public:
     // 3D (engine/world/lighting.hpp): lamps, screens, flashes and explosions
     // light the scene around them, with shadows.
     bool lighting = false;
+    // Port addition, written when not medium: "lightingquality", how much
+    // work the 3D lighting does (LightingQuality): 0 "low" (old GPUs: the
+    // shadows at half resolution, the smoke coarser), 1 "medium", 2 "high"
+    // (smoother shadows, the lamps' soft too, finer smoke).
+    int lighting_quality = 1;
     // Port addition, written when off: "volumetricsmoke", with the 3D
     // lighting, explosions and shots leave smoke and liquids steam, volumes
     // lit by the scene.

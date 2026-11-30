@@ -155,7 +155,8 @@ void test_vibration_settings() {
     // greyed and stay as they are.
     CHECK(!config.lighting && config.volumetric_smoke && config.flashlight);
     CHECK(smooth.inactive(Entry::Smoke) && smooth.inactive(Entry::Flashlight) &&
-          smooth.inactive(Entry::CeilingLights) && smooth.inactive(Entry::Ambient));
+          smooth.inactive(Entry::CeilingLights) && smooth.inactive(Entry::Ambient) &&
+          smooth.inactive(Entry::LightingQuality));
     CHECK(!smooth.inactive(Entry::Lighting) && !smooth.inactive(Entry::Smooth));
     choose(smooth, Entry::Smoke);
     choose(smooth, Entry::Flashlight);
@@ -181,6 +182,20 @@ void test_vibration_settings() {
     CHECK(config.ambient_light == 0);
     smooth.key(gump_key::kLeft);
     CHECK(config.ambient_light == 0);
+
+    // The lighting quality (issue #35): Enter goes low, medium, high, low;
+    // left / right step within them.
+    CHECK(config.lighting_quality == 1);
+    choose(smooth, Entry::LightingQuality);
+    CHECK(config.lighting_quality == 2);
+    smooth.key(gump_key::kRight);
+    CHECK(config.lighting_quality == 2);
+    smooth.key(gump_key::kEnter);
+    CHECK(config.lighting_quality == 0);
+    smooth.key(gump_key::kLeft);
+    CHECK(config.lighting_quality == 0);
+    smooth.key(gump_key::kRight);
+    CHECK(config.lighting_quality == 1);
 }
 
 void test_enhancements_pages() {
@@ -195,7 +210,7 @@ void test_enhancements_pages() {
         EnhancementsScreen s(fonts, config, pad_focus);
         choose(s, page);
         CHECK(s.page() != Page::Main && s.focus() == 0 && s.entries().back() == Entry::Back);
-        CHECK(s.entries().size() <= 10 && s.row_rect(static_cast<int>(s.entries().size()) - 1).y1 < 460);
+        CHECK(s.entries().size() <= 11 && s.row_rect(static_cast<int>(s.entries().size()) - 1).y1 < 460);
     }
     // Effects: both toggles on their own.
     choose(screen, Entry::Effects);

@@ -10,7 +10,7 @@ namespace crusader {
 
 namespace {
 
-// At most 9 rows a page.
+// At most 11 rows a page.
 constexpr int kPanelX0 = 100, kPanelY0 = 34, kPanelX1 = 539, kPanelY1 = 465;
 constexpr int kTitleY = 66, kIconSize = 14, kIconGap = 8;
 constexpr int kRowX0 = 130, kRowX1 = 509, kRowY0 = 90, kRowStep = 26, kRowHeight = 24;
@@ -81,9 +81,15 @@ constexpr Entry kMainEntries[] = {Entry::Controls, Entry::Display, Entry::Effect
 constexpr Entry kControlsEntries[] = {Entry::Pad,        Entry::Directional, Entry::Aim,
                                       Entry::Draw,       Entry::PreciseAim,  Entry::Run,
                                       Entry::Vibration,  Entry::VibrationIntensity, Entry::Back};
-constexpr Entry kDisplayEntries[] = {Entry::Native,   Entry::Zoom,  Entry::Smooth,     Entry::Follow, Entry::Lighting,
-                                     Entry::Smoke,    Entry::Flashlight, Entry::CeilingLights, Entry::Ambient,
-                                     Entry::Back};
+constexpr Entry kDisplayEntries[] = {Entry::Native,     Entry::Zoom,          Entry::Smooth,  Entry::Follow,
+                                     Entry::Lighting,   Entry::LightingQuality, Entry::Smoke, Entry::Flashlight,
+                                     Entry::CeilingLights, Entry::Ambient,    Entry::Back};
+
+// The lighting quality's names (GameConfig::lighting_quality).
+// @orig none: port-only enhancements window
+std::string quality_label(int quality) {
+    return quality <= 0 ? tr("LOW") : quality >= 2 ? tr("HIGH") : tr("MEDIUM");
+}
 constexpr Entry kEffectsEntries[] = {Entry::Impact,      Entry::Blood,       Entry::Casings,
                                      Entry::BarrelLeaks, Entry::GlassDebris, Entry::Back};
 constexpr Entry kGameEntries[] = {Entry::Autosave, Entry::FixBugs, Entry::Language, Entry::Online, Entry::Back};
@@ -144,8 +150,8 @@ std::span<const EnhancementsScreen::Entry> EnhancementsScreen::entries() const {
 // @orig none: port-only enhancements window
 bool EnhancementsScreen::inactive(Entry entry) const {
     // The 3D lighting's own options: without it, nothing of them is drawn.
-    return (entry == Entry::Smoke || entry == Entry::Flashlight || entry == Entry::CeilingLights ||
-            entry == Entry::Ambient) &&
+    return (entry == Entry::LightingQuality || entry == Entry::Smoke || entry == Entry::Flashlight ||
+            entry == Entry::CeilingLights || entry == Entry::Ambient) &&
            !config_->lighting;
 }
 
@@ -255,6 +261,10 @@ void EnhancementsScreen::draw(Surface8& screen) const {
         case Entry::Lighting:
             name = tr("3D LIGHTING");
             on = config_->lighting;
+            break;
+        case Entry::LightingQuality:
+            name = tr("LIGHTING QUALITY");
+            value = quality_label(config_->lighting_quality);
             break;
         case Entry::Smoke:
             name = tr("VOLUMETRIC SMOKE");
@@ -400,6 +410,7 @@ void EnhancementsScreen::activate(int row) {
     case Entry::Smooth: config_->smooth_scaling = !config_->smooth_scaling; break;
     case Entry::Follow: config_->follow_player = !config_->follow_player; break;
     case Entry::Lighting: config_->lighting = !config_->lighting; break;
+    case Entry::LightingQuality: config_->lighting_quality = (std::clamp(config_->lighting_quality, 0, 2) + 1) % 3; break;
     case Entry::Smoke: config_->volumetric_smoke = !config_->volumetric_smoke; break;
     case Entry::Flashlight: config_->flashlight = !config_->flashlight; break;
     case Entry::CeilingLights: config_->ceiling_lights = !config_->ceiling_lights; break;
@@ -449,6 +460,7 @@ void EnhancementsScreen::key(std::uint16_t code) {
     if (closed_) return;
     const bool on_intensity = row_of(Entry::VibrationIntensity) == focus_;
     const bool on_ambient = row_of(Entry::Ambient) == focus_ && !inactive(Entry::Ambient);
+    const bool on_quality = row_of(Entry::LightingQuality) == focus_ && !inactive(Entry::LightingQuality);
     switch (code) {
     case gump_key::kEscape: back(); break;
     case gump_key::kEnter: activate(focus_); break;
@@ -459,6 +471,7 @@ void EnhancementsScreen::key(std::uint16_t code) {
             if (vibration_preview_) vibration_preview_();
         }
         if (on_ambient) config_->ambient_light = std::max(config_->ambient_light - 5, 0);
+        if (on_quality) config_->lighting_quality = std::clamp(config_->lighting_quality - 1, 0, 2);
         break;
     case gump_key::kRight:
     case '6':
@@ -467,6 +480,7 @@ void EnhancementsScreen::key(std::uint16_t code) {
             if (vibration_preview_) vibration_preview_();
         }
         if (on_ambient) config_->ambient_light = std::min(config_->ambient_light + 5, 100);
+        if (on_quality) config_->lighting_quality = std::clamp(config_->lighting_quality + 1, 0, 2);
         break;
     case gump_key::kUp:
     case '8': focus_ = std::max(focus_ - 1, 0); break;

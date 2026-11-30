@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -44,7 +45,6 @@ const Vec3 kRayStep{0.5f, 0.5f, kLightZScale / 8};
 const float kRayStepLength = std::sqrt(dot(kRayStep, kRayStep));
 
 constexpr int kTile = 16;  // shade_cpu's (the GPU's: LitFrame::kTile)
-constexpr int kSmokeSteps = 8;
 constexpr std::size_t kMaxPuffs = 160;
 // A lamp's halo (halo_over): its light times this at its centre, and how far
 // behind a surface the light may be and still glow over it (a lamp's wall).
@@ -445,14 +445,53 @@ float puff_random(std::uint32_t serial, std::uint32_t k) {
     return static_cast<float>(hash32(serial * 2654435761u + k * 40503u) & 0xFFFFu) / 65535.0f;
 }
 
+using Clock = std::chrono::steady_clock;
+
+// Milliseconds since `t0` (LightingTimes).
+double ms_since(Clock::time_point t0) {
+    return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+}
+
 }  // namespace
 
+// Low: a quarter of the shadows' work (found at half resolution), as few
+// points as soft shadows need, thinner smoke sampling. High: twice the points
+// (smoother penumbrae, no grain), soft shadows for the lamps too, smoke and
+// steam sampled finer with a fourth octave of detail.
+// @orig none: port lighting (quality, issue #35)
+LightingQualityParams lighting_quality_params(LightingQuality quality) {
+    LightingQualityParams q;
+    switch (quality) {
+    case LightingQuality::kLow:
+        q.area_samples = 4;
+        q.area_first = 4;
+        q.smoke_steps = 4;
+        q.smoke_octaves = 2;
+        q.half_res_shadows = true;
+        break;
+    case LightingQuality::kMedium: break;
+    case LightingQuality::kHigh:
+        q.area_samples = 24;
+        q.area_first = 6;
+        q.smoke_steps = 16;
+        q.smoke_octaves = 4;
+        q.steam_lit_per_step = true;
+        q.lamp_size = 12;
+        break;
+    }
+    return q;
+}
+
 // @orig none: port lighting (smoke)
-float smoke_noise(const Vec3& p, float seed, float t, float feature) {
+float smoke_noise(const Vec3& p, float seed, float t, float feature, int octaves) {
     const float k = 1.0f / feature;
     const float x = p.x * k + seed * 17.3f, y = p.y * k + seed * 9.1f, z = p.z * k + seed * 5.7f - t * 0.35f;
-    return 0.5f * value_noise(x, y, z) + 0.3f * value_noise(x * 2.03f, y * 2.03f, z * 2.03f) +
-           0.2f * value_noise(x * 4.01f, y * 4.01f, z * 4.01f);
+    // Two octaves: the third at its mean.
+    const float third = octaves >= 3 ? value_noise(x * 4.01f, y * 4.01f, z * 4.01f) : 0.5f;
+    float n = 0.5f * value_noise(x, y, z) + 0.3f * value_noise(x * 2.03f, y * 2.03f, z * 2.03f) + 0.2f * third;
+    // Four: the fourth in place of half the third, finer detail, the same mean.
+    if (octaves >= 4) n += 0.1f * (value_noise(x * 8.07f, y * 8.07f, z * 8.07f) - third);
+    return n;
 }
 
 // @orig none: port lighting (liquids)
@@ -713,6 +752,7 @@ void WorldLighting::point_at(int x, int y, Vec3& p, Vec3& n) const {
 void WorldLighting::capture(const World& world, const std::vector<DrawItem>& list, const Surface8& screen,
                             int view_left, int view_top, const Palette& palette, const LightingOptions& opt,
                             std::uint32_t ticks) {
+    const Clock::time_point t0 = Clock::now();
     list_ = list;
     view_left_ = view_left;
     view_top_ = view_top;
@@ -781,6 +821,7 @@ void WorldLighting::capture(const World& world, const std::vector<DrawItem>& lis
     });
     if (opt.smoke) spawn_smoke();
     else puffs_.clear();
+    times_.capture = ms_since(t0);
 }
 
 // Position and normal of every owned pixel (processor shading).
@@ -1651,20 +1692,21 @@ bool WorldLighting::box_hides(const Box& b, const Vec3& o, const Vec3& dir, cons
 }
 
 // The share (0..1) of light `l` that point p sees past the boxes: all or
-// nothing for a point light; for a spread one, of kAreaSamples points of it
-// (an R2 sequence over its rectangle, turned by the pixel's `jitter`), so
-// that its shadows are soft. Box by box, only those in the bounds of p and
-// the source, against the points not hidden yet. The same on the GPU
-// (gl_lighting.cpp seenShare).
+// nothing for a point light; for a spread one, of the quality's area_samples
+// points of it (an R2 sequence over its rectangle, turned by the pixel's
+// `jitter`), so that its shadows are soft. Box by box, only those in the
+// bounds of p and the source, against the points not hidden yet. The same on
+// the GPU (gl_lighting.cpp seenShare).
 // @orig none: port lighting (soft shadows)
 float WorldLighting::seen_share(const Vec3& p, const Vec3& n, ObjId self, std::size_t light, bool sprite_cut,
                                 std::span<const std::uint32_t> boxes, float jitter) const {
     const PointLight& L = lights_[light];
     if (L.area_x <= 0 && L.area_y <= 0) return occluded(p, n, self, light, sprite_cut, boxes) ? 0.0f : 1.0f;
     if (boxes.empty()) return 1;
+    const int samples = quality_.area_samples, first_samples = quality_.area_first;
     const Vec3 o = p + n * 3.0f;
-    std::array<Vec3, kAreaSamples> dirs, invs;
-    for (int k = 0; k < kAreaSamples; ++k) {
+    std::array<Vec3, kMaxAreaSamples> dirs, invs;
+    for (int k = 0; k < samples; ++k) {
         const float u = fract(jitter + float(k) * 0.7548776662f);
         const float v = fract(jitter * 0.618034f + float(k) * 0.5698402910f);
         dirs[k] = L.pos + Vec3{(2 * u - 1) * L.area_x, (2 * v - 1) * L.area_y, 0} - o;
@@ -1707,10 +1749,10 @@ float WorldLighting::seen_share(const Vec3& p, const Vec3& n, ObjId self, std::s
     };
     // The first points, spread over the source, first: when they all agree
     // (all seen, all hidden), so does the rest, but in a thin penumbra.
-    const int first = hidden(0, kAreaFirst);
+    const int first = hidden(0, first_samples);
     if (first == 0) return 1;
-    if (first == kAreaFirst) return 0;
-    return 1 - float(first + hidden(kAreaFirst, kAreaSamples)) / kAreaSamples;
+    if (first == first_samples) return 0;
+    return 1 - float(first + hidden(first_samples, samples)) / float(samples);
 }
 
 // Linear colour of palette entry c at a point lit by the lights `ids`, with
@@ -1819,10 +1861,12 @@ Vec3 WorldLighting::smoke_over(Vec3 colour, int px, int py, bool clip, float sur
             }
             return light;
         };
-        // A liquid's steam is thin and small: lit as at its centre.
+        // A liquid's steam is thin and small: lit as at its centre (but in
+        // high quality).
         const bool steam = puff.emit > 0;
-        const Vec3 centre_light = steam ? light_at(puff.centre) : Vec3{};
-        const int steps = steam ? kSmokeSteps / 2 : kSmokeSteps;
+        const bool centre_lit = steam && !quality_.steam_lit_per_step;
+        const Vec3 centre_light = centre_lit ? light_at(puff.centre) : Vec3{};
+        const int steps = steam ? quality_.smoke_steps / 2 : quality_.smoke_steps;
         const float ds = (s1 - s0) / steps;
         const float len = ds * kRayStepLength;
         // Far to near.
@@ -1831,12 +1875,12 @@ Vec3 WorldLighting::smoke_over(Vec3 colour, int px, int py, bool clip, float sur
             const float dist = std::sqrt(dot(p - puff.centre, p - puff.centre)) / puff.radius;
             const float shape = 1 - smoothstep(0.35f, 1.0f, dist);
             if (shape <= 0) continue;
-            const float noise =
-                std::clamp((smoke_noise(p, puff.seed, puff.time, puff.feature) - 0.3f) * 1.8f, 0.0f, 1.0f);
+            const float noise = std::clamp(
+                (smoke_noise(p, puff.seed, puff.time, puff.feature, quality_.smoke_octaves) - 0.3f) * 1.8f, 0.0f, 1.0f);
             const float sigma = puff.density * shape * noise;
             if (sigma <= 0) continue;
             const float keep = std::exp(-sigma * len);
-            const Vec3 light = steam ? centre_light : light_at(p);
+            const Vec3 light = centre_lit ? centre_light : light_at(p);
             const Vec3 glow = Vec3{1.0f, 0.45f, 0.12f} * (puff.heat * puff.heat * 2.5f * shape) +
                               kLiquidTint * (puff.emit * shape);
             const Vec3 radiance = light * puff.grey + glow;
@@ -1866,9 +1910,18 @@ std::uint32_t WorldLighting::pack(const Vec3& c) const {
 bool WorldLighting::shade(const World& world, const Surface8& screen, const Palette& palette,
                           const LightingOptions& opt, std::vector<PointLight> extra, std::uint32_t* argb) {
     if (!captured() || screen.width != width_ || screen.height != height_) return false;
+    const Clock::time_point t0 = Clock::now();
+    quality_ = lighting_quality_params(opt.quality);
     set_palette(palette);
     lights_ = std::move(extra);
     gather_lights(world, opt, lights_);
+    // High quality: the lamps are small round sources, their shadows soft.
+    if (quality_.lamp_size > 0) {
+        for (PointLight& L : lights_) {
+            if (L.area_x > 0 || L.area_y > 0) continue;
+            L.area_x = L.area_y = quality_.lamp_size;
+        }
+    }
     // Lights that reach nothing on the screen (the map's ceiling lights,
     // most of them far away): out. A ball of radius r round a light shows
     // within half r of the light's pixel (the projection stretches no
@@ -1882,8 +1935,21 @@ bool WorldLighting::shade(const World& world, const Surface8& screen, const Pale
     gather_occluders(world);
     if (opt.smoke) puff_states(puff_now_);
     else puff_now_.clear();
+    times_.gather = ms_since(t0);
+    times_.prepare = times_.cpu = 0;
+    times_.gpu = {};
+    times_.max_tile_lights = 0;
     used_gpu_ = gpu_ && !opt.show_normals && shade_gpu(screen, opt, argb);
-    if (!used_gpu_) shade_cpu(screen, opt, argb);
+    if (!used_gpu_) {
+        times_.gpu = {};
+        const Clock::time_point t1 = Clock::now();
+        shade_cpu(screen, opt, argb);
+        times_.cpu = ms_since(t1);
+    }
+    times_.used_gpu = used_gpu_;
+    times_.lights = lights_.size();
+    times_.boxes = boxes_.size();
+    times_.puffs = puff_now_.size();
     lit_.assign(argb, argb + static_cast<std::size_t>(width_) * height_);
     return true;
 }
@@ -2132,6 +2198,7 @@ void WorldLighting::atlas_place(const Decoded& d, LitFrame& frame) {
 // @orig none: port lighting (GPU)
 bool WorldLighting::shade_gpu(const Surface8& screen, const LightingOptions& opt, std::uint32_t* argb) {
     if (list_.size() >= LitFrame::kMaxItems) return false;
+    const Clock::time_point t0 = Clock::now();
     LitFrame& f = frame_;
     for (int attempt = 0; attempt < 2; ++attempt) {
         f.uploads.clear();
@@ -2222,8 +2289,11 @@ bool WorldLighting::shade_gpu(const Surface8& screen, const LightingOptions& opt
         tile_overlays(x0, y0, x1, y1, tiles_[t]);
     });
     std::size_t size = tiles * LitFrame::kTileHeader;
-    for (const TileLights& tile : tiles_)
+    f.max_tile_lights = 0;
+    for (const TileLights& tile : tiles_) {
         size += tile.ids.size() * 3 + tile.halos.size() + tile.puffs.size() + tile.boxes.size();
+        f.max_tile_lights = std::max(f.max_tile_lights, static_cast<int>(tile.ids.size()));
+    }
     for (const auto& lights : puff_lights_) size += lights.size();
     f.tiles_x = tiles_x;
     f.tiles.resize(size);
@@ -2258,7 +2328,11 @@ bool WorldLighting::shade_gpu(const Surface8& screen, const LightingOptions& opt
         o[12] = float(at), o[13] = float(puff_lights_[i].size());
         for (std::uint32_t l : puff_lights_[i]) put(l);
     }
-    if (!gpu_->shade(f, argb)) {
+    times_.prepare = ms_since(t0);
+    times_.max_tile_lights = f.max_tile_lights;
+    const bool shaded = gpu_->shade(f, argb);
+    times_.gpu = gpu_->last_times();
+    if (!shaded) {
         atlas_reset_ = true;  // the GPU may have lost it
         return false;
     }

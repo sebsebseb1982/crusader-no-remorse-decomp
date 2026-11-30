@@ -9,6 +9,7 @@
 //                  [--alert] [--no-ceiling] [--ceiling-file MAP.json]
 //                  [--no-lamp] [--no-smoke] [--no-liquids] [--fixed-actors] [--no-back-faces] [--normals] [--probe sx sy]...
 //                  [--puff sx sy]... [--puff-scale K] [--rocket sx sy]... [--shot TYPE] [--ticks N] [--cpu] [--size WxH] [--bench N]
+//                  [--quality low|medium|high]
 //                                                                 one frame to a PNG
 //   Mouse            moving light on the surface under the pointer
 //   Left click       drop a light there        Right click  remove the last one
@@ -208,6 +209,10 @@ int main(int argc, char** argv) {
         else if (arg("--shot") && i + 1 < argc) shot = std::stoi(argv[++i], nullptr, 0);
         else if (arg("--ticks") && i + 1 < argc) ticks = std::max(0, std::stoi(argv[++i]));
         else if (arg("--cpu")) cpu = true;
+        else if (arg("--quality") && i + 1 < argc) {
+            const std::string q = argv[++i];
+            v.opt.quality = q == "low" ? LightingQuality::kLow : q == "high" ? LightingQuality::kHigh : LightingQuality::kMedium;
+        }
         else if (arg("--size") && i + 1 < argc) {
             if (std::sscanf(argv[++i], "%dx%d", &kW, &kH) != 2 || kW < 64 || kH < 64) kW = 640, kH = 480;
         }
@@ -316,14 +321,25 @@ int main(int argc, char** argv) {
             }
             const auto t0 = SDL_GetPerformanceCounter();
             g_shade_ticks = 0;
-            for (int k = 0; k < bench; ++k)
+            LightingTimes sum;
+            for (int k = 0; k < bench; ++k) {
                 render(*world, shapes, xform, palette, lighting, camera, v, lights, mouse, mouse_height,
                        kLightColors[color], argb);
+                const LightingTimes& t = lighting.times();
+                sum.capture += t.capture, sum.gather += t.gather, sum.prepare += t.prepare, sum.cpu += t.cpu;
+                sum.gpu.upload += t.gpu.upload, sum.gpu.draw += t.gpu.draw, sum.gpu.readback += t.gpu.readback;
+            }
             if (bench > 1) {
                 const double freq = double(SDL_GetPerformanceFrequency());
                 std::printf("%.1f ms per frame, %.2f ms of it lighting\n",
                             1000.0 * double(SDL_GetPerformanceCounter() - t0) / freq / bench,
                             1000.0 * double(g_shade_ticks) / freq / bench);
+                // Step by step (LightingTimes).
+                std::printf("  capture %.2f  gather %.2f  prepare %.2f  cpu %.2f  gpu: upload %.2f draw %.2f readback %.2f"
+                            "  (max %d lights a tile)\n",
+                            sum.capture / bench, sum.gather / bench, sum.prepare / bench, sum.cpu / bench,
+                            sum.gpu.upload / bench, sum.gpu.draw / bench, sum.gpu.readback / bench,
+                            lighting.times().max_tile_lights);
             }
             for (const auto& [px, py] : probes) lighting.probe(*world, px, py);
             write_png_argb(png, argb);

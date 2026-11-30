@@ -53,8 +53,11 @@ constexpr std::string_view kEnhancementKeys[] = {
     "followplayer", "directionalmove", "viewzoom", "smoothscaling", "lighting", "volumetricsmoke", "flashlight",
     "ceilinglights", "ambientlight", "nativeresolution", "autosave", "directionalaim", "drawonaim", "preciseaim",
     "togglerun", "impactmarks", "bloodmarks", "goremode", "casings", "barrelleaks", "glassdebris", "remainsloot",
-    "language", "fixoriginalbugs", "vibration", "vibrationintensity", "frontroll", "crouchedsteps"
+    "language", "fixoriginalbugs", "vibration", "vibrationintensity", "frontroll", "crouchedsteps", "lightingquality"
 };
+
+// "lightingquality": low, medium, high (GameConfig::lighting_quality).
+constexpr std::string_view kLightingQualities[] = {"low", "medium", "high"};
 
 bool is_enhancement_key(std::string_view key) {
     return std::find(std::begin(kEnhancementKeys), std::end(kEnhancementKeys), key) != std::end(kEnhancementKeys);
@@ -129,6 +132,10 @@ GameConfig GameConfig::parse(std::string_view text) {
         else if (key == "viewzoom") c.view_zoom_pct = view_zoom_pct_of(value);
         else if (key == "smoothscaling") c.smooth_scaling = value == "true";
         else if (key == "lighting") c.lighting = value == "true";
+        else if (key == "lightingquality") {
+            for (int q = 0; q < 3; ++q)
+                if (value == kLightingQualities[q]) c.lighting_quality = q;
+        }
         else if (key == "volumetricsmoke") c.volumetric_smoke = value != "false";
         else if (key == "flashlight") c.flashlight = value != "false";
         else if (key == "ceilinglights") c.ceiling_lights = value != "false";
@@ -248,6 +255,8 @@ std::string GameConfig::text() const {
     out.set("barrelleaks", barrel_leaks ? "true" : "false");
     out.set("glassdebris", glass_debris ? "true" : "false");
     out.set("lighting", lighting ? "true" : "false");
+    if (lighting_quality != 1) out.set("lightingquality", std::string(kLightingQualities[std::clamp(lighting_quality, 0, 2)]));
+    else out.erase("lightingquality");
     if (!volumetric_smoke) out.set("volumetricsmoke", "false");
     else out.erase("volumetricsmoke");
     out.set("flashlight", flashlight ? "true" : "false");
