@@ -6570,6 +6570,9 @@ void test_monitors(const std::filesystem::path& data) {
 // Animated scenery (DLIST_1198_162B): the valve 4600 of SAVEGAME.3 lets out
 // steam (STEAM2 0x511, TYPEFLAG animation type 3, speed 3), which cycles its
 // frames while on screen, one step every third pass of the game process.
+// That process runs at 30 Hz (1038:00BB), so the steam changes 10 times a
+// second whatever the frame rate (issue #42: twice as fast at 60 Hz, faster
+// still on high refresh rate screens).
 void test_scenery_animation(const std::filesystem::path& data) {
     Game game(data, test_saves(data));
     game.load_save(3);
@@ -6588,17 +6591,21 @@ void test_scenery_animation(const std::filesystem::path& data) {
     });
     CHECK(steam != 0);
     if (!steam) return;
-    std::set<int> frames;
-    int changes = 0, last = w.get(steam)->frame;
-    for (int f = 0; f < 60; ++f) {
-        game.update(kFrameUs);
-        const int now = w.get(steam)->frame;
-        frames.insert(now);
-        changes += now != last;
-        last = now;
+    // One second at 60, 144 and 240 frames a second.
+    for (const int fps : {60, 144, 240}) {
+        std::set<int> frames;
+        int changes = 0, last = w.get(steam)->frame;
+        for (int f = 0; f < fps; ++f) {
+            game.update(1'000'000 / static_cast<std::uint32_t>(fps));
+            const int now = w.get(steam)->frame;
+            frames.insert(now);
+            changes += now != last;
+            last = now;
+        }
+        std::printf("scenery animation: steam %u at %d fps, %zu frames, %d changes in 1 s\n", steam, fps,
+                    frames.size(), changes);
+        CHECK(frames.size() > 2 && changes >= 9 && changes <= 11);
     }
-    std::printf("scenery animation: steam %u, %zu frames, %d changes in 60 passes\n", steam, frames.size(), changes);
-    CHECK(frames.size() > 2 && changes >= 15 && changes <= 21);
     CHECK(game.machine().faults().empty());
 }
 
@@ -8372,6 +8379,11 @@ int run_tests(int argc, char** argv) {
         test_camera_in_wide_view(data);
         test_turrets(data);
         test_player_turret(data);
+        std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
+        return failures ? 1 : 0;
+    }
+    if (argc > 2 && std::string(argv[2]) == "--scenery-animation") {
+        test_scenery_animation(data);
         std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
         return failures ? 1 : 0;
     }

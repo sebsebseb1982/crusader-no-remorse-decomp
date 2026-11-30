@@ -107,6 +107,28 @@ private:
     Keyboard& keyboard_;
 };
 
+// The game process (type 0x245, made at 1038:00BB): a 30 Hz timed process,
+// at every level. Its tick (message 2) counts a pass and asks the next
+// drawing of the view for an animation pass of the scenery, unless the game
+// is paused (Game::count_game_pass).
+class GameClock : public TimedProcess {
+public:
+    static constexpr std::uint16_t kType = 0x245;
+    static constexpr std::uint32_t kRate = 30;
+
+    explicit GameClock(std::function<void()> on_tick) : on_tick_(std::move(on_tick)) {
+        set_type(kType);
+        set_rate(kRate);
+        set_runs_at_any_level(true);
+    }
+
+protected:
+    void tick() override { on_tick_(); }
+
+private:
+    std::function<void()> on_tick_;
+};
+
 // MOUSECTL.C: the mouse handler is also a 60 Hz timed process, at every
 // level, that sends the held-back clicks (mouse_queue.hpp).
 class MouseDaemon : public TimedProcess {
@@ -444,6 +466,7 @@ void Game::reset_world() {
         std::move(mouse_view));
     mouse_queue_.clear();
     kernel_->spawn<MouseDaemon>(mouse_queue_);
+    kernel_->spawn<GameClock>([this] { count_game_pass(); });
     kernel_->spawn<DumbTimer>(*world_, anims_);
     WorldHooks hooks = world_->hooks();
     hooks.fire_weapon = [this](ObjId actor, int a, int b, int z, int) { fire_frame(actor, a, b, z); };
@@ -1090,10 +1113,12 @@ void Game::update(std::uint32_t elapsed_us) {
         const std::uint32_t step = more ? to_tick : left;
         kernel_->advance_time(step);
         kernel_->run_slice();
-        animate_scenery();
         left -= step;
         if (!more || movie_ || kernel_->slice_interrupted()) break;
     }
+    // The drawing of the view: one animation pass at most, whatever the
+    // frame rate (issue #42).
+    if (!movie_) animate_scenery();
     if (config_.barrel_leaks) burn_in_fires();
     // Port addition: the glass debris fly and the piles follow them.
     if (config_.glass_debris) glass_debris_.advance(*world_, kernel_->ticks());
@@ -1125,10 +1150,17 @@ void Game::update(std::uint32_t elapsed_us) {
     apply_status_bar_mouse_range();
 }
 
-// @orig 1038:01B1 1188:1719
-void Game::animate_scenery() {
+// @orig 1038:01B1
+void Game::count_game_pass() {
     if (modal()) return;
     ++game_passes_;
+    scenery_due_ = true;
+}
+
+// @orig 1188:1719
+void Game::animate_scenery() {
+    if (!scenery_due_ || modal()) return;
+    scenery_due_ = false;
     animate_items(*world_, game_passes_, animated_at_, [this](std::uint16_t shape) {
         const Shape* s = shapes_.get(shape);
         return s ? static_cast<int>(s->frames().size()) : 0;
