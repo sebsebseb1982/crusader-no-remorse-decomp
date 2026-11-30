@@ -147,6 +147,7 @@ const Letter kLetters[] = {
 };
 // clang-format on
 
+// @orig none: port's menu lettering
 const Letter* find(char c) {
     for (const Letter& l : kLetters) {
         if (l.c == c) return &l;
@@ -179,6 +180,7 @@ int MenuLettering::line_width(const std::string& line) {
     return w + kLetterGap * std::max(0, static_cast<int>(line.size()) - 1);
 }
 
+// @orig none: port's menu lettering
 void MenuLettering::draw(Surface8& screen, int x0, int y0, bool selected) const {
     auto plot = [&](int x, int y, std::uint8_t colour) {
         if (x >= 0 && y >= 0 && x < screen.width && y < screen.height) screen.row(y)[x] = colour;

@@ -11,6 +11,7 @@ namespace {
 
 // Days from 1970-01-01 to a date of the proleptic Gregorian calendar
 // (Howard Hinnant's days_from_civil).
+// @orig none: port's online news
 std::int64_t days_from_civil(std::int64_t y, unsigned m, unsigned d) {
     y -= m <= 2;
     const std::int64_t era = (y >= 0 ? y : y - 399) / 400;
@@ -21,6 +22,7 @@ std::int64_t days_from_civil(std::int64_t y, unsigned m, unsigned d) {
 }
 
 // The digits of text[pos, pos + count), none when one is not a digit.
+// @orig none: port's online news
 std::optional<int> digits(std::string_view text, std::size_t pos, std::size_t count) {
     if (pos + count > text.size()) return std::nullopt;
     int value = 0;
@@ -32,6 +34,7 @@ std::optional<int> digits(std::string_view text, std::size_t pos, std::size_t co
 }
 
 // A text of news.json: a string, or an object of strings by language.
+// @orig none: port's online news
 std::string pick_text(const JsonValue* value, std::string_view language) {
     if (!value) return {};
     if (value->is_string()) return value->string;

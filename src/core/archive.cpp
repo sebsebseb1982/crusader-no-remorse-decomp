@@ -23,6 +23,7 @@ struct Huffman {
 // The canonical code of `lengths` (one per symbol, 0 for none); false when
 // over-subscribed. An incomplete code is accepted: a bit string with no symbol
 // fails when it is read.
+// @orig none: port's self-update: release archives (zip, tar.gz)
 bool build(Huffman& h, const std::uint8_t* lengths, int n) {
     h.count.fill(0);
     for (int i = 0; i < n; ++i) ++h.count[lengths[i]];
@@ -44,6 +45,7 @@ public:
     Inflater(const std::uint8_t* data, std::size_t size, std::size_t max_out)
         : data_(data), size_(size), max_out_(max_out) {}
 
+    // @orig none: port's self-update: release archives (zip, tar.gz)
     bool run() {
         for (;;) {
             const int last = bits(1);
@@ -64,6 +66,7 @@ public:
 
 private:
     // `need` bits, least significant first (0 and a failure at the end of the data).
+    // @orig none: port's self-update: release archives (zip, tar.gz)
     int bits(int need) {
         std::uint32_t value = bit_buffer_;
         while (bit_count_ < need) {
@@ -79,6 +82,7 @@ private:
         return static_cast<int>(value & ((1u << need) - 1));
     }
 
+    // @orig none: port's self-update: release archives (zip, tar.gz)
     int decode(const Huffman& h) {
         int code = 0, first = 0, index = 0;
         for (int len = 1; len <= kMaxBits; ++len) {
@@ -94,6 +98,7 @@ private:
         return -1;
     }
 
+    // @orig none: port's self-update: release archives (zip, tar.gz)
     bool stored() {
         bit_buffer_ = 0;
         bit_count_ = 0;
@@ -107,6 +112,7 @@ private:
         return true;
     }
 
+    // @orig none: port's self-update: release archives (zip, tar.gz)
     bool codes(const Huffman& lit, const Huffman& dist) {
         static constexpr std::uint16_t kLengthBase[29] = {3,  4,  5,  6,  7,  8,  9,  10, 11,  13,  15,  17,  19,  23, 27,
                                                           31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
@@ -140,6 +146,7 @@ private:
         }
     }
 
+    // @orig none: port's self-update: release archives (zip, tar.gz)
     bool fixed() {
         static const std::pair<Huffman, Huffman> tables = [] {
             std::uint8_t lengths[kLiteralCodes];
@@ -158,6 +165,7 @@ private:
         return codes(tables.first, tables.second);
     }
 
+    // @orig none: port's self-update: release archives (zip, tar.gz)
     bool dynamic() {
         static constexpr std::uint8_t kOrder[19] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
         const int nlen = bits(5) + 257, ndist = bits(5) + 1, ncode = bits(4) + 4;
@@ -211,6 +219,7 @@ std::uint32_t le32(const std::uint8_t* p) { return le16(p) | le16(p + 2) << 16; 
 
 ArchiveResult fail(std::string why) { return {false, std::move(why)}; }
 
+// @orig none: port's self-update: release archives (zip, tar.gz)
 ArchiveResult read_zip(const std::vector<std::uint8_t>& bytes, const std::function<bool(ArchiveEntry&)>& each) {
     const std::uint8_t* b = bytes.data();
     const std::size_t n = bytes.size();
@@ -271,6 +280,7 @@ ArchiveResult read_zip(const std::vector<std::uint8_t>& bytes, const std::functi
 // --- tar
 
 // An octal field, NUL or space ended; none when it holds anything else.
+// @orig none: port's self-update: release archives (zip, tar.gz)
 std::optional<std::uint64_t> octal(const std::uint8_t* p, std::size_t n) {
     std::uint64_t value = 0;
     std::size_t i = 0;
@@ -292,6 +302,7 @@ std::string cstring(const std::uint8_t* p, std::size_t n) {
 }
 
 // The "path" of a pax extended header ("<length> <key>=<value>\n" records).
+// @orig none: port's self-update: release archives (zip, tar.gz)
 std::string pax_path(const std::uint8_t* p, std::size_t n) {
     std::size_t at = 0;
     while (at < n) {
@@ -305,6 +316,7 @@ std::string pax_path(const std::uint8_t* p, std::size_t n) {
     return {};
 }
 
+// @orig none: port's self-update: release archives (zip, tar.gz)
 ArchiveResult read_tar(const std::vector<std::uint8_t>& tar, const std::function<bool(ArchiveEntry&)>& each) {
     const std::uint8_t* b = tar.data();
     const std::size_t n = tar.size();

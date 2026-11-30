@@ -23,6 +23,7 @@ bool ends_with(std::string_view text, std::string_view end) {
     return text.size() >= end.size() && std::equal(end.rbegin(), end.rend(), text.rbegin());
 }
 
+// @orig none: port's self-update
 std::vector<std::string> split(std::string_view text, char separator) {
     std::vector<std::string> parts;
     std::size_t start = 0;
@@ -34,6 +35,7 @@ std::vector<std::string> split(std::string_view text, char separator) {
     }
 }
 
+// @orig none: port's self-update
 bool write_file(const fs::path& path, const std::vector<std::uint8_t>& data) {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out) return false;
@@ -42,6 +44,7 @@ bool write_file(const fs::path& path, const std::vector<std::uint8_t>& data) {
     return static_cast<bool>(out);
 }
 
+// @orig none: port's self-update
 std::optional<std::vector<std::uint8_t>> read_file(const fs::path& path, std::uint64_t max) {
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) return std::nullopt;
@@ -55,6 +58,7 @@ std::optional<std::vector<std::uint8_t>> read_file(const fs::path& path, std::ui
 }
 
 // The SHA-256 of a file, read in pieces.
+// @orig none: port's self-update
 std::optional<std::string> hash_file(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return std::nullopt;
@@ -74,6 +78,7 @@ struct Swapped {
     fs::path target, backup;
 };
 
+// @orig none: port's self-update
 void roll_back(const std::vector<Swapped>& done) {
     for (auto it = done.rbegin(); it != done.rend(); ++it) {
         std::error_code ignored;
@@ -84,6 +89,7 @@ void roll_back(const std::vector<Swapped>& done) {
 
 // Moves the staged files over the installed ones; false (all put back) when
 // one cannot. `backups` gets the ".old" files made.
+// @orig none: port's self-update
 bool swap_in(const fs::path& staged_root, const fs::path& install_dir, const std::vector<std::string>& files,
              std::vector<fs::path>& backups, std::string& why) {
     std::vector<Swapped> done;
@@ -119,6 +125,7 @@ bool swap_in(const fs::path& staged_root, const fs::path& install_dir, const std
     return true;
 }
 
+// @orig none: port's self-update
 void write_backup_list(const fs::path& install_dir, const std::vector<fs::path>& backups) {
     std::ofstream out(install_dir / kBackupList, std::ios::trunc);
     for (const fs::path& backup : backups) {

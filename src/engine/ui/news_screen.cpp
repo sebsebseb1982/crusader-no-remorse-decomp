@@ -33,6 +33,7 @@ int text_width(const FontSet& fonts, int font, const std::string& text) {
 }
 
 // A button of the port's windows: its frame, its name centred.
+// @orig none: port's online news
 void draw_button(Surface8& screen, const FontSet& fonts, int font, int x0, int y0, int x1, int y1,
                  const std::string& label, bool focused) {
     const std::uint8_t tint = focused ? kGreen : kDimGreen;
@@ -43,6 +44,7 @@ void draw_button(Surface8& screen, const FontSet& fonts, int font, int x0, int y
 
 // `text` cut into lines of at most `width` pixels, at its spaces when it
 // can, at '\n' always.
+// @orig none: port's online news
 std::vector<std::string> wrap(const FontSet& fonts, int font, const std::string& text, int width) {
     std::vector<std::string> lines;
     std::size_t start = 0;
