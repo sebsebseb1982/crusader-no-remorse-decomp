@@ -34,6 +34,8 @@ The tests in `tests/` do not require game data. The end-to-end tests in `e2e/` r
 
 All tests that can run on your machine must pass before you submit a pull request.
 
+A pre-push hook enforces it: enable it once per clone with `git config core.hooksPath .githooks`. Before each push it builds `build/` (Release) and runs every `ctest` test; any failure refuses the push. Set `CRUSADER_HOOK_BUILD_DIR` for another build folder; `git push --no-verify` skips it, for emergencies only.
+
 ## Pull requests
 
 - Keep each pull request **focused** on a single change.
