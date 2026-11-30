@@ -5681,7 +5681,7 @@ void test_barrel_splash(const std::filesystem::path& data) {
 
 // Port addition (barrel_leaks.hpp): barrel 5070 of SAVEGAME.3 (baril2)
 // blown up on the floor of its room just behind the room's east wall
-// (7939, 7940, shape 9, x 30703..30719, the side the camera sees drawn
+// (8223, 8224 once loaded, shape 9, x 30703..30719, the side the camera sees drawn
 // black): its fire and the drops' burning behind the wall are hidden by it
 // (a patch of fire 32 units a side poked into the wall and came in front of
 // it, its flames up the black wall), and no fuel runs on past the wall (a
@@ -5700,12 +5700,16 @@ void test_fire_behind_wall(const std::filesystem::path& data) {
     CHECK(barrel && barrel->shape == 0xAA);
     if (!barrel) return;
     const std::uint16_t shape = barrel->shape;
-    const auto is_wall = [&](ObjId id) { return id == 7939 || id == 7940; };
-    for (ObjId id : {7939, 7940}) {
-        const Item* wall = w.get(static_cast<ObjId>(id));
-        CHECK(wall && wall->shape == 9 && wall->x == kWallX + 16);
-        if (!wall) return;
-    }
+    // The wall's two pieces, glob items: their ids are those the load gives
+    // when it builds the fast area again (8223, 8224), not the save's (7939
+    // and 7940, which this test took at first: it then saw no wall at all).
+    std::set<ObjId> walls;
+    w.for_each([&](const Item& i) {
+        if (i.shape == 9 && !i.parent && i.x == kWallX + 16 && i.y > 20000 && i.y < 20500) walls.insert(i.id);
+    });
+    CHECK(walls.size() == 2);
+    if (walls.size() != 2) return;
+    const auto is_wall = [&](ObjId id) { return walls.count(id) != 0; };
     // On the floor as near the wall as it is free (66 units off).
     World::Point spot{};
     bool found = false;
@@ -6002,37 +6006,26 @@ void test_rolling_barrel_trail(const std::filesystem::path& data) {
     CHECK(game.machine().faults().empty() && game.machine().unbound_intrinsic_calls().empty());
 }
 
-// Leaking barrels: two barrels stacked one on the other (save
-// baril-empile-flaque-en-l-air.sav), the upper one pierced: its fuel runs
-// down the lower one to the floor, its pool lies there (it lay on the lower
-// barrel's top, where no floor is: none showed). TRAIL_SHOTS=<folder>: a
-// picture of it.
+// Leaking barrels: two barrels stacked one on the other, the upper one
+// pierced: its fuel runs down the lower one to the floor, its pool lies there
+// (it lay on the lower barrel's top, where no floor is: none showed).
+// SAVEGAME.3's barrel 5070 below, a new one of its shape on its top (the
+// player's save of the bug, baril-empile-flaque-en-l-air.sav, was never kept).
+// TRAIL_SHOTS=<folder>: a picture of it.
 void test_stacked_barrel_leak(const std::filesystem::path& data) {
     Game game(data, test_saves(data));
     game.config().barrel_leaks = true;
-    game.load_save_file(test_saves(data) / "baril-empile-flaque-en-l-air.sav");
+    game.load_save(3);
     World& w = game.world();
-    const Item* me = w.get(1);
-    CHECK(me != nullptr);
-    if (!me) return;
-    // The barrel nearest the player standing on another.
-    ObjId upper = 0, lower = 0;
-    double best = 1e18;
-    for (ObjId id : w.rect_search(me->x - 1024, me->y - 1024, me->x + 1024, me->y + 1024)) {
-        const Item* a = w.get(id);
-        if (!a || !is_fuel_barrel(a->shape) || a->parent != 0) continue;
-        for (ObjId other : w.rect_search(a->x - 64, a->y - 64, a->x + 64, a->y + 64)) {
-            const Item* b = w.get(other);
-            if (!b || other == id || !is_fuel_barrel(b->shape) || b->parent != 0) continue;
-            const ShapeInfo* info = w.shape_info(b->shape);
-            if (!info || a->z != b->z + info->footpad_z * 8 || std::abs(a->x - b->x) > 16 || std::abs(a->y - b->y) > 16)
-                continue;
-            const double dx = a->x - me->x, dy = a->y - me->y;
-            if (dx * dx + dy * dy < best) best = dx * dx + dy * dy, upper = id, lower = other;
-        }
-    }
-    CHECK(upper != 0);
-    if (!upper) return;
+    constexpr ObjId lower = 5070;
+    const Item* base = w.get(lower);
+    CHECK(base && is_fuel_barrel(base->shape) && base->parent == 0);
+    if (!base) return;
+    const ShapeInfo* base_info = w.shape_info(base->shape);
+    const ObjId upper = w.create(base->shape, 0);
+    CHECK(upper != 0 && base_info != nullptr);
+    if (!upper || !base_info) return;
+    w.pop_to_coords(base->x, base->y, base->z + base_info->footpad_z * 8);
     const Item* top = w.get(upper);
     const Item* under = w.get(lower);
     const World::Point spot = w.location(*top);
@@ -8356,7 +8349,7 @@ void test_glass_debris(const std::filesystem::path& data) {
     CHECK(game.machine().faults().empty() && game.machine().unbound_intrinsic_calls().empty());
 }
 
-int main(int argc, char** argv) {
+int run_tests(int argc, char** argv) {
     set_languages_dir(CRUSADER_LANGUAGES_DIR);  // the French texts (languages/fr/port.txt)
     const std::filesystem::path data = argc > 1 ? argv[1] : "data";
     if (!std::filesystem::exists(data / "STATIC/FIXED.DAT")) {
@@ -8724,4 +8717,15 @@ int main(int argc, char** argv) {
     std::filesystem::remove(test_saves(data) / ("SAVEGAME." + std::to_string(Game::kAutoSave)), ignored);
     std::printf(failures ? "%d failure(s)\n" : "all game checks passed\n", failures);
     return failures ? 1 : 0;
+}
+
+// An exception (a missing save, a corrupt file) ends the run with its
+// message and a failure, not an abort that tells nothing.
+int main(int argc, char** argv) {
+    try {
+        return run_tests(argc, argv);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "FAIL: exception: %s\n", e.what());
+        return 1;
+    }
 }
