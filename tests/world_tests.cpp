@@ -253,6 +253,46 @@ void test_created_npc_teleport() {
     }
 }
 
+// Issue #45: an NPC whose map number is not the current map's (usecode
+// I_setMapNum, REB_EGG's hidden rebels) is teleported out of its cell
+// without being unlinked, as in the original. Destroyed, it must leave its
+// cell all the same; otherwise its slot, reused by an NPC on the pending
+// stack, headed the cell's saved chain, and the load dropped the whole cell
+// out of every chain: walls of map 19 then stood in map 25.
+void test_stale_npc_cell_chain() {
+    World w(test_typeflags());
+    w.load_map(3);
+    w.set_camera(5000, 5000, 0);
+    for (int i = 0; i < 3; ++i) {
+        Item wall;
+        wall.shape = 0x30;
+        wall.x = 4900 + 32 * i;
+        wall.y = 4900;
+        w.add(std::move(wall));
+    }
+    const int cx = 5000 >> World::kCellShift, cy = 4900 >> World::kCellShift;
+    const ObjId npc = w.create_npc(3, 0);
+    w.pop_to_coords(5000, 4950, 0);
+    CHECK(w.cell(cx, cy).size() == 4 && w.cell(cx, cy).front() == npc);
+    w.get(npc)->map_number = 0;
+    w.teleport(npc, 0, 0, 0, 0);
+    w.destroy(npc);
+    CHECK(w.cell(cx, cy).size() == 3 && w.cells_consistent());
+    const ObjId reused = w.create_npc(3, 0);  // on the pending stack
+    CHECK(reused == npc && w.cells_consistent());
+
+    const auto path = std::filesystem::temp_directory_path() / "crusader_stale_npc.flx";
+    FlexWriter out(2);
+    out.add(0, w.saved_item_table());
+    out.add(1, w.saved_item_lists());
+    out.write(path);
+    World loaded(test_typeflags());
+    loaded.load_saved_items(FlexArchive::open(path));
+    std::filesystem::remove(path);
+    std::printf("stale NPC: %zu items in the cell after reloading\n", loaded.cell(cx, cy).size());
+    CHECK(loaded.cell(cx, cy).size() == 3 && loaded.cells_consistent());
+}
+
 void test_pending_stack() {
     World w(test_typeflags());
     // DAMAGE.FLX layout: shape 3 has 50 hit points; absent entries give 1.
@@ -1733,6 +1773,7 @@ int main() {
     test_world_ids();
     test_create_npc_reuses_a_slot();
     test_created_npc_teleport();
+    test_stale_npc_cell_chain();
     test_item_intrinsics();
     test_item_cast_argument();
     test_stasis_leaves_combat();

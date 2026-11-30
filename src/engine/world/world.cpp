@@ -180,13 +180,33 @@ std::vector<ObjId>* World::cell_of(const Item& item) {
     return &cells_[static_cast<std::size_t>(cx * kGridSize + cy)];
 }
 
+// @orig none: the port's cell lists (the original chains items through array 9)
 void World::link_to_cell(const Item& item) {
     if (!on_map(item)) return;
-    if (auto* c = cell_of(item)) c->insert(c->begin(), item.id);
+    auto* c = cell_of(item);
+    if (!c) return;
+    // One cell at a time: an item linked again leaves the one it was in.
+    unlink_from_cell(item);
+    c->insert(c->begin(), item.id);
+    if (item.id >= linked_cell_.size()) linked_cell_.resize(item.id + 1u, kNotLinked);
+    linked_cell_[item.id] = static_cast<std::int32_t>(c - cells_.data());
 }
 
 void World::unlink_from_cell(const Item& item) {
-    if (auto* c = cell_of(item)) std::erase(*c, item.id);
+    if (item.id >= linked_cell_.size() || linked_cell_[item.id] == kNotLinked) return;
+    std::erase(cells_[static_cast<std::size_t>(linked_cell_[item.id])], item.id);
+    linked_cell_[item.id] = kNotLinked;
+}
+
+void World::put_in_cell(ObjId id, std::size_t cell) {
+    cells_[cell].push_back(id);
+    if (id >= linked_cell_.size()) linked_cell_.resize(id + 1u, kNotLinked);
+    linked_cell_[id] = static_cast<std::int32_t>(cell);
+}
+
+void World::clear_cells() {
+    for (auto& c : cells_) c.clear();
+    linked_cell_.clear();
 }
 
 std::span<const ObjId> World::cell(int cx, int cy) const {
@@ -238,7 +258,7 @@ std::size_t World::load_saved_items(const FlexArchive& save) {
 
     items_.clear();
     clear_tracked();
-    for (auto& c : cells_) c.clear();
+    clear_cells();
     next_id_ = 1;
     init_free_slots();
 
@@ -343,27 +363,27 @@ std::size_t World::load_saved_items(const FlexArchive& save) {
     // Map grid: cell heads follow the header (64 x 64 words, x-major), and
     // each chain continues through array 9. Rebuilt in that order.
     if (lists.size() >= 10 + kGridSize * kGridSize * 2) {
-        for (auto& c : cells_) c.clear();
+        clear_cells();
         for (int cx = 0; cx < kGridSize; ++cx) {
             for (int cy = 0; cy < kGridSize; ++cy) {
-                auto& c = cells_[static_cast<std::size_t>(cx * kGridSize + cy)];
-                ObjId id = read_u16(lists, 10 + 2 * static_cast<std::size_t>(cx * kGridSize + cy));
-                while (id != 0 && id < kSlots && c.size() < kSlots) {
+                const std::size_t at = static_cast<std::size_t>(cx * kGridSize + cy);
+                const auto& c = cells_[at];
+                ObjId id = read_u16(lists, 10 + 2 * at);
+                // An item already in another chain (a save cut by a stale
+                // entry, issue #45) is not linked twice.
+                for (std::size_t steps = 0; id != 0 && id < kSlots && steps < kSlots; ++steps) {
                     const Item* i = get(id);
                     if (!i || !on_map(*i)) break;
-                    c.push_back(id);
+                    if (id >= linked_cell_.size() || linked_cell_[id] == kNotLinked) put_in_cell(id, at);
                     id = field(9, id);
                 }
-                const std::size_t at = static_cast<std::size_t>(cx * kGridSize + cy);
                 cell_count_bias_[at] =
                     static_cast<std::int16_t>(read_u16(lists, 10 + kGridSize * kGridSize * 2 + 2 * at) - c.size());
             }
         }
     }
     // An NPC of another map, in no cell, is kept off the map (ITEMCACH_10b0_04c9 unlinks it).
-    auto in_cell = [&](ObjId id) {
-        return std::ranges::any_of(cells_, [&](const auto& c) { return std::ranges::find(c, id) != c.end(); });
-    };
+    auto in_cell = [&](ObjId id) { return id < linked_cell_.size() && linked_cell_[id] != kNotLinked; };
     for (auto& [id, item] : items_) {
         if (is_npc_id(id) && item.map_number != 0 && item.map_number != current_map_ && !(item.flags & kItemContained) && !in_cell(id)) {
             item.off_map = true;
@@ -1314,6 +1334,50 @@ ObjId World::pop() {
     // A pushed contained item keeps its container id in x.
     if (item.flags & kItemContained) return pop_to_container(static_cast<ObjId>(item.x));
     return pop_to_coords(item.x, item.y, item.z);
+}
+
+// @orig none: port repair of saves whose cell chains were cut
+int World::forget_unreachable_items() {
+    // A map's items are reached through its cell chains alone: an item on
+    // the map in none is neither drawn nor unloaded by the original. The
+    // port left an NPC's id in a cell it had left (Actor::I_teleport of an
+    // NPC of another map number), and a save could then start that cell's
+    // chain with an NPC on the pending stack; the load stopped there. The
+    // rest of the cell (48 items of map 19 in a reporter's game) stayed in
+    // the table, out of every chain, through every later map: still drawn
+    // by the port, and its glob egg still expanded where the fast area
+    // reached it, walls of map 19 standing in map 25's corridor.
+    std::vector<ObjId> lost;
+    for (auto& [id, item] : items_) {
+        if (is_npc_id(id) || !on_map(item) || !cell_of(item)) continue;
+        if (id < linked_cell_.size() && linked_cell_[id] != kNotLinked) continue;
+        lost.push_back(id);
+    }
+    if (lost.empty()) return 0;
+    std::ranges::sort(lost);
+    // The glob items that only an unreachable egg makes (same place, shape
+    // and frame as an item of its glob, flagged disposable) go with it.
+    using Spot = std::tuple<std::int32_t, std::int32_t, std::int32_t, std::uint16_t, std::uint16_t>;
+    const auto made_by = [&](const Item& egg, std::set<Spot>& out) {
+        if (!globs_ || family(egg) != kFamilyGlobEgg || egg.quality == 0) return;
+        for (const GlobItem& g : read_glob(*globs_, egg.quality))
+            out.emplace((egg.x & ~0x1FF) + 2 * g.x + 1, (egg.y & ~0x1FF) + 2 * g.y + 1, (egg.z + g.z) & 0xFF, g.shape,
+                        g.frame);
+    };
+    std::set<Spot> orphaned, kept;
+    for (const auto& [id, item] : items_) {
+        if (std::ranges::binary_search(lost, id)) made_by(item, orphaned);
+        else if (on_map(item)) made_by(item, kept);
+    }
+    std::vector<ObjId> gone = lost;
+    for (const auto& [id, item] : items_) {
+        if (!(item.flags & kItemDisposable) || !on_map(item) || std::ranges::binary_search(lost, id)) continue;
+        const Spot at{item.x, item.y, item.z, item.shape, item.frame};
+        if (orphaned.contains(at) && !kept.contains(at)) gone.push_back(id);
+    }
+    std::ranges::sort(gone);  // the same free list order everywhere
+    for (ObjId id : gone) destroy(id);
+    return static_cast<int>(gone.size());
 }
 
 // @orig none: port repair of saves made before World::destroy unequipped

@@ -762,6 +762,10 @@ public:
     // the items it destroys: every slot naming an item that is gone, or that
     // its NPC no longer holds, is emptied. Returns how many were.
     int forget_lost_equipment();
+    // Port repair of saves whose cell chains were cut (issue #45): the items
+    // on the map that no cell lists are destroyed, with the glob items their
+    // glob eggs made. Returns how many items were.
+    int forget_unreachable_items();
     // The NPC's active weapon: equipment slot at record +0x15, 0 = none
     // (NPC_10f0_33b8).
     ObjId active_weapon(ObjId npc) const {
@@ -814,7 +818,10 @@ private:
     }
     std::vector<ObjId>* cell_of(const Item& item);
     void link_to_cell(const Item& item);      // at the head, if on the map
+    // Out of the cell it is linked in, wherever it now stands.
     void unlink_from_cell(const Item& item);
+    void put_in_cell(ObjId id, std::size_t cell);  // at the end, recorded in linked_cell_
+    void clear_cells();
     bool has_fast_area_events(const Item& item) const;
     ObjId pop_into(ObjId container, bool at_end);
     void track(ObjId id);    // TRACKER_1128_0098
@@ -828,6 +835,13 @@ private:
     std::vector<std::uint8_t> damage_;
     std::vector<ObjId> pending_;  // top = back
     std::vector<std::vector<ObjId>> cells_ = std::vector<std::vector<ObjId>>(kGridSize * kGridSize);
+    // Port only: the cell each item is linked in, by id (kNotLinked: none).
+    // The original unlinks from the cell of the item's coordinates
+    // (ITEMCACH_10b0_18d6); an NPC whose coordinates changed while linked
+    // (Actor::I_teleport of an NPC of another map number) stayed listed in
+    // its old cell, and a save could then cut that cell's chain (issue #45).
+    static constexpr std::int32_t kNotLinked = -1;
+    std::vector<std::int32_t> linked_cell_;
     WorldHooks hooks_;
     Audio* audio_ = nullptr;
     FrameLookup frame_lookup_;

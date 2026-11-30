@@ -627,6 +627,9 @@ void Game::load_save_file(const std::filesystem::path& path) {
     if (!player) throw std::runtime_error("saved game without the player (item 1)");
     // 1058:02F1 ends by setting the BA-40's ammo type from the difficulty read.
     dtable::set_difficulty(world_->state.difficulty);
+    // Saves whose cell chains were cut (issue #45) keep items out of every
+    // chain, maybe from an earlier map; they are dropped.
+    world_->forget_unreachable_items();
     // Saves made by the port before World::destroy emptied equipment slots
     // keep the ids of spent clips in them (SEB22: four of the five ammunition
     // slots, so Weasel refused the GL-303 clips). The original never leaves
