@@ -3413,6 +3413,60 @@ void test_lasers_after_load(const std::filesystem::path& data) {
     }
 }
 
+// A spider bomb let loose (item 0x560, CRU_SPID) becomes the crawler 0x584,
+// which runs where the player faces in its thrower's event 0x20; saved on
+// its way, it stood still after a load, the loop's process dropped (No
+// Regret issue #6, same class). It goes on after the load.
+void test_spider_bomb_after_load(const std::filesystem::path& data) {
+    const auto dir = std::filesystem::temp_directory_path() / "crusader_spider_bomb_test";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    Game game(data, test_saves(data));
+    game.set_save_dir(dir);
+    game.load_save_file(test_saves(data) / "SAVEGAME.2");
+    game.update(kFrameUs);
+    World& w = game.world();
+    const Item* player = w.get(1);
+    CHECK(player != nullptr);
+    if (!player) return;
+    // A direction with room for 300 units of crawling, which the player faces.
+    int dir_faced = -1;
+    for (int d = 0; d < 16 && dir_faced < 0; d += 2) {
+        const World::Point from{player->x + kDirectionDx[d] * 64, player->y + kDirectionDy[d] * 64, player->z};
+        const World::Point to{from.x + kDirectionDx[d] * 300, from.y + kDirectionDy[d] * 300, from.z};
+        const SweepResult r = sweep(w, 0x584, 0, from, to, kSweepNoGround);
+        if (r.ok && r.blocker == 0) dir_faced = d;
+    }
+    CHECK(dir_faced >= 0);
+    if (dir_faced < 0) return;
+    w.npc_record(1)[npc::kDirection] = static_cast<std::uint8_t>(dir_faced);
+    const ObjId bomb = w.create(0x560, 0);
+    w.pop_to_coords(player->x + kDirectionDx[dir_faced] * 64, player->y + kDirectionDy[dir_faced] * 64, player->z);
+    const std::uint8_t args[] = {static_cast<std::uint8_t>(bomb), static_cast<std::uint8_t>(bomb >> 8)};
+    CHECK(w.hooks().call_class_event && w.hooks().call_class_event("CRU_SPID", 0x20, bomb, args));
+    const auto crawler = [&game]() -> World::Point {
+        World::Point at{-1, -1, -1};
+        game.world().for_each([&](const Item& i) {
+            if (i.shape == 0x584 && !i.parent && (i.flags & 0x80)) at = {i.x, i.y, i.z};
+        });
+        return at;
+    };
+    for (int f = 0; f < 30; ++f) game.update(kFrameUs);
+    const World::Point saved = crawler();
+    game.save_game(9);
+    game.load_save(9);
+    const World::Point loaded = crawler();
+    for (int f = 0; f < 30; ++f) game.update(kFrameUs);
+    const World::Point later = crawler();
+    std::printf("spider bomb after load: (%d, %d) saved, (%d, %d) loaded, (%d, %d) 30 frames later\n", saved.x,
+                saved.y, loaded.x, loaded.y, later.x, later.y);
+    // Loaded where it was saved, give or take the step the new loop takes at once.
+    CHECK(saved.x >= 0 && std::abs(loaded.x - saved.x) <= 8 && std::abs(loaded.y - saved.y) <= 8);
+    CHECK(later.x >= 0 && (later.x != loaded.x || later.y != loaded.y));
+    CHECK(game.machine().faults().empty());
+    std::filesystem::remove_all(dir);
+}
+
 // Status 0x1000 saved while a process of the item's class ran (the
 // processes are not loaded): a running timer (TIMER) and a rolling roller
 // (ROLLB_NS, ROLLB_EW) get their loop started again (events 0x20 and 0x21),
@@ -8424,6 +8478,10 @@ int run_tests(int argc, char** argv) {
         test_hover_platform_after_load(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--spider-bomb") {
+        test_spider_bomb_after_load(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--lasers-after-load") {
         test_lasers_after_load(data);
         return failures ? 1 : 0;
@@ -8645,6 +8703,7 @@ int run_tests(int argc, char** argv) {
     test_hover_platform_after_load(data);
     test_scenery_guard_after_load(data);
     test_lasers_after_load(data);
+    test_spider_bomb_after_load(data);
     test_monitor(data);
     test_security_camera(data);
     test_camera_in_wide_view(data);

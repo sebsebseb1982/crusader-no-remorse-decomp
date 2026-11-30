@@ -790,6 +790,29 @@ void Game::load_save_file(const std::filesystem::path& path) {
             if (gun && (gun->flags & kItemFastArea)) world_->hooks().start_event(id, 0x20);
         }
     }
+    // A spider bomb let loose (CRU_SPID, item 0x560) becomes the crawler
+    // 0x584, steered by the player's facing in its thrower's event 0x20, a
+    // loop whose process the load drops: saved on its way, it stood still
+    // for good (No Regret issue #6, same class). The crawler gets status 0x80
+    // from that loop, the only usecode that makes it. It turns back into the
+    // item the loop starts from, which makes a new crawler at the same place:
+    // its 500 steps start again and the release sound (91) plays again. Not
+    // handled: a bomb still in its release (the end of use(), lost too),
+    // lying as the item 0x560 as any other on the floor.
+    if (world_->hooks().call_class_event) {
+        std::vector<ObjId> spiders;
+        world_->for_each([&](const Item& i) {
+            if (i.shape == 0x584 && !i.parent && (i.flags & 0x80)) spiders.push_back(i.id);
+        });
+        for (ObjId id : spiders) {
+            Item* crawler = world_->get(id);
+            if (!crawler) continue;
+            world_->set_shape(*crawler, 0x560);
+            world_->set_frame(*crawler, 0);
+            const std::uint8_t args[] = {static_cast<std::uint8_t>(id), static_cast<std::uint8_t>(id >> 8)};
+            world_->hooks().call_class_event("CRU_SPID", 0x20, id, args);
+        }
+    }
     // An NPC saved while its death played (dead, last action 0x12 or 0x14,
     // short of the action's last frame): without its animation process it
     // would stay as it was, often still standing, and never become a body
