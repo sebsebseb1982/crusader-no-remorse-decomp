@@ -3359,6 +3359,60 @@ void test_scenery_guard_after_load(const std::filesystem::path& data) {
     CHECK(game.machine().faults().empty());
 }
 
+// Issue #41, three reporters' saves (English 1.01): the moving lasers
+// (BLASERNS, BLASEREW) stood still after a load and the wall guns (LAZEREW)
+// no longer fired. Both were saved with status 0x1000, the mark of their
+// running process (BLASER fn 0x20, LAZEREW event 0x20), which the port does
+// not load; with the bit set, nothing starts them again. Each laser busy in
+// the save moves again, and each busy wall gun runs its loop.
+void test_lasers_after_load(const std::filesystem::path& data) {
+    struct Case {
+        const char* save;
+        std::vector<ObjId> lasers, guns;
+    };
+    const Case cases[] = {
+        {"issue41-lasers-mobiles-figes.sav", {449, 3118, 4019, 4602, 4871, 7017}, {}},
+        {"issue41-lanceurs-muraux-muets.sav", {6747}, {2123, 6754, 6928, 7693, 7717, 8668}},
+        {"issue41-laser-bleu-devant-porte.sav", {1651, 3026}, {}},
+    };
+    for (const Case& c : cases) {
+        Game game(data, test_saves(data));
+        game.load_save_file(test_saves(data) / c.save);
+        World& w = game.world();
+        std::map<ObjId, std::set<std::pair<std::int32_t, std::int32_t>>> places;
+        for (int f = 0; f < 600; ++f) {
+            game.update(kFrameUs);
+            for (ObjId id : c.lasers)
+                if (const Item* laser = w.get(id)) places[id].emplace(laser->x, laser->y);
+        }
+        for (ObjId id : c.lasers) {
+            std::printf("lasers after load: %s, laser %u went through %zu places\n", c.save, id, places[id].size());
+            CHECK(places[id].size() > 2);
+        }
+        for (ObjId id : c.guns) {
+            int runs = 0;
+            game.kernel().for_each_process([&](const Process& p) { runs += p.owner() == id; });
+            const Item* gun = w.get(id);
+            std::printf("lasers after load: %s, wall gun %u, %d processes, status 0x%04X\n", c.save, id, runs,
+                        gun ? gun->flags : 0);
+            CHECK(runs >= 1 && gun && (gun->flags & 0x1000));
+        }
+        CHECK(game.machine().faults().empty());
+    }
+    // A damaged wall gun (frame 4 and above) keeps the bit with no loop in
+    // the original's own saves: SAVEGAME.13's 3573 and 8014 (frame 6) have
+    // none among the saved processes. They stay silent.
+    Game game(data, test_saves(data));
+    game.load_save(13);
+    for (int f = 0; f < 60; ++f) game.update(kFrameUs);
+    for (ObjId id : {ObjId{3573}, ObjId{8014}}) {
+        int runs = 0;
+        game.kernel().for_each_process([&](const Process& p) { runs += p.owner() == id; });
+        const Item* gun = game.world().get(id);
+        CHECK(gun && gun->frame >= 4 && runs == 0);
+    }
+}
+
 // Status 0x1000 saved while a process of the item's class ran (the
 // processes are not loaded): a running timer (TIMER) and a rolling roller
 // (ROLLB_NS, ROLLB_EW) get their loop started again (events 0x20 and 0x21),
@@ -8358,6 +8412,10 @@ int main(int argc, char** argv) {
         test_hover_platform_after_load(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--lasers-after-load") {
+        test_lasers_after_load(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--saved-busy") {
         test_saved_busy_items(data);
         return failures ? 1 : 0;
@@ -8574,6 +8632,7 @@ int main(int argc, char** argv) {
     test_saved_busy_items(data);
     test_hover_platform_after_load(data);
     test_scenery_guard_after_load(data);
+    test_lasers_after_load(data);
     test_monitor(data);
     test_security_camera(data);
     test_camera_in_wide_view(data);
