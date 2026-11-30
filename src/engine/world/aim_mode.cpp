@@ -2,6 +2,7 @@
 
 #include "engine/world/actor_anim.hpp"
 #include "engine/world/attack.hpp"
+#include "engine/world/no_regret_moves.hpp"
 #include "engine/world/projectile.hpp"
 #include "engine/world/sprite_process.hpp"
 
@@ -186,13 +187,16 @@ void aim_after_do_anim(Kernel& kernel, World& world, const AnimDat& anims, ObjId
                        Pid pid) {
     const Item* item = world.get(actor);
     if (actor != world.state.controlled_npc && !(item && item->shape == kAlsoAimShape)) return;
-    if (aim_action(action)) {
+    // Port addition (no_regret_moves.hpp): the No Regret moves are turns, as
+    // in No Regret (1148:04A5), not aiming actions (No Remorse's 5 is one).
+    const bool regret_move = is_no_regret_move(world, actor, action);
+    if (aim_action(action) && !regret_move) {
         enter_aim_mode(kernel, world, anims);
     } else {
         leave_aim_mode(kernel, world);
         if (world.hooks().reset_fire) world.hooks().reset_fire();
     }
-    if (turn_action(action)) {
+    if (turn_action(action) || regret_move) {
         if (auto* anim = dynamic_cast<ActorAnimProcess*>(kernel.get(pid))) anim->mark_turning();
     }
 }

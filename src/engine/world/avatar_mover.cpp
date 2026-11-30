@@ -2,6 +2,7 @@
 
 #include "engine/world/actor_anim.hpp"
 #include "engine/world/aim_mode.hpp"
+#include "engine/world/no_regret_moves.hpp"
 
 #include <algorithm>
 #include <initializer_list>
@@ -89,6 +90,11 @@ bool AvatarMover::handle_key(const GameKeyEvent& e) {
     const bool map_40 = world_.get(a_id)->map_number == 40;  // NPC.C 0122
     const std::uint8_t sc = e.scancode;
     const bool kneel = kneeling();
+    // Port addition (no_regret_moves.hpp): No Regret's keys for its moves,
+    // when on (the Silencer only). The front roll takes Ctrl + Up (the jump
+    // stays on keypad /), the crouched steps Alt + arrows kneeling.
+    const bool roll = is_no_regret_move(world_, a_id, NoRegretMoves::kFrontRoll);
+    const bool steps = kneel && is_no_regret_move(world_, a_id, NoRegretMoves::kStepForward);
 
     int action = kNone;
     if (!e.pressed) {
@@ -235,8 +241,8 @@ bool AvatarMover::handle_key(const GameKeyEvent& e) {
                             break;
                         case kKeyUp: action = !walk_only ? 0x22 : 1; break;
                         case kKeySlash: action = 0x24; break;
-                        case kKeyHome: action = 0x1C; break;
-                        case kKeyPgUp: action = 0x1D; break;
+                        case kKeyHome: action = steps ? NoRegretMoves::kStepLeft : 0x1C; break;
+                        case kKeyPgUp: action = steps ? NoRegretMoves::kStepRight : 0x1D; break;
                         case kKeyEnd: action = kneel ? 0x17 : 0x3D; break;
                         case kKeyDown: action = 2; break;
                         case kKeyPgDn: action = kneel ? 0x18 : 0x3E; break;
@@ -245,12 +251,12 @@ bool AvatarMover::handle_key(const GameKeyEvent& e) {
                 }
             } else {
                 switch (sc) {
-                    case kKeyHome: action = kneel ? 0x29 : 0x24; break;
+                    case kKeyHome: action = steps ? NoRegretMoves::kStepForward : kneel ? 0x29 : 0x24; break;
                     case kKeyPgUp: action = kneel ? 0x3E : 0x18; break;
-                    case kKeyEnd: action = kneel ? 0x29 : 2; break;
-                    case kKeyPgDn: action = kneel ? 0x29 : 0x1D; break;
+                    case kKeyEnd: action = steps ? NoRegretMoves::kStepBack : kneel ? 0x29 : 2; break;
+                    case kKeyPgDn: action = steps ? NoRegretMoves::kStepRight : kneel ? 0x29 : 0x1D; break;
                     case kKeyIns: action = kneel ? 0x3D : 0x17; break;
-                    case kKeyDel: action = kneel ? 0x29 : 0x1C; break;
+                    case kKeyDel: action = steps ? NoRegretMoves::kStepLeft : kneel ? 0x29 : 0x1C; break;
                     default: break;
                 }
             }
@@ -259,7 +265,8 @@ bool AvatarMover::handle_key(const GameKeyEvent& e) {
                 d = dir;
                 switch (sc) {
                     case kKeyUp:
-                        if (kneel) action = 0x29;
+                        if (roll) action = NoRegretMoves::kFrontRoll;
+                        else if (kneel) action = 0x29;
                         else if (!upright) {
                             action = 0xB;
                             if (a_id == 1) second = 0x3A;
@@ -276,23 +283,25 @@ bool AvatarMover::handle_key(const GameKeyEvent& e) {
                     default: break;
                 }
             } else if (in(sc, {kKeyHome, kKeyUp, kKeyPgUp, kKeyLeft, kKeyRight, kKeyEnd, kKeyDown, kKeyPgDn})) {
-                quarter(0x18, 0x17);
+                if (roll) action = NoRegretMoves::kFrontRoll;
+                else quarter(0x18, 0x17);
             }
         } else {  // Alt
             if (!absolute || num_lock) {
                 d = dir;
                 switch (sc) {
-                    case kKeyUp: action = 0x24; break;
-                    case kKeyLeft: action = 0x1C; break;
+                    case kKeyUp: action = steps ? NoRegretMoves::kStepForward : 0x24; break;
+                    case kKeyLeft: action = steps ? NoRegretMoves::kStepLeft : 0x1C; break;
                     case kKeyCenter:
                         if (e.count == 1) action = kneel ? 0x29 : 0x28;
                         break;
-                    case kKeyRight: action = 0x1D; break;
-                    case kKeyDown: action = 2; break;
+                    case kKeyRight: action = steps ? NoRegretMoves::kStepRight : 0x1D; break;
+                    case kKeyDown: action = steps ? NoRegretMoves::kStepBack : 2; break;
                     default: break;
                 }
             } else if (in(sc, {kKeyHome, kKeyUp, kKeyPgUp, kKeyLeft, kKeyRight, kKeyEnd, kKeyDown, kKeyPgDn})) {
-                quarter(0x1D, 0x1C);
+                if (steps) action = NoRegretMoves::kStepForward;
+                else quarter(0x1D, 0x1C);
             }
         }
     } else if (last == 1 || run_start || running) {
@@ -318,11 +327,23 @@ bool AvatarMover::handle_key(const GameKeyEvent& e) {
         if (second != kNone) do_anim(kernel_, world_, anims_, a_id, static_cast<std::uint16_t>(second), d);
         return true;
     }
-    // Busy: turn the running animation when it allows it.
+    // Port addition (no_regret_moves.hpp), as No Regret (1148:1A03): running
+    // straight on, the front roll replaces the run at once.
+    if (dir == d && action == NoRegretMoves::kFrontRoll && running) {
+        if (kernel_.count_processes(a_id, ActorAnimProcess::kType) != 1) return false;
+        auto* anim = dynamic_cast<ActorAnimProcess*>(kernel_.find_process(a_id, ActorAnimProcess::kType));
+        if (!anim || anim->action() == NoRegretMoves::kFrontRoll) return false;
+        anim->fail();
+        do_anim(kernel_, world_, anims_, a_id, NoRegretMoves::kFrontRoll, kDirCurrent, 0);
+        return true;
+    }
+    // Busy: turn the running animation when it allows it (No Regret's front
+    // roll too).
     if (dir == d) return false;
     if (e.count == 1 || (last != 1 && !running && !run_start)) {
         ActorAnimProcess* current = current_anim(kernel_, a_id);
-        if (current && action_redirectable(world_.state.mouse_turn, kernel_.ticks(), current->action())) {
+        if (current && (action_redirectable(world_.state.mouse_turn, kernel_.ticks(), current->action()) ||
+                        (roll && current->action() == NoRegretMoves::kFrontRoll))) {
             current->set_direction(d);
             return true;
         }

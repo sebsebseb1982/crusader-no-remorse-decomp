@@ -682,6 +682,15 @@ public:
     // drops its keycards instead of destroying them.
     void set_fix_original_bugs(bool on) { fix_original_bugs_ = on; }
     bool fix_original_bugs() const { return fix_original_bugs_; }
+    // Port addition (the "No Regret" page of the enhancements window,
+    // no_regret_moves.hpp): Crusader: No Regret's front roll and crouched
+    // steps for the Silencer, on only once its data is installed.
+    void set_no_regret_moves(bool front_roll, bool crouched_steps) {
+        front_roll_ = front_roll;
+        crouched_steps_ = crouched_steps;
+    }
+    bool front_roll() const { return front_roll_; }
+    bool crouched_steps() const { return crouched_steps_; }
     // The view is put on another target: the follow's goal, the old target's
     // place, is dropped. Following resumes when the new target moves.
     void stop_following() { follow_active_ = false; }
@@ -849,6 +858,8 @@ private:
     bool remains_loot_ = false;
     std::map<ObjId, std::uint16_t> death_loot_;
     bool fix_original_bugs_ = false;
+    bool front_roll_ = false;
+    bool crouched_steps_ = false;
     bool follow_active_ = false;  // follow_goal_ is set
     std::int32_t follow_goal_[3] = {0, 0, 0};
     struct FollowSample {

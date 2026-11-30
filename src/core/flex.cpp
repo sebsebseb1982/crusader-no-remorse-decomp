@@ -4,6 +4,7 @@
 
 #include <fstream>
 #include <stdexcept>
+#include <utility>
 
 namespace crusader {
 
@@ -21,15 +22,19 @@ std::vector<std::uint8_t> read_file(const std::filesystem::path& path) {
 }
 
 // @orig 1248:0142 1248:01C8
-FlexArchive FlexArchive::open(const std::filesystem::path& path) {
+FlexArchive FlexArchive::open(const std::filesystem::path& path) { return from_bytes(read_file(path), path.string()); }
+
+// @orig 1248:0142 1248:01C8
+FlexArchive FlexArchive::from_bytes(std::vector<std::uint8_t> bytes, const std::string& name) {
     constexpr std::size_t kCountOffset = 0x54;
     constexpr std::size_t kIndexOffset = 0x80;
+    const std::string where = name.empty() ? std::string("Flex archive") : name;
 
     FlexArchive flex;
-    flex.data_ = read_file(path);
+    flex.data_ = std::move(bytes);
     const auto& d = flex.data_;
     if (d.size() < kIndexOffset) {
-        throw std::runtime_error(path.string() + ": too small for a Flex archive");
+        throw std::runtime_error(where + ": too small for a Flex archive");
     }
 
     for (std::size_t i = 0; i < 0x52 && d[i] != 0; ++i) {
@@ -40,13 +45,13 @@ FlexArchive FlexArchive::open(const std::filesystem::path& path) {
 
     const std::uint32_t count = read_u32(d, kCountOffset);
     if (kIndexOffset + std::size_t{count} * 8 > d.size()) {
-        throw std::runtime_error(path.string() + ": index exceeds file size");
+        throw std::runtime_error(where + ": index exceeds file size");
     }
     flex.index_.reserve(count);
     for (std::uint32_t i = 0; i < count; ++i) {
         Slot s{read_u32(d, kIndexOffset + 8 * i), read_u32(d, kIndexOffset + 8 * i + 4)};
         if (s.offset != 0 && std::size_t{s.offset} + s.size > d.size()) {
-            throw std::runtime_error(path.string() + ": entry " + std::to_string(i) + " out of bounds");
+            throw std::runtime_error(where + ": entry " + std::to_string(i) + " out of bounds");
         }
         flex.index_.push_back(s);
     }

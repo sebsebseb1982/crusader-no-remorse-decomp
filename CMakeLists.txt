@@ -56,7 +56,8 @@ add_library(crusader_core
   src/core/news.cpp
   src/core/sha256.cpp
   src/core/archive.cpp
-  src/core/self_update.cpp)
+  src/core/self_update.cpp
+  src/core/no_regret.cpp)
 target_include_directories(crusader_core PUBLIC src)
 # The self-update (self_update.cpp) downloads on a thread of its own: -pthread on older glibc.
 find_package(Threads REQUIRED)
@@ -95,6 +96,7 @@ add_library(crusader_engine
   src/engine/world/barrel_leaks.cpp
   src/engine/world/glass_debris.cpp
   src/engine/world/lighting.cpp
+  src/engine/world/no_regret_moves.cpp
   src/engine/world/ceiling_lights.cpp
   src/engine/world/death_loot.cpp
   src/engine/world/attack.cpp

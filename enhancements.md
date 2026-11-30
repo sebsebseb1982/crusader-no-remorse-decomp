@@ -67,7 +67,7 @@ The original has nothing like it. This screen gathers every option the port adds
 - Rows 26 px apart, 9 at most on a page, BACK / RETOUR last. The focused row is bright green (`0x0C`); the others are dark green (`0x75`).
 - An on/off option shows its name on the left and its value on the right: ON / OFF (French: MARCHE / ARRET).
 
-**Pages.** The first page has one row per page: CONTROLS / CONTROLES, DISPLAY / AFFICHAGE, EFFECTS / EFFETS, GAME / JEU, CHEATS / TRICHE, then BACK / RETOUR, which closes the window.
+**Pages.** The first page has one row per page: CONTROLS / CONTROLES, DISPLAY / AFFICHAGE, EFFECTS / EFFETS, GAME / JEU, CHEATS / TRICHE, then BACK / RETOUR, which closes the window; when the data of *Crusader: No Regret* is found, NO REGRET / NO REGRET is listed between CHEATS and BACK (*NO REGRET* below).
 
 *CONTROLS / CONTROLES*
 
@@ -120,6 +120,21 @@ The original has nothing like it. This screen gathers every option the port adds
 | Row (EN / FR) | Effect | CFG key |
 |---|---|---|
 | LOOT FROM REMAINS / BUTIN DES CENDRES | An enemy burnt, blown apart or vaporised drops its loot beside its remains (section 10b) | `remainsloot` |
+
+*NO REGRET / NO REGRET*
+
+GitHub issue #25 (`src/core/no_regret.hpp`, `src/engine/world/no_regret_moves.hpp`). No Remorse's data has neither the animations nor the frames of No Regret's moves, so they are taken from the player's copy of No Regret, recognised by its content (its `STATIC/ANIM.DAT` gives shape 1 action 5), never by a file name: an install folder, a folder holding one (one level down, names in any case), or a CD image (`.iso`, `.bin`/`.cue`, `.img`, `GAME.GOG`), read in place. It is looked for at the `noregret` path of `CRUSADER.CFG`, then in the `noregret` folder next to the executable, then in the current folder, then the `isos` folders likewise. The page is offered only once the moves are installed.
+
+Only `STATIC/ANIM.DAT`, `STATIC/WPNOVLAY.DAT` and entry 1 of `STATIC/SHAPES.FLX` are read. Shape 1 has 3960 frames in both games, but 543 of No Regret's were redrawn: the 232 the moves show that differ from No Remorse's are added after No Remorse's last frame, and the actions are copied into ANIM.DAT with their frames renumbered, with their weapon overlays (the overlay shapes are the same in both games; No Regret's overlay draws no weapon of classes 0 and 1, the pistols, during the moves). The actions keep No Regret's numbers: 5 (front roll), 0x34, 0x33, 0x35, 0x1B (crouched steps forward, back, left, right). No Remorse's shape 1 has no 5, 0x1B, 0x35; its own 0x33 and 0x34 (idle actions nothing plays) come back when the crouched steps are off. As in No Regret, the moves are kneeling actions (the roll ends kneeling), turns for the aiming mode and tested at start; 0x35 and 0x1B are rolls (tried from places ahead and behind).
+
+| Row (EN / FR) | Effect | CFG key |
+|---|---|---|
+| FRONT ROLL / ROULADE AVANT | Ctrl + Up (Ctrl with an absolute keypad key): the front roll (action 5); running straight on, it replaces the run at once, and it can be turned while it plays. Ctrl + Up no longer jumps (keypad / and Tab still do) | `frontroll` |
+| CROUCHED STEPS / PAS ACCROUPIS | Kneeling: Alt + Up / Down / Left / Right (gray Home, End, Del, PgDn; keypad 7 and 9 with Num Lock on) step forward, back, left, right (0x34, 0x33, 0x35, 0x1B) | `crouchedsteps` |
+
+Under the panel, two lines recall the keys: CTRL + UP: FRONT ROLL / CTRL + HAUT : ROULADE AVANT, then KNEELING, ALT + ARROWS: STEPS / ACCROUPI, ALT + FLECHES : PAS. The controller screen has a FRONT ROLL / ROULADE AVANT action (Ctrl + Up), unassigned by default; its panel reaches y 477 for that row.
+
+`noregret` (a path, kept as written, case and spaces included) is never written by the port.
 
 **Controls**
 - Up or `8`, down or `2`: moves between rows. The focus stops at the first and last row; it does not wrap.

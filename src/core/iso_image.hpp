@@ -28,6 +28,12 @@ public:
 
     const std::vector<Entry>& files() const { return files_; }
 
+    // The file at `path` ('/' separated, any case), nullptr when the disc has none.
+    const Entry* find(const std::string& path) const;
+    // `size` bytes of `entry` from `offset` (fewer at its end, none past it).
+    std::vector<std::uint8_t> read_file(const Entry& entry, std::uint64_t offset = 0,
+                                        std::uint64_t size = UINT64_MAX) const;
+
     // Writes every file whose first path component is not in `skip` under
     // `dest`. `progress` gets the bytes written so far and the total.
     void extract(const std::filesystem::path& dest, const std::vector<std::string>& skip,
@@ -39,7 +45,8 @@ private:
     std::uint32_t data_offset_ = 0;
     std::vector<Entry> files_;
 
-    void read(std::uint32_t lba, std::uint64_t bytes, std::vector<std::uint8_t>& out) const;
+    // `bytes` bytes of the file at `lba`, from byte `start` of it.
+    void read(std::uint32_t lba, std::uint64_t bytes, std::vector<std::uint8_t>& out, std::uint64_t start = 0) const;
     void walk(std::uint32_t lba, std::uint32_t size, const std::string& prefix);
 };
 

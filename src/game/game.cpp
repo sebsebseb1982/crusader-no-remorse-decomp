@@ -264,6 +264,16 @@ Game::Game(const std::filesystem::path& data, const std::filesystem::path& saves
     set_text_language(info.text_language());
     // The language whose data files were read (port addition).
     set_loaded_data_language(files_.language().empty() ? std::string() : config_.language);
+    // Port addition (GitHub issue #25): No Regret's moves, when its data is
+    // found (CRUSADER.CFG "noregret", then the noregret folders).
+    if (auto regret = find_no_regret(config_.no_regret_path)) {
+        const std::string source = regret->source.string();
+        if (no_regret_moves_.install(std::move(*regret), shapes_, anims_, weapon_overlay_)) {
+            std::fprintf(stderr, "No Regret moves: %zu frames from %s\n", no_regret_moves_.added_frames(),
+                         source.c_str());
+        }
+    }
+    set_no_regret_detected(no_regret_moves_.installed());
     set_config(config_);
     reset_world();
     no_limit_dir_ = data.parent_path() / "mods";
@@ -984,7 +994,10 @@ void Game::new_game(int difficulty) {
 // @orig 11D8:31CF
 void Game::update(std::uint32_t elapsed_us) {
     // The enhancements window edits config_ in place.
+    no_regret_moves_.apply(anims_, weapon_overlay_, config_.front_roll, config_.crouched_steps);
     if (world_) {
+        world_->set_no_regret_moves(no_regret_moves_.installed() && config_.front_roll,
+                                    no_regret_moves_.installed() && config_.crouched_steps);
         world_->set_follow_player(config_.follow_player);
         world_->set_precise_aim(config_.precise_aim);
         world_->set_remains_loot(config_.remains_loot);

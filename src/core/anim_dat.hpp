@@ -86,6 +86,10 @@ public:
     // nullptr when the shape has no such action.
     const AnimAction* action(std::uint16_t shape, std::uint16_t action) const;
     bool has_shape(std::uint16_t shape) const { return shape < kShapes && !shapes_[shape].empty(); }
+    // Port addition (the No Regret moves, no_regret_moves.hpp): replaces an
+    // action of a shape, or removes it with nullopt. The address of an action
+    // that exists before and after stays the same.
+    void set_action(std::uint16_t shape, std::uint16_t action, std::optional<AnimAction> value);
     std::size_t action_count() const;
 
 private:

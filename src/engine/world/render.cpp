@@ -23,6 +23,15 @@ const Shape* ShapeCache::get(std::uint16_t shape) {
     return it->second ? &*it->second : nullptr;
 }
 
+// @orig none: port addition, the No Regret moves
+int ShapeCache::append_frames(std::uint16_t shape, std::span<const ShapeFrame> frames) {
+    if (!get(shape)) return -1;
+    Shape& s = *cache_[shape];
+    const int first = static_cast<int>(s.frames().size());
+    for (const ShapeFrame& f : frames) s.append(f);
+    return first;
+}
+
 namespace {
 
 // World units (2 x usecode). Same rounding as the original (SHAPHAND.C,

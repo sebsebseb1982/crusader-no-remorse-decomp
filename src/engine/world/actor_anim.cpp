@@ -10,6 +10,7 @@
 #include "engine/world/gravity.hpp"
 #include "engine/world/item_damage.hpp"
 #include "engine/world/item_selection.hpp"
+#include "engine/world/no_regret_moves.hpp"
 #include "engine/usecode/item_intrinsics.hpp"
 
 #include <algorithm>
@@ -25,7 +26,13 @@ bool action_fits(const World& world, const AnimDat& anims, std::uint16_t action,
     return t.ok;
 }
 
-bool is_roll(std::uint16_t action) { return action == 0x17 || action == 0x18 || action == 0x3D || action == 0x3E; }
+// The actions tried from places ahead and behind when they do not fit (016F).
+// Port addition (no_regret_moves.hpp): with the crouched steps, No Regret's
+// kneeling steps aside 0x35 and 0x1B too, as in No Regret (1168:0174).
+bool is_roll(const World& world, ObjId actor, std::uint16_t action) {
+    if (action == 0x17 || action == 0x18 || action == 0x3D || action == 0x3E) return true;
+    return (action == 0x35 || action == 0x1B) && is_no_regret_move(world, actor, action);
+}
 
 // 1158:1A3B / 1C4B: frame skip 3 for the controlled NPC, else the rule of
 // any NPC (frame skip 2 or more, or not on screen), which also covers it.
@@ -35,14 +42,16 @@ bool skips_frames(const World& world, ObjId actor, const Item& item) {
 }
 
 // The actions that the controlled NPC tests before playing them (016F).
+// Port addition (no_regret_moves.hpp): the No Regret moves too, as in No
+// Regret (1168:0174).
 // @orig 1158:016F
-bool tested_at_start(std::uint16_t action) {
+bool tested_at_start(const World& world, ObjId actor, std::uint16_t action) {
     switch (action) {
     case 1: case 2: case 3: case 0x17: case 0x18: case 0x22: case 0x23: case 0x24: case 0x26: case 0x2C:
     case 0x2D: case 0x30: case 0x31: case 0x3D: case 0x3E:
         return true;
     default:
-        return false;
+        return is_no_regret_move(world, actor, action);
     }
 }
 
@@ -73,7 +82,7 @@ std::uint16_t fit_start(Kernel& kernel, World& world, const AnimDat& anims, ObjI
     };
     World::Point at = start;
     if (action_fits(world, anims, action, actor, dir, at)) return action;
-    if (is_roll(action)) {
+    if (is_roll(world, actor, action)) {
         int reach[7] = {};
         for (int i = 1; i < 7; ++i) {
             const int d = (i & 1) ? dir : (dir + 8) & 0xF;
@@ -203,7 +212,7 @@ const AnimAction* ActorAnimProcess::start() {
     set_direction(dir_);
     auto record = world_.npc_record(owner());
     if (record.empty()) return nullptr;
-    if (owner() == world_.state.controlled_npc && tested_at_start(action_) && !(record[npc::kCombatFlags] & 0x20)) {
+    if (owner() == world_.state.controlled_npc && tested_at_start(world_, owner(), action_) && !(record[npc::kCombatFlags] & 0x20)) {
         action_ = fit_start(kernel(), world_, anims_, owner(), action_, dir_);
         if (action_ >= 0x40) return nullptr;
     }
@@ -629,7 +638,8 @@ void note_player_movement(World& world, std::uint16_t action, std::uint32_t now)
 namespace {
 
 // DS:135F: the actions (after the weapon's remapping) that leave the player
-// kneeling; any other stands him up.
+// kneeling; any other stands him up. Port addition (no_regret_moves.hpp): the
+// No Regret moves too (the front roll ends kneeling), as No Regret's DS:16C9.
 constexpr std::uint16_t kKneelingActions[] = {0x28, 0x2E, 0x2F, 0x2A, 0x2B, 0x3D, 0x3E, 0x17, 0x18, 0x32};
 
 // NPC_10f0_221b / 226d, for the player only: record +0x13 bit 2
@@ -685,8 +695,10 @@ Pid do_anim(Kernel& kernel, World& world, const AnimDat& anims, ObjId actor, std
         if (action == 7 || action == 0xC) record[0x5A] |= 0x02;
         else if (action == 0xB || action == 0x10) record[0x5A] &= static_cast<std::uint8_t>(~0x02);
     }
-    set_kneeling(world, actor, std::find(std::begin(kKneelingActions), std::end(kKneelingActions), action) !=
-                                   std::end(kKneelingActions));
+    set_kneeling(world, actor,
+                 std::find(std::begin(kKneelingActions), std::end(kKneelingActions), action) !=
+                         std::end(kKneelingActions) ||
+                     is_no_regret_move(world, actor, action));
     const Pid pid = kernel.add(std::make_unique<ActorAnimProcess>(world, anims, actor, action, dir, last));
     aim_after_do_anim(kernel, world, anims, actor, action, pid);
     return pid;

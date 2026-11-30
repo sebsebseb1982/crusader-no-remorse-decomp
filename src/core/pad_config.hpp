@@ -31,6 +31,9 @@ enum PadActionId : int {
     kPadForward, kPadBackward, kPadTurnLeft, kPadTurnRight,
     // Port addition: L, the Silencer's lamp with the 3D lighting (GameConfig::flashlight).
     kPadFlashlight,
+    // Port addition: Ctrl + up, No Regret's front roll when its moves are on
+    // (engine/world/no_regret_moves.hpp), the original's jump otherwise.
+    kPadFrontRoll,
     kPadActionCount,
 };
 
@@ -61,6 +64,7 @@ constexpr std::array<PadAction, kPadActionCount> kPadActions = {{
     {"TURN LEFT", 0x4B, true, 0},
     {"TURN RIGHT", 0x4D, true, 0},
     {"FLASHLIGHT", 0x26, false, 'l'},
+    {"FRONT ROLL", 0x48, true, 0, kScCtrl},
 }};
 
 // The inputs of the controller, in the order of PadSettings::buttons: the

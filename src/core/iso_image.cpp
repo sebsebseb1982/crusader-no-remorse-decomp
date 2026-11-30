@@ -24,12 +24,13 @@ std::string upper(std::string s) {
 }  // namespace
 
 // @orig none: port-only CD image reader
-void IsoImage::read(std::uint32_t lba, std::uint64_t bytes, std::vector<std::uint8_t>& out) const {
+void IsoImage::read(std::uint32_t lba, std::uint64_t bytes, std::vector<std::uint8_t>& out, std::uint64_t start) const {
     out.resize(bytes);
     std::uint64_t done = 0;
     while (done < bytes) {
-        const std::uint64_t sector = lba + done / kLogicalSector;
-        const std::uint64_t in_sector = done % kLogicalSector;
+        const std::uint64_t at = start + done;
+        const std::uint64_t sector = lba + at / kLogicalSector;
+        const std::uint64_t in_sector = at % kLogicalSector;
         const std::uint64_t n = std::min<std::uint64_t>(kLogicalSector - in_sector, bytes - done);
         in_.clear();
         in_.seekg(static_cast<std::streamoff>(sector * sector_size_ + data_offset_ + in_sector));
@@ -37,6 +38,23 @@ void IsoImage::read(std::uint32_t lba, std::uint64_t bytes, std::vector<std::uin
         if (static_cast<std::uint64_t>(in_.gcount()) != n) throw std::runtime_error("ISO image truncated");
         done += n;
     }
+}
+
+// @orig none: port-only CD image reader
+const IsoImage::Entry* IsoImage::find(const std::string& path) const {
+    const std::string wanted = upper(path);
+    for (const Entry& e : files_) {
+        if (upper(e.path) == wanted) return &e;
+    }
+    return nullptr;
+}
+
+// @orig none: port-only CD image reader
+std::vector<std::uint8_t> IsoImage::read_file(const Entry& entry, std::uint64_t offset, std::uint64_t size) const {
+    std::vector<std::uint8_t> out;
+    if (offset >= entry.size) return out;
+    read(entry.lba, std::min<std::uint64_t>(size, entry.size - offset), out, offset);
+    return out;
 }
 
 // @orig none: reading the game CD image (ISO 9660), port addition

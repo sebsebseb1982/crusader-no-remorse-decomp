@@ -39,6 +39,7 @@
 
 #include "core/iso_image.hpp"
 #include "core/language.hpp"
+#include "core/no_regret.hpp"
 #include "core/news.hpp"
 #include "core/png_writer.hpp"
 #include "platform/gl_lighting.hpp"
@@ -344,6 +345,23 @@ int main(int argc, char** argv) {
                 if (std::error_code error; std::filesystem::is_directory(beside, error)) languages = beside;
             }
             set_languages_dir(languages);
+        }
+        // The No Regret data (port addition, GitHub issue #25,
+        // core/no_regret.hpp): after CRUSADER.CFG's "noregret", the "noregret"
+        // folder next to the executable, then in the current folder, then the
+        // "isos" folders likewise.
+        {
+            std::vector<std::filesystem::path> dirs;
+            std::filesystem::path beside;
+            if (char* base = SDL_GetBasePath()) {
+                beside = base;
+                SDL_free(base);
+            }
+            if (!beside.empty()) dirs.push_back(beside / "noregret");
+            dirs.push_back("noregret");
+            if (!beside.empty()) dirs.push_back(beside / "isos");
+            dirs.push_back("isos");
+            set_no_regret_dirs(std::move(dirs));
         }
         // The ceiling lights (port addition, engine/world/ceiling_lights.hpp):
         // the "ceiling_lights" folder of the mod, then the one next to the

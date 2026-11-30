@@ -53,7 +53,7 @@ constexpr std::string_view kEnhancementKeys[] = {
     "followplayer", "directionalmove", "viewzoom", "smoothscaling", "lighting", "volumetricsmoke", "flashlight",
     "ceilinglights", "ambientlight", "nativeresolution", "autosave", "directionalaim", "drawonaim", "preciseaim",
     "togglerun", "impactmarks", "bloodmarks", "goremode", "casings", "barrelleaks", "glassdebris", "remainsloot",
-    "language", "fixoriginalbugs", "vibration", "vibrationintensity"
+    "language", "fixoriginalbugs", "vibration", "vibrationintensity", "frontroll", "crouchedsteps"
 };
 
 bool is_enhancement_key(std::string_view key) {
@@ -160,6 +160,15 @@ GameConfig GameConfig::parse(std::string_view text) {
             }
         }
         else if (key == "fixoriginalbugs") c.fix_original_bugs = value == "true";
+        else if (key == "frontroll") c.front_roll = value == "true";
+        else if (key == "crouchedsteps") c.crouched_steps = value == "true";
+        else if (key == "noregret") {
+            // A path: as written (case, spaces), up to the end of the line.
+            std::string_view raw = line.substr(line.find('=') + 1);
+            while (!raw.empty() && is_blank(raw.front())) raw.remove_prefix(1);
+            while (!raw.empty() && is_blank(raw.back())) raw.remove_suffix(1);
+            c.no_regret_path = std::string(raw);
+        }
         else if (key == "vibration") c.vibration = value != "false";
         else if (key == "vibrationintensity") c.vibration_intensity = std::clamp(number(value), 0, 100);
         else if (key == "padaim") c.pad.aim = std::clamp(number(value), 1, PadSettings::kAimLevels);
@@ -266,6 +275,10 @@ std::string GameConfig::text() const {
         out.erase("newsseen");
     }
     out.set("fixoriginalbugs", fix_original_bugs ? "true" : "false");
+    if (front_roll) out.set("frontroll", "true");
+    else out.erase("frontroll");
+    if (crouched_steps) out.set("crouchedsteps", "true");
+    else out.erase("crouchedsteps");
     if (!vibration) out.set("vibration", "false");
     else out.erase("vibration");
     if (vibration_intensity != 100) out.set("vibrationintensity", std::to_string(vibration_intensity));

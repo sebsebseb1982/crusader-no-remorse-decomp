@@ -43,6 +43,7 @@
 #include "engine/world/casings.hpp"
 #include "engine/world/damage_marks.hpp"
 #include "engine/world/lighting.hpp"
+#include "engine/world/no_regret_moves.hpp"
 #include "engine/world/render.hpp"
 #include "engine/world/world.hpp"
 #include "engine/world/world_mouse.hpp"
@@ -441,6 +442,9 @@ private:
     Palette palette_;
     UsecodeFile usecode_;
     ShapeCache shapes_;
+    // Port addition (GitHub issue #25): Crusader: No Regret's moves, from the
+    // player's copy of No Regret (no_regret_moves.hpp).
+    NoRegretMoves no_regret_moves_;
     FlexArchive gumps_flex_;
     ShapeCache gumps_;
     FontSet fonts_;

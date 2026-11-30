@@ -40,6 +40,19 @@ public:
     bool big_video = false;    // "bigvideo" (DS:68CE: mode 0x13 / 8 when big, else 0x101 / 0)
     bool subtitles = false;    // "subtitles" (DS:0179): the cutscenes' subtitles
     bool no_weasel = false;    // "noweasel" (DS:0178): no movies in Weasel's shop
+    // Port addition, written only when set: "frontroll", Crusader: No Regret's
+    // front roll (Ctrl + Up). Offered by the No Regret page of the
+    // enhancements window, only when No Regret's data is found (GitHub issue
+    // #25, engine/world/no_regret_moves.hpp).
+    bool front_roll = false;
+    // Port addition, written only when set: "crouchedsteps", Crusader: No
+    // Regret's crouched steps (kneeling, Alt + arrows). Same data requirement
+    // as "frontroll".
+    bool crouched_steps = false;
+    // Port addition, kept as written (the port never writes it): "noregret",
+    // the No Regret install folder or CD image to take the moves from, before
+    // the "noregret" folders (core/no_regret.hpp).
+    std::string no_regret_path;
     // Port addition, written only when set: "followplayer", the camera keeps
     // the controlled NPC at the centre of the screen.
     bool follow_player = false;

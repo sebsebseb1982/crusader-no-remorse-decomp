@@ -1,6 +1,7 @@
 // Gumps and other UI pieces on synthetic shapes (no game data).
 
 #include "core/flex.hpp"
+#include "core/no_regret.hpp"
 #include "core/language.hpp"
 #include "core/palette.hpp"
 #include "core/shape.hpp"
@@ -268,6 +269,41 @@ void test_enhancements_pages() {
     CHECK(config.follow_player);
 }
 
+// Port addition: the No Regret page, only when No Regret data is found.
+void test_no_regret() {
+    FontSet fonts;
+    GameConfig config;
+    int pad_focus = 0;
+    // No data: no row, no page.
+    set_no_regret_detected(false);
+    EnhancementsScreen plain(fonts, config, pad_focus);
+    CHECK(plain.page() == Page::Main && plain.entries().size() == 6);
+    CHECK(plain.row_of(Entry::NoRegret) < 0);
+    CHECK(plain.row_of(Entry::FrontRoll) < 0);
+    // Data found: the page is offered.
+    set_no_regret_detected(true);
+    EnhancementsScreen screen(fonts, config, pad_focus);
+    CHECK(screen.page() == Page::Main && screen.entries().size() == 7 && screen.entries()[5] == Entry::NoRegret);
+    CHECK(std::string(tr("NO REGRET")) == "NO REGRET");
+    choose(screen, Entry::NoRegret);
+    CHECK(screen.page() == Page::NoRegret);
+    CHECK(!config.front_roll && !config.crouched_steps);
+    choose(screen, Entry::FrontRoll);
+    CHECK(config.front_roll && !config.crouched_steps);
+    choose(screen, Entry::CrouchedSteps);
+    CHECK(config.front_roll && config.crouched_steps);
+    choose(screen, Entry::FrontRoll);
+    CHECK(!config.front_roll && config.crouched_steps);
+    choose(screen, Entry::Back);
+    CHECK(screen.page() == Page::Main && screen.focus() == screen.row_of(Entry::NoRegret));
+    // The row can also be reached with the mouse.
+    const auto r = screen.row_rect(screen.row_of(Entry::NoRegret));
+    screen.mouse_down(r.x0 + 5, r.y0 + 5);
+    CHECK(screen.page() == Page::NoRegret);
+    screen.key(gump_key::kEscape);
+    set_no_regret_detected(false);
+}
+
 // The Christmas hat of the main menu: 24 to 31 December only, drawn over the
 // Silencer's head (the background's top row is at y = 120 in No Remorse, 75
 // in No Regret) and nowhere else.
@@ -317,6 +353,7 @@ int main() {
     test_keypad_digit_spacing();
     test_vibration_settings();
     test_enhancements_pages();
+    test_no_regret();
     test_christmas_hat();
     if (failures == 0) std::printf("all ui checks passed\n");
     return failures == 0 ? 0 : 1;

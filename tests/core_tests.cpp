@@ -3,11 +3,13 @@
 
 #include "core/data_files.hpp"
 #include "core/data_info.hpp"
+#include "core/flex.hpp"
 #include "core/game_config.hpp"
 #include "core/iso_image.hpp"
 #include "core/json.hpp"
 #include "core/language.hpp"
 #include "core/news.hpp"
+#include "core/no_regret.hpp"
 #include "core/translation.hpp"
 
 #include <cstdio>
@@ -70,6 +72,17 @@ void check_config() {
     check(w.no_weasel && !GameConfig::parse("noweasel=false\r\n").no_weasel, "config noweasel");
     w.no_weasel = false;
     check(w.text().find("noweasel") == std::string::npos, "config noweasel erased when clear");
+
+    // "frontroll" and "crouchedsteps" (port additions, No Regret, issue #25):
+    // read, and written only when set.
+    GameConfig roll = GameConfig::parse("irq=7\r\nfrontroll=true\r\ncrouchedsteps=true\r\n");
+    check(roll.front_roll && roll.crouched_steps, "config frontroll/crouchedsteps");
+    roll.front_roll = false;
+    check(roll.text().find("frontroll") == std::string::npos &&
+              roll.text().find("crouchedsteps=true") != std::string::npos,
+          "config frontroll erased when clear");
+    GameConfig no_regret_fresh = GameConfig::parse("irq=7\r\n");
+    check(!no_regret_fresh.front_roll && !no_regret_fresh.crouched_steps, "config frontroll/crouchedsteps default off");
 
     // "autosave" (port addition): on by default, written only when switched off.
     GameConfig saving = GameConfig::parse("irq=7\r\n");
@@ -285,6 +298,10 @@ void check_iso() {
     {
     const IsoImage iso = IsoImage::open(dir / "t.iso");
     check(iso.files().size() == 2, "iso lists two files");
+    const IsoImage::Entry* b_bin = iso.find("d/b.bin");
+    check(b_bin && iso.read_file(*b_bin, 1, 5) == std::vector<std::uint8_t>{'b', 'c'} && !iso.find("C.TXT") &&
+              iso.read_file(*b_bin, 3).empty(),
+          "iso reads part of a file found in any case");
     iso.extract(dir / "out", {});
     std::string a, b;
     std::ifstream(dir / "out/A.TXT") >> a;
@@ -589,6 +606,85 @@ void check_news() {
     check(GameConfig::parse("checkupdates=false\r\n").check_updates == 0, "news: refused");
 }
 
+// The No Regret data (port addition, GitHub issue #25): found by its content,
+// an install folder (or one a level down, any case) whose ANIM.DAT gives
+// shape 1 the front roll (action 5), never by a file name.
+void check_no_regret() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "crusader_no_regret_test";
+    std::error_code ignored0;
+    fs::remove_all(dir, ignored0);
+    fs::create_directories(dir);
+    auto put32 = [](std::vector<std::uint8_t>& v, std::size_t at, std::uint32_t x) {
+        if (v.size() < at + 4) v.resize(at + 4);
+        for (int i = 0; i < 4; ++i) v[at + i] = static_cast<std::uint8_t>(x >> (8 * i));
+    };
+    // ANIM.DAT: shape 1's table at 0x2000, its action 5 (No Regret's) or 1 only.
+    auto anim_dat = [&](bool regret) {
+        std::vector<std::uint8_t> d(0x2000 + 0x400 + 8, 0);
+        put32(d, 4, 0x2000);
+        put32(d, 0x2000 + 4 * (regret ? 5 : 1), 0x2400);
+        d[0x2400] = 1;  // one frame, 8 directions
+        return d;
+    };
+    auto write = [](const fs::path& p, const std::vector<std::uint8_t>& bytes) {
+        fs::create_directories(p.parent_path());
+        std::ofstream(p, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    };
+    const std::vector<std::uint8_t> silencer = {1, 2, 3, 4, 5, 6, 7};
+    auto install = [&](const fs::path& at, bool regret, const char* stat = "STATIC", const char* anim = "ANIM.DAT") {
+        write(at / stat / anim, anim_dat(regret));
+        FlexWriter shapes(3);
+        shapes.add(0, std::vector<std::uint8_t>{9});
+        shapes.add(1, silencer);
+        write(at / stat / "SHAPES.FLX", shapes.bytes());
+        FlexWriter overlay(64);
+        overlay.add(5, std::vector<std::uint8_t>{0, 0, 0, 0});
+        write(at / stat / "WPNOVLAY.DAT", overlay.bytes());
+    };
+
+    check(!read_no_regret(dir) && !read_no_regret({}) && !read_no_regret(dir / "missing"), "no regret: none in an empty folder");
+    check(is_no_regret_anim_dat(anim_dat(true)) && !is_no_regret_anim_dat(anim_dat(false)) &&
+              !is_no_regret_anim_dat(std::vector<std::uint8_t>(3, 0)),
+          "no regret: ANIM.DAT told by shape 1's action 5");
+    install(dir / "remorse", false);
+    check(!read_no_regret(dir / "remorse"), "no regret: No Remorse's data is not taken");
+    // A file named like No Regret is not enough.
+    std::ofstream(dir / "remorse/Crusader - No Regret.iso") << "not an image";
+    check(!read_no_regret(dir / "remorse"), "no regret: not by its name");
+
+    install(dir / "regret", true);
+    const auto found = read_no_regret(dir / "regret");
+    check(found && found->source == dir / "regret" && found->silencer == silencer && found->anim_dat == anim_dat(true) &&
+              found->weapon_overlay.size() >= 0x80,
+          "no regret: an install folder, shape 1 of SHAPES.FLX only");
+    // One level down (the folder holding the install), names in any case.
+    install(dir / "holder/Crusader No Regret", true, "static", "anim.dat");
+    const auto nested = read_no_regret(dir / "holder");
+    check(nested && nested->source == dir / "holder/Crusader No Regret" && nested->silencer == silencer,
+          "no regret: an install one level down, in lower case");
+
+    // The configured path first, then the folders, in order.
+    set_no_regret_dirs({dir / "remorse", dir / "holder"});
+    const auto first = find_no_regret({});
+    check(first && first->source == dir / "holder/Crusader No Regret", "no regret: the folders searched in order");
+    const auto configured = find_no_regret(dir / "regret");
+    check(configured && configured->source == dir / "regret", "no regret: the configured path first");
+    set_no_regret_dirs({dir / "remorse"});
+    check(!find_no_regret({}), "no regret: none found");
+    set_no_regret_dirs({});
+
+    check(GameConfig::parse("noregret=C:\Games\No Regret\r\n").no_regret_path == "C:\Games\No Regret" &&
+              GameConfig::parse("noregret=x\r\n").text().find("noregret=x") != std::string::npos,
+          "config noregret kept");
+    fs::remove_all(dir, ignored0);
+    set_no_regret_detected(false);
+    check(!no_regret_available(), "no regret: set/get off");
+    set_no_regret_detected(true);
+    check(no_regret_available(), "no regret: set/get on");
+    set_no_regret_detected(false);
+}
+
 int main() {
     check_config();
     check_iso();
@@ -596,6 +692,7 @@ int main() {
     check_languages();
     check_json();
     check_news();
+    check_no_regret();
     std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
     return failures ? 1 : 0;
 }

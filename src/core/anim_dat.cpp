@@ -78,6 +78,17 @@ const AnimAction* AnimDat::action(std::uint16_t shape, std::uint16_t action) con
     return a ? &*a : nullptr;
 }
 
+// @orig none: port addition, the No Regret moves
+void AnimDat::set_action(std::uint16_t shape, std::uint16_t action, std::optional<AnimAction> value) {
+    if (shape >= kShapes || action >= kActions) return;
+    auto& actions = shapes_[shape];
+    if (actions.empty()) {
+        if (!value) return;
+        actions.resize(kActions);
+    }
+    actions[action] = std::move(value);
+}
+
 // @orig none: count for the tools
 std::size_t AnimDat::action_count() const {
     std::size_t n = 0;

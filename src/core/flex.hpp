@@ -17,6 +17,8 @@ namespace crusader {
 class FlexArchive {
 public:
     static FlexArchive open(const std::filesystem::path& path);
+    // The archive held in `bytes` (`name` for the error messages).
+    static FlexArchive from_bytes(std::vector<std::uint8_t> bytes, const std::string& name = {});
 
     std::size_t count() const { return index_.size(); }
     std::span<const std::uint8_t> entry(std::size_t i) const;

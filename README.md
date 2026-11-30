@@ -34,7 +34,25 @@ This repository contains **no game files**: you need your own copy of the origin
   - Zoom: choose the pixel size of the native view (Auto, or ×1, ×1.5, ×2 to ×4 — ×1.5 suits screens like 1360×768); ×1 gives the finest picture and the widest view
   - Smoothing: the picture is stretched to the window with bilinear filtering (soft pixels, like DOSBox's `output=opengl`) instead of sharp ones; it shows when the zoom is above ×1 or the 640×480 view fills a bigger window (`smoothscaling=true` in `CRUSADER.CFG`)
   - Autosave: the game saves itself when you pick up a keycard, open a door with a keycard or a code, open a chest with a code, start a level, and after each cutscene of the mission (a floppy disk shows in the corner). It uses its own slot, separate from your saves; load it from the last row of the load screen or press **F6**
+  - No Regret moves (front roll, crouched steps): offered when your copy of *Crusader: No Regret* is found (see [No Regret moves](#no-regret-moves-front-roll-crouched-steps))
 - Fullscreen toggle: press **Alt+Enter** at any time to switch between windowed and fullscreen.
+
+## No Regret moves (front roll, crouched steps)
+
+*Crusader: No Regret* gives the Silencer two moves No Remorse lacks: the **front roll** (a dive forward) and the **crouched steps** (small steps while kneeling). The No Remorse data has neither their animations nor their pictures, and this repository ships no game data, so **you need your own copy of No Regret** (CD, GOG or Steam) to use them. The port only reads three of its files (`STATIC/ANIM.DAT`, `STATIC/WPNOVLAY.DAT` and the Silencer's pictures in `STATIC/SHAPES.FLX`); No Remorse's own pictures stay as they are.
+
+1. Put your No Regret data where the port looks for it, either:
+   - in a folder named `noregret` next to the executable: the No Regret install folder (the GOG folder, or the contents of the CD), or its CD image (`.iso`, `.bin`/`.cue`, `.img`, the GOG or Steam `GAME.GOG` / `GAME.BIN`);
+   - or give its path in `CRUSADER.CFG`, for example `noregret=C:\Games\Crusader No Regret` (an install folder or a CD image).
+2. Start the game: the **+** Enhancements menu (**Options**, **+**) now has a **No Regret** page. It only appears when the No Regret data is found.
+3. Switch on **Front roll** and/or **Crouched steps** (`frontroll`, `crouchedsteps` in `CRUSADER.CFG`).
+
+Keys (No Regret's):
+- **Ctrl + Up**: front roll. It ends kneeling; while running, it cuts the run at once. The jump stays on keypad **/** and **Tab**.
+- Kneeling, **Alt + Up / Down / Left / Right**: a crouched step forward, back, left or right (also the gray **Home**, **End**, **Del** and **PgDn**).
+- Controller: the **Front roll** action can be given a button in the controller screen; the step-aside actions do the crouched steps while kneeling.
+
+With a pistol, no weapon shows in the Silencer's hands during these moves (No Regret's data draws none for it).
 
 ## Planned improvements
 

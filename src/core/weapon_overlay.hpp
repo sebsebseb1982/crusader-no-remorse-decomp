@@ -38,6 +38,16 @@ public:
     // WPNCACHE_1160_0738: the action has overlay data.
     bool has(std::uint16_t action) const { return action < entries_.size() && !entries_[action].empty(); }
 
+    // Port addition (the No Regret moves, no_regret_moves.hpp): the raw
+    // entry of an action (empty when it has none), and its replacement.
+    std::vector<std::uint8_t> entry(std::uint16_t action) const {
+        return action < entries_.size() ? entries_[action] : std::vector<std::uint8_t>{};
+    }
+    void set_entry(std::uint16_t action, std::vector<std::uint8_t> bytes) {
+        if (action >= entries_.size()) entries_.resize(action + 1u);
+        entries_[action] = std::move(bytes);
+    }
+
     // WPNCACHE_1160_0643: the piece shown for `weapon_shape` during frame
     // `index` of `action` (as described by `header`) facing `dir` (0..15).
     std::optional<Piece> piece(std::uint16_t weapon_shape, std::uint16_t action, const AnimAction& header, int dir,

@@ -74,6 +74,8 @@ namespace {
 using Entry = EnhancementsScreen::Entry;
 using Page = EnhancementsScreen::Page;
 
+constexpr Entry kMainEntriesNoRegret[] = {Entry::Controls, Entry::Display, Entry::Effects,
+                                          Entry::Game,     Entry::Cheats, Entry::NoRegret,  Entry::Back};
 constexpr Entry kMainEntries[] = {Entry::Controls, Entry::Display, Entry::Effects,
                                   Entry::Game,     Entry::Cheats,  Entry::Back};
 constexpr Entry kControlsEntries[] = {Entry::Pad,        Entry::Directional, Entry::Aim,
@@ -86,6 +88,7 @@ constexpr Entry kEffectsEntries[] = {Entry::Impact,      Entry::Blood,       Ent
                                      Entry::BarrelLeaks, Entry::GlassDebris, Entry::Back};
 constexpr Entry kGameEntries[] = {Entry::Autosave, Entry::FixBugs, Entry::Language, Entry::Online, Entry::Back};
 constexpr Entry kCheatsEntries[] = {Entry::RemainsLoot, Entry::Back};
+constexpr Entry kNoRegretEntries[] = {Entry::FrontRoll, Entry::CrouchedSteps, Entry::Back};
 
 // The name of a row that opens something (a page, the controller screen,
 // "retour"), shown in its middle.
@@ -97,6 +100,7 @@ std::string button_label(Entry entry) {
     case Entry::Effects: return tr("EFFECTS");
     case Entry::Game: return tr("GAME");
     case Entry::Cheats: return tr("CHEATS");
+    case Entry::NoRegret: return tr("NO REGRET");
     case Entry::Pad: return tr("CONTROLLER");
     case Entry::Back: return tr("BACK");
     default: return {};
@@ -112,6 +116,7 @@ Page page_of(Entry entry) {
     case Entry::Effects: return Page::Effects;
     case Entry::Game: return Page::Game;
     case Entry::Cheats: return Page::Cheats;
+    case Entry::NoRegret: return Page::NoRegret;
     default: return Page::Main;
     }
 }
@@ -125,12 +130,14 @@ EnhancementsScreen::EnhancementsScreen(const FontSet& fonts, GameConfig& config,
 // @orig none: port-only enhancements window
 std::span<const EnhancementsScreen::Entry> EnhancementsScreen::entries() const {
     switch (page_) {
+    case Page::NoRegret: return kNoRegretEntries;
     case Page::Controls: return kControlsEntries;
     case Page::Display: return kDisplayEntries;
     case Page::Effects: return kEffectsEntries;
     case Page::Game: return kGameEntries;
     case Page::Cheats: return kCheatsEntries;
-    default: return kMainEntries;
+    default:
+        return no_regret_available() ? std::span<const Entry>(kMainEntriesNoRegret) : std::span<const Entry>(kMainEntries);
     }
 }
 
@@ -172,6 +179,7 @@ void EnhancementsScreen::draw(Surface8& screen) const {
                               : page_ == Page::Display  ? button_label(Entry::Display)
                               : page_ == Page::Effects  ? button_label(Entry::Effects)
                               : page_ == Page::Game     ? button_label(Entry::Game)
+                              : page_ == Page::NoRegret ? button_label(Entry::NoRegret)
                                                         : button_label(Entry::Cheats);
     const int title_width = TextWriter(*fonts_, kFont).measure(title).width;
     const int x0 = (screen.width - (kIconSize + kIconGap + title_width)) / 2;
@@ -305,6 +313,14 @@ void EnhancementsScreen::draw(Surface8& screen) const {
             name = tr("LOOT FROM REMAINS");
             on = config_->remains_loot;
             break;
+        case Entry::FrontRoll:
+            name = tr("FRONT ROLL");
+            on = config_->front_roll;
+            break;
+        case Entry::CrouchedSteps:
+            name = tr("CROUCHED STEPS");
+            on = config_->crouched_steps;
+            break;
         default: break;
         }
         if (value.empty()) value = on ? tr("ON") : tr("OFF");
@@ -317,6 +333,15 @@ void EnhancementsScreen::draw(Surface8& screen) const {
         const std::string note = tr("RESTART TO LOAD ITS GAME FILES");
         const int width = TextWriter(*fonts_, kFont).measure(note).width;
         print_tinted(screen, *fonts_, (screen.width - width) / 2, panel_y1 + 30, note, kDimGreen);
+    }
+    // The No Regret page: the keys of its moves (no_regret_moves.hpp).
+    if (page_ == Page::NoRegret) {
+        int y = panel_y1 + 30;
+        for (const std::string& note : {tr("CTRL + UP: FRONT ROLL"), tr("KNEELING, ALT + ARROWS: STEPS")}) {
+            const int width = TextWriter(*fonts_, kFont).measure(note).width;
+            print_tinted(screen, *fonts_, (screen.width - width) / 2, y, note, kDimGreen);
+            y += 26;
+        }
     }
 }
 
@@ -338,6 +363,7 @@ void EnhancementsScreen::back() {
                        : page_ == Page::Display ? Entry::Display
                        : page_ == Page::Effects ? Entry::Effects
                        : page_ == Page::Game    ? Entry::Game
+                       : page_ == Page::NoRegret ? Entry::NoRegret
                                                 : Entry::Cheats;
     page_ = Page::Main;
     focus_ = std::max(row_of(from), 0);
@@ -354,7 +380,8 @@ void EnhancementsScreen::activate(int row) {
     case Entry::Display:
     case Entry::Effects:
     case Entry::Game:
-    case Entry::Cheats: open(page_of(list[static_cast<std::size_t>(row)])); break;
+    case Entry::Cheats:
+    case Entry::NoRegret: open(page_of(list[static_cast<std::size_t>(row)])); break;
     case Entry::Pad: pad_ = std::make_unique<GamepadScreen>(*fonts_, *config_, *pad_focus_); break;
     case Entry::Directional: config_->directional_move = !config_->directional_move; break;
     case Entry::Aim: config_->directional_aim = !config_->directional_aim; break;
@@ -395,6 +422,8 @@ void EnhancementsScreen::activate(int row) {
     case Entry::GlassDebris: config_->glass_debris = !config_->glass_debris; break;
     case Entry::Autosave: config_->autosave = !config_->autosave; break;
     case Entry::RemainsLoot: config_->remains_loot = !config_->remains_loot; break;
+    case Entry::FrontRoll: config_->front_roll = !config_->front_roll; break;
+    case Entry::CrouchedSteps: config_->crouched_steps = !config_->crouched_steps; break;
     case Entry::FixBugs: config_->fix_original_bugs = !config_->fix_original_bugs; break;
     case Entry::Language: {
         // The next language offered, back to the data's after the last.

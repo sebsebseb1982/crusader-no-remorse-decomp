@@ -5,6 +5,7 @@
 #include "core/language.hpp"
 #include "core/dtable.hpp"
 #include "core/movie_subtitles.hpp"
+#include "core/no_regret.hpp"
 #include "core/png_writer.hpp"
 #include "core/sha256.hpp"
 #include "engine/palette_fader.hpp"
@@ -4563,6 +4564,88 @@ void test_weapon_out_with_stance_bit_clear(const std::filesystem::path& data) {
     CHECK(game.machine().faults().empty());
 }
 
+// Port addition (GitHub issue #25, no_regret_moves.hpp): with the data of
+// Crusader: No Regret (its CD image or install in the repository's "noregret"
+// or "isos" folder), the Silencer gets its front roll and crouched steps.
+// Ctrl + Up rolls him forward on frames taken from No Regret, and leaves him
+// kneeling; kneeling, Alt + Left steps aside (0x35). Switched off, Ctrl + Up
+// is the original's again and the actions are gone.
+void test_no_regret_moves(const std::filesystem::path& data) {
+    const std::filesystem::path root = std::filesystem::path(CRUSADER_LANGUAGES_DIR).parent_path();
+    set_no_regret_dirs({root / "noregret", root / "isos"});
+    Game game(data, test_saves(data));
+    set_no_regret_dirs({});
+    if (!no_regret_available()) {
+        std::printf("no regret moves: no No Regret data, skipped\n");
+        return;
+    }
+    const Shape* silencer = game.shapes().get(1);
+    const std::size_t remorse_frames = 3960;
+    CHECK(silencer && silencer->frames().size() > remorse_frames);
+    game.config().front_roll = true;
+    game.config().crouched_steps = true;
+    game.load_save(13);
+    settle(game);
+    World& w = game.world();
+    const Item* p = w.get(1);
+    CHECK(game.animations().action(1, 5) != nullptr);
+    const int dir = w.npc_direction(1) & 0xF;
+    const std::int32_t x0 = p->x, y0 = p->y;
+    game.key(kScCtrl, false, true, 0);
+    game.key(0x48, true, true, kLeftCtrl | kCtrl);
+    bool rolled = false, borrowed = false;
+    for (int i = 0; i < 6; ++i) {
+        game.update(kFrameUs);
+        rolled = rolled || last_action(game) == 5;
+    }
+    game.key(0x48, true, false, kLeftCtrl | kCtrl);
+    game.key(kScCtrl, false, false, 0);
+    for (int i = 0; i < 120 && actor_busy(game.kernel(), 1); ++i) {
+        game.update(kFrameUs);
+        borrowed = borrowed || p->frame >= remorse_frames;
+    }
+    const std::int32_t moved = std::max(std::abs(p->x - x0), std::abs(p->y - y0));
+    const bool kneels = w.npc_record(1)[npc::kFlags13] & 0x04;
+    std::printf("no regret roll: dir %d, action 0x%X, moved %d, No Regret frames %d, kneeling %d\n", dir,
+                last_action(game), moved, borrowed, kneels);
+    CHECK(rolled && borrowed && moved >= 32 && kneels);
+
+    // Kneeling, Alt + Left: the crouched step to the left.
+    game.key(kScAlt, false, true, 0);
+    game.key(0x4B, true, true, kLeftAlt | kAlt);
+    bool stepped = false;
+    for (int i = 0; i < 6; ++i) {
+        game.update(kFrameUs);
+        stepped = stepped || last_action(game) == 0x35;
+    }
+    game.key(0x4B, true, false, kLeftAlt | kAlt);
+    game.key(kScAlt, false, false, 0);
+    settle(game);
+    std::printf("no regret crouched step: last action 0x%X, kneeling %d\n", last_action(game),
+                (w.npc_record(1)[npc::kFlags13] & 0x04) != 0);
+    CHECK(stepped && (w.npc_record(1)[npc::kFlags13] & 0x04));
+
+    // Off: the actions are No Remorse's again, Ctrl + Up no longer rolls.
+    game.config().front_roll = false;
+    game.config().crouched_steps = false;
+    game.update(kFrameUs);
+    CHECK(game.animations().action(1, 5) == nullptr && game.animations().action(1, 0x35) == nullptr);
+    const AnimAction* idle = game.animations().action(1, 0x33);
+    CHECK(idle && idle->frame_count() == 6);  // No Remorse's 0x33
+    game.key(kScCtrl, false, true, 0);
+    game.key(0x48, true, true, kLeftCtrl | kCtrl);
+    bool rolled_off = false;
+    for (int i = 0; i < 6; ++i) {
+        game.update(kFrameUs);
+        rolled_off = rolled_off || last_action(game) == 5;
+    }
+    game.key(0x48, true, false, kLeftCtrl | kCtrl);
+    game.key(kScCtrl, false, false, 0);
+    settle(game);
+    CHECK(!rolled_off);
+    CHECK(game.machine().faults().empty());
+}
+
 // ActorAnim_init (1158:016F): the controlled NPC is in combat while it plays
 // a combat action, which shows its weapon (WPNOVLAY.DAT).
 void test_player_combat_flag(const std::filesystem::path& data) {
@@ -8354,6 +8437,10 @@ int main(int argc, char** argv) {
         test_offscreen_death_reaches_last_frame(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--no-regret") {
+        test_no_regret_moves(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--jump-down") {
         test_jump_down_ends_standing(data);
         return failures ? 1 : 0;
@@ -8507,6 +8594,7 @@ int main(int argc, char** argv) {
     test_hack_mover(data);
     test_hard_landing(data);
     test_jump_down_ends_standing(data);
+    test_no_regret_moves(data);
     test_offscreen_death_reaches_last_frame(data);
     test_blocked_step(data);
     test_shot_kills(data);

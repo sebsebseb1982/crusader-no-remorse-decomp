@@ -50,6 +50,10 @@ class ShapeCache {
 public:
     ShapeCache(const FlexArchive& archive, ShapeLayout layout) : archive_(archive), layout_(layout) {}
     const Shape* get(std::uint16_t shape);
+    // Port addition (the No Regret moves, no_regret_moves.hpp): adds frames
+    // after the shape's last, before any of its frames is in use (pointers to
+    // them may move). Returns the number of the first, -1 without the shape.
+    int append_frames(std::uint16_t shape, std::span<const ShapeFrame> frames);
 
 private:
     const FlexArchive& archive_;

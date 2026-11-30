@@ -1,8 +1,8 @@
 #pragma once
 // The enhancements window (port addition, the original has nothing like it),
 // opened from the options screen's "ameliorations" button (a "+" icon and its
-// name). It gathers what the port adds to the original options, on five
-// pages listed by its first one:
+// name). It gathers what the port adds to the original options, on six or
+// seven pages listed by its first one:
 // - "controles": the controller screen (gamepad_screen.hpp), the
 //   "mode directionnel" toggle (GameConfig::directional_move): the left stick
 //   walks the NPC where it points instead of the tank controls, "visee
@@ -35,6 +35,11 @@
 //   (language.hpp), in turn, and "nouveautes en ligne" (GameConfig::
 //   check_updates): the update notice and news of the main menu
 //   (news_screen.hpp);
+// - "no regret": the Crusader: No Regret moves (GitHub issue #25), offered
+//   only when the player's No Regret data is found (core/no_regret.hpp): the
+//   front roll and the crouched steps (GameConfig::front_roll and
+//   crouched_steps, engine/world/no_regret_moves.hpp), with their keys under
+//   the panel;
 // - "triche": "butin des restes" (GameConfig::remains_loot): an enemy burnt,
 //   blown apart or vaporised drops its loot beside its remains
 //   (death_loot.hpp).
@@ -49,6 +54,7 @@
 // focuses and activates it. While the controller screen is open it gets every event.
 
 #include "core/font.hpp"
+#include "core/no_regret.hpp"
 #include "core/game_config.hpp"
 #include "core/surface.hpp"
 #include "engine/ui/gamepad_screen.hpp"
@@ -74,10 +80,10 @@ void draw_plus_icon(Surface8& screen, int x, int y, int size, std::uint8_t colou
 
 class EnhancementsScreen {
 public:
-    enum class Page { Main, Controls, Display, Effects, Game, Cheats };
+    enum class Page { Main, Controls, Display, Effects, Game, Cheats, NoRegret };
     enum class Entry {
         // The first page: one row per page.
-        Controls, Display, Effects, Game, Cheats,
+        Controls, Display, Effects, Game, Cheats, NoRegret,
         // Controls.
         Pad, Directional, Aim, Draw, PreciseAim, Run, Vibration, VibrationIntensity,
         // Display.
@@ -88,6 +94,8 @@ public:
         Autosave, FixBugs, Language, Online,
         // Cheats.
         RemainsLoot,
+        // No Regret (only offered when No Regret's data is found).
+        FrontRoll, CrouchedSteps,
         // Last on every page.
         Back,
     };
