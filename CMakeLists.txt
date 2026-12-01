@@ -18,8 +18,13 @@ if(NOT SDL2_FOUND)
   set(SDL_SHARED OFF CACHE BOOL "" FORCE)
   set(SDL_STATIC ON CACHE BOOL "" FORCE)
   set(SDL_TEST OFF CACHE BOOL "" FORCE)
+  # Two mirrors of the same tarball: GitHub's release CDN sometimes fails (HTTP 618),
+  # and the hash makes sure both serve identical bytes.
   FetchContent_Declare(SDL2
-    URL https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz)
+    URL https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz
+        https://www.libsdl.org/release/SDL2-2.32.10.tar.gz
+    URL_HASH SHA256=5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(SDL2)
 endif()
 if(TARGET SDL2::SDL2-static)
