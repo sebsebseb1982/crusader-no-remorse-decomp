@@ -107,7 +107,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | CASINGS / DOUILLES | Firearms eject casings that stay on the floor (section 7c) | `casings` |
 | LEAKING BARRELS / FUITES DES BARILS | Explosive barrels take more bullets; each pierces them, their fuel makes a pool that catches fire when they blow up and burns whoever stands in it; a barrel left in the fire blows up (section 7e) | `barrelleaks` |
 | GLASS DEBRIS / ECLATS DE VERRE | A glass wall shatters into pieces that fly the way the shot went, bounce and scatter on the floor; blasts blow them about (section 7f) | `glassdebris` |
-| LASER SIGHT / VISEUR LASER | In the aiming mode, a beam from the muzzle shows where the next shot goes and locks on its target; faint in clear air, it shines in the smoke (section 7g) | `lasersight` |
+| LASER SIGHT / VISEUR LASER | In the aiming mode, a beam from the muzzle shows where the next shot goes and locks on its target; faint in clear air, it shines in the smoke; it replaces the crosshair (section 7g) | `lasersight` |
 | LASER COLOUR / COULEUR LASER | RED / ROUGE or GREEN / VERT (left / right too); greyed without the laser sight | `lasercolor` |
 
 *GAME / JEU*
@@ -624,12 +624,13 @@ The original shows only the crosshair and, with target designation, a marker. Wi
 - Without a target, towards the crosshair at the muzzle's height, as the shot then flies, up to the first thing in the way within 0x400 (a sweep with the shot's shape); a dot shows there. Nothing in the way: the beam fades out.
 
 **Look**
-- Its end follows a spring: turning, it slides; when a target comes into the shot's direction it swings onto it with a little overshoot (the lock), a ring closes on the target and turns into four brackets that keep turning round it, with a burst of sparks. All of it is kept faint.
+- Its end follows a spring: turning, it slides; when a target comes into the shot's direction it swings onto it with a little overshoot (the lock) and a flash along the beam, its dot on the target. No ring round the target: it read as a second crosshair. All of it is kept faint.
 - Clear air: only a faint line, about an eighth of its full strength, as through a little haze.
 - Volumetric smoke (3D lighting with VOLUMETRIC SMOKE): along the beam, the smoke's density is taken as the lighting draws it (each puff's shape times its noise); the beam shines there as much as the smoke is thick (1 − e^(−400 σ)), its core white-hot, its glow wider, and it dyes the smoke round it its colour. Motes twinkle in it.
 - The dot on what it meets; with the 3D lighting it lights round it.
 - Green: the same, with red and green swapped.
 - It is drawn in true colour over the scene (lit or not), under the status bar, the windows and the cursor; scenery in front of the beam does not hide it.
+- It replaces the crosshair and the target designation marker (the red circle on the target): they are not drawn while the beam shows (issue #46). They stay placed: a shot without a target still flies towards the crosshair.
 - Command line, with `--png`: `--laser` / `--laser-green` switch it on, `--turn N` holds an arrow for the last |N| frames, `--load FILE` loads a saved game file.
 
 ---

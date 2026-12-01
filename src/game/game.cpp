@@ -2431,10 +2431,17 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     }
     fire_smoke_tick_ = kernel_->ticks();
     // SPMGR.C: the screen sprites (aiming mode), over the scene, unless
-    // suspended in the menu mode (DS:2D8F).
+    // suspended in the menu mode (DS:2D8F). Port addition (issue #46): the
+    // laser sight replaces the crosshair and the target marker, not drawn
+    // while it shows (its beam locks on the target itself); they stay
+    // placed, the shots aim at the crosshair.
+    const bool laser_only = config_.laser_sight && laser_sight_.visible();
+    const ScreenSprite* hidden_crosshair =
+        laser_only ? world_->state.screen_sprites.get(world_->state.aim.crosshair) : nullptr;
+    const ScreenSprite* hidden_marker = laser_only ? world_->state.screen_sprites.get(world_->state.aim.marker) : nullptr;
     for (const ScreenSprite& sprite : world_->state.screen_sprites.all()) {
         if (sprites_suspended_) break;
-        if (sprite.shape == 0) continue;
+        if (sprite.shape == 0 || &sprite == hidden_crosshair || &sprite == hidden_marker) continue;
         const Shape* shape = shapes_.get(sprite.shape);
         if (!shape || sprite.frame >= shape->frames().size()) continue;
         shape->frames()[sprite.frame].draw(screen, ((sprite.x - sprite.y) >> 1) - s.view_left,

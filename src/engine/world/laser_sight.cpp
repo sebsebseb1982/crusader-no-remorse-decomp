@@ -74,28 +74,6 @@ void glow_dot(const Canvas& c, double cx, double cy, double size, double alpha) 
     }
 }
 
-// The lock-on ring round (cx, cy): `gate` 0 a full circle, 1 four arcs
-// turned by `turn` (radians).
-// @orig none: port addition (laser sight)
-void lock_ring(const Canvas& c, double cx, double cy, double radius, double gate, double turn, double alpha) {
-    if (alpha <= 0.004) return;
-    const double reach = radius + 3;
-    for (int y = static_cast<int>(std::floor(cy - reach)); y <= static_cast<int>(std::ceil(cy + reach)); ++y) {
-        for (int x = static_cast<int>(std::floor(cx - reach)); x <= static_cast<int>(std::ceil(cx + reach)); ++x) {
-            const double dx = x + 0.5 - cx, dy = y + 0.5 - cy;
-            const double off = (std::sqrt(dx * dx + dy * dy) - radius) / 1.0;
-            double i = std::exp(-off * off);
-            if (i < 0.01) continue;
-            if (gate > 0) {
-                const double arcs = smoothstep(-0.15, 0.35, std::cos(4 * (std::atan2(dy, dx) - turn)));
-                i *= 1 - gate + gate * arcs;
-            }
-            i *= alpha;
-            c.add(x, y, 255 * i, (70 + 110 * i * i) * i, (45 + 100 * i * i) * i);
-        }
-    }
-}
-
 // Clear air: how much of the beam shows (as through a little haze).
 constexpr double kClearAir = 0.13;
 // Smoke: extinction (per lighting-space unit) to how lit it shows, 1 - e^-k s.
@@ -308,20 +286,8 @@ void LaserSight::draw(std::uint32_t* argb, int width, int height, int view_left,
     }
 
     if (locked) {
-        // The lock: a ring closing on the target, turning into four brackets
-        // that keep turning; a burst of sparks; the dot on the target.
-        const double k = std::clamp(lock_time_ / 0.22, 0.0, 1.0);
-        const double e = 1 - (1 - k) * (1 - k) * (1 - k);
-        const double breathe = 0.6 * std::sin(time_ * 6.0) * e;
-        const double radius = 26 - 14 * e + breathe;
-        lock_ring(c, bx, by, radius, e, time_ * 1.8, alpha_ * (0.3 + 0.4 * (1 - k)));
-        if (k < 1) {
-            for (int i = 0; i < 6; ++i) {
-                const double angle = i * kPi / 3 + 0.5;
-                const double d = 3 + 30 * e;
-                glow_dot(c, bx + std::cos(angle) * d, by + std::sin(angle) * d, 0.45, 0.5 * alpha_ * (1 - k) * (1 - k));
-            }
-        }
+        // The dot on the target (no ring round it: it read as a second
+        // crosshair).
         glow_dot(c, bx, by, 0.8 + 0.15 * std::sin(time_ * 10.0), 0.85 * alpha_);
     } else if (stopped_) {
         glow_dot(c, bx, by, 0.75, alpha_ * (0.7 + 0.1 * std::sin(time_ * 23.0)));

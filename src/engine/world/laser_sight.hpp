@@ -6,8 +6,8 @@
 //  - on the target the shot would take (find_target in the NPC's direction,
 //    as Item::I_fireWeapon does: with precise aim, only one it can reach),
 //    at the point aimed at on it (aim_point). Turning sweeps the beam from
-//    target to target: it locks on each with a quick swing, a ring closing
-//    on it and four brackets turning round it;
+//    target to target: it locks on each with a quick swing and a flash
+//    along the beam, its dot on the target;
 //  - without a target, towards the crosshair at the muzzle's height, as the
 //    shot flies, up to the first thing in the way (a sweep with the shot's
 //    shape), where a red dot shows; nothing in the way within 0x400: the
