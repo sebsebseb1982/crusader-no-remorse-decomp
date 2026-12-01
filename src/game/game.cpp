@@ -1337,6 +1337,19 @@ void Game::save_config() {
     }
 }
 
+// @orig none: port addition, the window mode kept in CRUSADER.CFG (issue #40).
+// Writes the file alone: save_config would also start the online check.
+void Game::remember_fullscreen(bool on) {
+    if (config_.fullscreen == on) return;
+    config_.fullscreen = on;
+    if (config_file_.empty()) return;
+    try {
+        config_.save(config_file_);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "%s\n", e.what());
+    }
+}
+
 // The port's online news and update notice (news.hpp).
 
 struct Game::OnlineState {

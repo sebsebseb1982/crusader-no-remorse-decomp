@@ -175,6 +175,11 @@ public:
     // separated) of the news the player saw (news.hpp); the others are
     // counted on the main menu's news button. The last 64 are kept.
     std::vector<std::uint32_t> news_seen;
+    // Port addition, written only when set: "fullscreen", the window was in
+    // desktop fullscreen when the player last switched it (Alt+Enter), so the
+    // game starts that way again (issue #40). Not an enhancements key: a file
+    // with only it still gets the fresh install's settings.
+    bool fullscreen = false;
     // Port addition, written when changed: controller rumble and its strength
     // (0..100 percent).
     bool vibration = true;

@@ -384,7 +384,7 @@ The search above works on the ground, in 16-way directions. A target on another 
 - **These stay 640×480, centred**: menus, screens (options, load, keypad, computers…), cutscenes, status bar, message boxes, cursor and autosave icon. The rest of the screen is black behind menus and cutscenes.
 - Mouse coordinates are mapped to this centred 640×480 block.
 - With the option off, or with `--classic` on the command line: the original 640×480 view, stretched to the window.
-- The window opens maximised, except with `--classic` or `--fullscreen`.
+- The window opens maximised, except with `--classic` or in fullscreen (`--fullscreen`, or left in fullscreen last time).
 - Windows: the process declares per-monitor DPI awareness (`permonitorv2`), so the system does not re-stretch the window at 125% or 150%.
 
 ---
@@ -767,7 +767,8 @@ The original keypad (door and chest codes) only works with the mouse or the numb
 ## 11. Window, fullscreen, mouse and picture
 
 - **Alt+Enter**, at any time: switches between window and desktop fullscreen. The key is not passed to the game.
-- `--fullscreen` starts in fullscreen.
+- The choice is remembered: Alt+Enter writes `fullscreen=true` in `CRUSADER.CFG` (and removes it when back in a window), and the next start opens the same way.
+- `--fullscreen` starts in fullscreen, without changing the remembered choice.
 - The window is resizable. Title: "Crusader: No Remorse — DECOMP". The game has its own icon (`src/game/res/crusader.ico`, a Windows resource).
 - The system cursor is hidden, because the game draws its own.
 - In play, SDL relative mouse mode replaces the original's re-centring of the pointer at (320, 200): same movement, without moving the system pointer. When a menu opens, the system pointer is put back on the game's cursor.

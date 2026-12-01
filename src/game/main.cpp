@@ -706,10 +706,15 @@ int main(int argc, char** argv) {
 
         // The options screen saves its settings, as the original does.
         game.set_config_file(data / "CRUSADER.CFG");
+        // The window mode the player last chose with Alt+Enter (issue #40).
+        if (game.config().fullscreen) fullscreen = true;
         SdlPresenter presenter(kWindowTitle, Game::kScreenWidth, Game::kScreenHeight, 2, fullscreen);
         presenter.set_gamma(gamma);
         install_real_shift();  // Windows: Shift + keypad with Num Lock on (issue #14)
         if (!classic && !fullscreen) presenter.maximize();
+        // Started in fullscreen: the first return to a window is maximised too
+        // (SDL would give back the small window it was created with).
+        bool maximize_on_window = !classic && fullscreen;
         // Native resolution: the game is drawn at the largest whole fraction of
         // the window that is still 640 x 480 or more, so the pixels keep their
         // shape and a wider window shows more of the surroundings.
@@ -770,10 +775,18 @@ int main(int argc, char** argv) {
                     if (ev.type == SDL_KEYDOWN && !ev.key.repeat) perf = !perf;
                     continue;
                 }
-                // Alt+Enter: fullscreen on / off, not sent to the game.
+                // Alt+Enter: fullscreen on / off, not sent to the game; the
+                // next start opens the same way (issue #40).
                 if ((ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP) && ev.key.keysym.sym == SDLK_RETURN &&
                     (ev.key.keysym.mod & KMOD_ALT)) {
-                    if (ev.type == SDL_KEYDOWN && !ev.key.repeat) presenter.toggle_fullscreen();
+                    if (ev.type == SDL_KEYDOWN && !ev.key.repeat) {
+                        const bool on = presenter.toggle_fullscreen();
+                        game.remember_fullscreen(on);
+                        if (!on && maximize_on_window) {
+                            presenter.maximize();
+                            maximize_on_window = false;
+                        }
+                    }
                     continue;
                 }
                 if (auto k = translate_key(ev)) {

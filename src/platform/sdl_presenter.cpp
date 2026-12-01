@@ -45,9 +45,10 @@ SdlPresenter::~SdlPresenter() {
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
 }
 
-void SdlPresenter::toggle_fullscreen() {
+bool SdlPresenter::toggle_fullscreen() {
     const bool on = SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN_DESKTOP;
-    SDL_SetWindowFullscreen(window_, on ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP);
+    if (SDL_SetWindowFullscreen(window_, on ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP) != 0) return on;
+    return !on;
 }
 
 void SdlPresenter::maximize() { SDL_MaximizeWindow(window_); }

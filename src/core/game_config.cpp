@@ -178,6 +178,7 @@ GameConfig GameConfig::parse(std::string_view text) {
             while (!raw.empty() && is_blank(raw.back())) raw.remove_suffix(1);
             c.no_regret_path = std::string(raw);
         }
+        else if (key == "fullscreen") c.fullscreen = value == "true";
         else if (key == "vibration") c.vibration = value != "false";
         else if (key == "vibrationintensity") c.vibration_intensity = std::clamp(number(value), 0, 100);
         else if (key == "padaim") c.pad.aim = std::clamp(number(value), 1, PadSettings::kAimLevels);
@@ -294,6 +295,8 @@ std::string GameConfig::text() const {
     else out.erase("frontroll");
     if (crouched_steps) out.set("crouchedsteps", "true");
     else out.erase("crouchedsteps");
+    if (fullscreen) out.set("fullscreen", "true");
+    else out.erase("fullscreen");
     if (!vibration) out.set("vibration", "false");
     else out.erase("vibration");
     if (vibration_intensity != 100) out.set("vibrationintensity", std::to_string(vibration_intensity));

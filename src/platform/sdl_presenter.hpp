@@ -35,8 +35,8 @@ public:
     // (GameConfig::lighting).
     void present_argb(const std::uint32_t* frame, int width, int height);
     void maximize();
-    // Desktop fullscreen on / off (Alt+Enter).
-    void toggle_fullscreen();
+    // Desktop fullscreen on / off (Alt+Enter); true when it is now on.
+    bool toggle_fullscreen();
     // Size of the window's drawing area in real pixels.
     void output_size(int* w, int* h) const;
     // Changes the size of the frames given to present (the window is unchanged).

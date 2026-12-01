@@ -318,6 +318,9 @@ public:
     // (the enhancements window stops there).
     void set_view_zoom_limit(int limit_pct) { config_.view_zoom_limit_pct = limit_pct; }
     void set_config_file(std::filesystem::path path) { config_file_ = std::move(path); }
+    // Port addition (issue #40): the window switched to fullscreen or back
+    // (Alt+Enter); CRUSADER.CFG keeps it for the next start.
+    void remember_fullscreen(bool on);
     // The two lines at the bottom of the main menu: the port's version (from
     // the build; empty hides the line) and the version of the game data
     // detected in CRUSADER.EXE ("CRUSADER:  No Remorse Vx.yy"), with its language.

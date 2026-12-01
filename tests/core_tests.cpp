@@ -91,6 +91,21 @@ void check_config() {
     check(!GameConfig::parse(saving.text()).autosave && saving.text().find("autosave=false") != std::string::npos,
           "config autosave off round trip");
 
+    // "fullscreen" (port addition, issue #40): off by default and not written,
+    // written once Alt+Enter turned it on, erased when turned off; alone it
+    // does not count as the enhancements' keys (a fresh install's defaults).
+    {
+        GameConfig screen = GameConfig::parse("irq=7\r\n");
+        check(!screen.fullscreen && screen.text().find("fullscreen") == std::string::npos, "config fullscreen default off, not written");
+        screen.fullscreen = true;
+        const GameConfig back = GameConfig::parse(screen.text());
+        check(back.fullscreen && screen.text().find("fullscreen=true") != std::string::npos, "config fullscreen round trip");
+        screen.fullscreen = false;
+        check(screen.text().find("fullscreen") == std::string::npos, "config fullscreen erased when off");
+        const GameConfig only = GameConfig::parse("fullscreen=true\r\n");
+        check(only.fullscreen && only.smooth_scaling, "config fullscreen alone keeps the fresh install defaults");
+    }
+
     // "smoothscaling" (port addition): on for a fresh install, off in a file
     // the port wrote without it (it was written only when set), written either way.
     check(GameConfig::parse("irq=7\r\n").smooth_scaling && GameConfig::parse("smoothscaling=true\r\n").smooth_scaling &&
