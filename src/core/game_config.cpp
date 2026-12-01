@@ -183,6 +183,16 @@ GameConfig GameConfig::parse(std::string_view text) {
         else if (key == "vibrationintensity") c.vibration_intensity = std::clamp(number(value), 0, 100);
         else if (key == "padaim") c.pad.aim = std::clamp(number(value), 1, PadSettings::kAimLevels);
         else if (key == "paddeadzone") c.pad.dead_zone = std::clamp(number(value), 0, PadSettings::kDeadZoneLevels - 1);
+        else if (key == "keymap") {
+            std::string_view rest = value;
+            for (int& in : c.keys.inputs) {
+                if (rest.empty()) break;
+                const auto comma = rest.find(',');
+                const int input = number(rest.substr(0, comma));
+                in = is_key_input(input) || is_mouse_input(input) ? input : kInputNone;
+                rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+            }
+        }
         else if (key == "padmap") {
             std::string_view rest = value;
             for (int& b : c.pad.buttons) {
@@ -314,6 +324,14 @@ std::string GameConfig::text() const {
         out.set("padmap", buttons);
         out.set("padaim", std::to_string(pad.aim));
         out.set("paddeadzone", std::to_string(pad.dead_zone));
+    }
+    // The keyboard and mouse bindings, likewise.
+    if (keys.is_default()) {
+        out.erase("keymap");
+    } else {
+        std::string inputs;
+        for (const int in : keys.inputs) inputs += (inputs.empty() ? "" : ",") + std::to_string(in);
+        out.set("keymap", inputs);
     }
     std::string s;
     for (const std::string& line : out.lines_) s += line + "\r\n";

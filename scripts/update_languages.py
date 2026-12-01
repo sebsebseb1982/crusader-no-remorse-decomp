@@ -41,9 +41,11 @@ EN_HEADER = '''\
 '''
 
 NOTES = {
+    'src/core/key_config.cpp': 'key and mouse button names',
     'src/engine/ui/computer_gump.hpp': 'computer terminals',
     'src/engine/ui/enhancements_screen.cpp': 'enhancements window',
     'src/engine/ui/gamepad_screen.cpp': 'controller screen',
+    'src/engine/ui/keyboard_screen.cpp': 'keyboard and mouse screen',
     'src/engine/ui/load_screen.cpp': 'load and save screen',
     'src/engine/ui/main_menu.cpp': 'main menu',
     'src/engine/ui/news_screen.cpp': 'online news and updates',
@@ -104,6 +106,9 @@ def sections():
     # The button names A, LB... are not translated.
     buttons = [c_string(m) for m in re.findall(LIT, string_array(pad, 'kPadButtonLabels')) if len(c_string(m)) > 2]
     found.append(('controller actions and buttons (src/core/pad_config.hpp)', actions + buttons))
+    keys = (root / 'src/core/key_config.hpp').read_text(encoding='utf-8')
+    found.append(('keyboard actions (src/core/key_config.hpp)',
+                  [c_string(m) for m in re.findall(rf'\{{\s*({LIT})\s*,', string_array(keys, 'kKeyActions'))]))
 
     dtable = (root / 'src/core/dtable.cpp').read_text(encoding='utf-8')
     for title, tables in (('item names, No Regret', ('kRegretItemNames', 'kRegretAmmoNames', 'kRegretFamily12Names')),

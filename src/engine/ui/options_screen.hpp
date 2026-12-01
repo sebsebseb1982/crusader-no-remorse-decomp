@@ -110,11 +110,17 @@ public:
     void pad_button(int button) {
         if (enh_) enh_->pad_button(button);
     }
+    // The keyboard screen waits for a key or mouse button to bind (issue #34).
+    bool waiting_for_key() const { return enh_ && enh_->waiting_for_key(); }
+    void key_input(int input) {
+        if (enh_) enh_->key_input(input);
+    }
 
     bool closed() const { return closed_; }
     int focus() const { return *focus_; }
     const EnhancementsScreen* enhancements() const { return enh_.get(); }
     const GamepadScreen* gamepad() const { return enh_ ? enh_->gamepad() : nullptr; }
+    const KeyboardScreen* keyboard() const { return enh_ ? enh_->keyboard() : nullptr; }
     // Widened to the left when its text needs more room (the language's word).
     Rect enhancements_button() const;
     int sound_step() const { return sound_step_; }

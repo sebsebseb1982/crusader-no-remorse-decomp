@@ -33,12 +33,16 @@ struct MouseEvent {
     int y = 0;
     int dx = 0;  // motion since the last event (relative mode included)
     int dy = 0;
-    int button = 0;  // 1 left, 2 right, 3 middle
+    int button = 0;  // 1 left, 2 right, 3 middle, 4 and 5 the side buttons
 };
 
 // PC set-1 scancode for an SDL scancode; 0 if unmapped. `extended` is set for
 // E0-prefixed keys.
 std::uint8_t pc_scancode(int sdl_scancode, bool* extended = nullptr);
+
+// The character the key of `input` (key_config.hpp) types in the player's
+// keyboard layout, 0 for none (a key_char_hook).
+char key_char(int input);
 
 std::optional<KeyEvent> translate_key(const SDL_Event& ev);
 std::optional<MouseEvent> translate_mouse(const SDL_Event& ev);

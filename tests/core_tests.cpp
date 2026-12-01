@@ -311,6 +311,36 @@ void check_config() {
     check(GameConfig::parse(dc.text()).pad.buttons == dir.buttons, "config pad direction round trip");
     p.pad = PadSettings{};
     check(p.text().find("pad") == std::string::npos, "config pad erased when back to defaults");
+
+    // Keyboard and mouse bindings (issue #34): the original keys by default,
+    // the combinations on nothing; not written until changed.
+    const KeySettings keys;
+    check(keys.inputs[kKeyFire] == 0x39 && keys.inputs[kKeyForward] == 0xC8 && keys.inputs[kKeyCtrl] == 0x1D &&
+              keys.inputs[kKeyRollLeft] == kInputNone && keys.action_of(0x11) == kKeyNextWeapon,
+          "keys defaults");
+    check(modifier_action(kKeyActions[kKeyRollLeft].modifier) == kKeyCtrl &&
+              plain_action(kKeyActions[kKeyRollLeft].scancode, kKeyActions[kKeyRollLeft].extended) == kKeyTurnLeft,
+          "keys combination parts");
+    check(p.text().find("keymap") == std::string::npos, "config keys defaults not written");
+    // WASD: W (next weapon) and S (select) move to the walk, their actions lose them.
+    p.keys.assign(kKeyForward, 0x11);
+    p.keys.assign(kKeyBackward, 0x1F);
+    p.keys.assign(kKeyFire, kInputMouse + 3);
+    check(p.keys.action_of(0x11) == kKeyForward && p.keys.inputs[kKeyNextWeapon] == kInputNone &&
+              p.keys.inputs[kKeySelect] == kInputNone && p.keys.action_of(0x39) < 0,
+          "keys assign moves the input");
+    const GameConfig kq = GameConfig::parse(p.text());
+    check(kq.keys.inputs == p.keys.inputs, "config keys round trip");
+    const GameConfig kbad = GameConfig::parse("keymap=17,999,-4,x\r\n");
+    check(kbad.keys.inputs[0] == 17 && kbad.keys.inputs[1] == kInputNone && kbad.keys.inputs[2] == kInputNone &&
+              kbad.keys.inputs[3] == kInputNone && kbad.keys.inputs[4] == KeySettings{}.inputs[4],
+          "config keys invalid inputs dropped, short list keeps defaults");
+    p.keys = KeySettings{};
+    check(p.text().find("keymap") == std::string::npos, "config keys erased when back to defaults");
+    check(input_label(0x11) == "W" && input_label(0x39) == "SPACE" && input_label(0xCB) == "LEFT ARROW" &&
+              input_label(0x4B) == "KEYPAD 4" && input_label(0x3C) == "F2" && input_label(kInputMouse + 2) == "RIGHT MOUSE BUTTON" &&
+              input_label(kInputNone) == "NONE",
+          "key names");
 }
 
 // A minimal ISO 9660 image: root with A.TXT;1 and a directory D holding B.BIN;1.

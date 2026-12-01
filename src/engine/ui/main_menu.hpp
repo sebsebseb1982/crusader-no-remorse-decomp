@@ -155,6 +155,10 @@ public:
     void pad_button(int button) {
         if (options_) options_->pad_button(button);
     }
+    bool waiting_for_key() const { return options_ && options_->waiting_for_key(); }
+    void key_input(int input) {
+        if (options_) options_->key_input(input);
+    }
 
     // Set once the menu has closed: kQuit, kBack, kLoad, kSave, kNewGame or
     // kNoLimit.

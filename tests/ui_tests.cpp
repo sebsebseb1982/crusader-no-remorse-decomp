@@ -363,10 +363,70 @@ void test_christmas_hat() {
 
 }  // namespace
 
+// Issue #34: the keyboard and mouse screen, first row of the controls page.
+void test_keyboard_screen() {
+    FontSet fonts;
+    GameConfig config;
+    int pad_focus = 0;
+    EnhancementsScreen enh(fonts, config, pad_focus);
+    choose(enh, Entry::Controls);
+    CHECK(enh.row_of(Entry::Keyboard) == 0 && enh.row_of(Entry::Pad) == 1);
+    choose(enh, Entry::Keyboard);
+    const KeyboardScreen* ks = enh.keyboard();
+    CHECK(ks && ks->focus() == 0 && !enh.waiting_for_key());
+    if (!ks) return;
+    // Row 0 is "move forward", on the up arrow; Enter waits, other keys do nothing then.
+    CHECK(ks->value_of(kKeyForward) == tr("UP ARROW"));
+    enh.key(gump_key::kEnter);
+    CHECK(enh.waiting_for_key());
+    enh.key(gump_key::kDown);
+    CHECK(ks->waiting() && ks->focus() == 0);
+    enh.key_input(0x11);  // W
+    CHECK(!enh.waiting_for_key() && config.keys.inputs[kKeyForward] == 0x11 &&
+          config.keys.inputs[kKeyNextWeapon] == kInputNone);
+    CHECK(ks->value_of(kKeyNextWeapon) == tr("NONE") && ks->value_of(kKeyForward) == "W");
+    // A mouse button; not waiting, an input is ignored.
+    enh.key(gump_key::kDown);
+    enh.key(gump_key::kEnter);
+    enh.key_input(kInputMouse + 3);
+    CHECK(config.keys.inputs[kKeyBackward] == kInputMouse + 3 && ks->value_of(kKeyBackward) == tr("MIDDLE MOUSE BUTTON"));
+    enh.key_input(0x1E);
+    CHECK(config.keys.action_of(0x1E) < 0);
+    // Escape cancels the wait without closing; ten seconds as well.
+    enh.key(gump_key::kEnter);
+    enh.key(gump_key::kEscape);
+    CHECK(!ks->waiting() && enh.keyboard());
+    enh.key(gump_key::kEnter);
+    enh.update(10);
+    enh.update(10 + KeyboardScreen::kWaitTicks);
+    CHECK(!ks->waiting());
+    // The combinations show the keys of their parts, and follow them.
+    CHECK(ks->value_of(kKeyRollLeft) == std::string(tr("CTRL")) + " + " + tr("LEFT ARROW") &&
+          ks->value_of(kKeyRun) == std::string(tr("SHIFT")) + " + W");
+    // Delete unbinds; "par defaut" resets; "retour" closes the screen only.
+    enh.key(0x153);
+    CHECK(config.keys.inputs[kKeyBackward] == kInputNone && ks->value_of(kKeyBackward) == tr("NONE"));
+    while (ks->focus() < KeyboardScreen::kDefaultRow) enh.key(gump_key::kDown);
+    enh.key(gump_key::kEnter);
+    CHECK(config.keys.is_default());
+    // The mouse: a click on a value binds, on a label only focuses.
+    const auto v = ks->value_rect(4);
+    enh.mouse_down(v.x0 + 5, v.y0 + 5);
+    CHECK(ks->focus() == 4 && ks->waiting());
+    enh.key_input(kInputMouse + 2);
+    CHECK(config.keys.inputs[kKeyFire] == kInputMouse + 2);
+    const auto label = ks->row_rect(5);
+    enh.mouse_down(label.x0 + 5, label.y0 + 5);
+    CHECK(ks->focus() == 5 && !ks->waiting());
+    enh.key(gump_key::kEscape);
+    CHECK(!enh.keyboard() && enh.page() == Page::Controls);
+}
+
 int main() {
     set_languages_dir(CRUSADER_LANGUAGES_DIR);  // the French texts (languages/fr/port.txt)
     test_keypad_digit_spacing();
     test_vibration_settings();
+    test_keyboard_screen();
     test_enhancements_pages();
     test_no_regret();
     test_christmas_hat();

@@ -17,6 +17,7 @@ The changes fall into four groups:
 
 1. [Enhancements screen](#1-enhancements-screen)
 2. [Gamepad support](#2-gamepad-support)
+   - [2b. Keyboard and mouse bindings](#2b-keyboard-and-mouse-bindings)
 3. [Directional movement (left stick)](#3-directional-movement-left-stick)
 4. [Directional aiming (right stick)](#4-directional-aiming-right-stick)
    - [4b. Precise aim](#4b-precise-aim)
@@ -74,6 +75,7 @@ The original has nothing like it. This screen gathers every option the port adds
 
 | Row (EN / FR) | Effect | CFG key |
 |---|---|---|
+| KEYBOARD AND MOUSE / CLAVIER ET SOURIS | Opens the keyboard and mouse screen (section 2b) | `keymap` |
 | CONTROLLER / MANETTE | Opens the controller screen | — |
 | DIRECTIONAL MOVE / MODE DIRECTIONNEL | Toggles directional movement | `directionalmove` |
 | DIRECTIONAL AIM / VISEE DIRECTIONNELLE | Toggles directional aiming | `directionalaim` |
@@ -145,7 +147,7 @@ Under the panel, two lines recall the keys: CTRL + UP: FRONT ROLL / CTRL + HAUT 
 - Enter activates the row: opens a page, toggles an option. A page opens on its first row.
 - Escape, or BACK / RETOUR, goes back from a page to the first page, with that page's row focused; on the first page it closes the window.
 - Mouse: clicking a row focuses and activates it.
-- While the controller screen is open, it receives every event until it closes.
+- While the controller or the keyboard screen is open, it receives every event until it closes.
 - Changes apply to the in-memory configuration at once. They are written to `CRUSADER.CFG` when the Options screen closes, like the original options.
 
 ---
@@ -245,7 +247,7 @@ Handhelds have no keyboard to type a save's name, and the original refuses to sa
 Files: `src/engine/ui/load_screen.*` (`set_auto_name`, `dated_name`), `src/game/game.cpp` (`auto_save_name_function`), `src/game/main.cpp`.
 
 ### 2.9 Controller screen
-- Opened from the first row (CONTROLLER / MANETTE) of the Enhancements screen's CONTROLS / CONTROLES page.
+- Opened from the second row (CONTROLLER / MANETTE) of the Enhancements screen's CONTROLS / CONTROLES page.
 - Two columns, rows 18 px apart:
   - on the left, the 22 actions, then "aim speed", "dead zone", "defaults" and "back";
   - on the right, the bound input ("A", "LB", … or "NONE"), or `< n / 5 >` for the two stick settings.
@@ -262,6 +264,45 @@ Files: `src/engine/ui/load_screen.*` (`set_auto_name`, `dated_name`), `src/game/
 The environment variable `CRUSADER_PAD_DEBUG=1` prints the detected controller (name, GUID, SDL mapping) and each raw and translated input. It helps diagnose a wrong mapping on handhelds.
 
 A wrong mapping is fixed with SDL's own `SDL_GAMECONTROLLERCONFIG` variable (or `SDL_GAMECONTROLLERCONFIG_FILE`, a `gamecontrollerdb.txt`), which takes precedence over everything else. The port also corrects the SDL mappings it knows to be wrong (`kGamepadMappingFixes` in `sdl_gamepad.cpp`): the 8BitDo Ultimate 2 Wireless over Bluetooth on Linux, whose right stick SDL took for the triggers (issue #23).
+
+---
+
+## 2b. Keyboard and mouse bindings
+
+**Files:** `src/core/key_config.*`, `src/platform/key_remap.*`, `src/engine/ui/keyboard_screen.*` (GitHub issue #34)
+
+The original's keys are fixed. The port lets the player move each action of play to another key or to a mouse button.
+
+### 2b.1 Actions
+The screen lists 26 actions, each with one input (a key or a mouse button):
+- the moves: forward, backward, turn left, turn right;
+- fire;
+- the original's three modifiers: SHIFT / MAJ (run), CTRL (roll, kneel), ALT (step aside, walk while aiming);
+- the combinations: run (Shift + up), roll left / right (Ctrl + left / right), step left / right (Alt + left / right), kneel or stand (Ctrl + down), front roll (Ctrl + up);
+- jump, previous / next weapon, previous / next item, use item, medical kit, select object, enter, flashlight, detonate bomb.
+
+### 2b.2 Defaults and unbound inputs
+- By default each action is on its original key, and the combinations are on nothing: they work with the keys of their parts, as in the original. Their row shows those keys ("CTRL + LEFT ARROW"), following the modifier and the arrow wherever they are bound.
+- An input bound to nothing keeps its original role: its own key, or the mouse button's walk (right) and fire (left). Binding W to "forward" leaves the up arrow walking too.
+- A combination bound to a key presses the modifier first and releases it last, like the controller.
+
+### 2b.3 In play only
+- The bindings apply only in play. In the menus, the screens, the message boxes and the terminals, every key and button keeps its role, so save names are typed and the menus clicked as usual.
+- A release always undoes what its press did, even if a menu opened in between.
+- The Shift, Ctrl and Alt bits of the key events follow the keys sent: a modifier key bound to another action no longer acts as a modifier; a key bound to a modifier acts as one. Num Lock and Caps Lock come from the keyboard.
+- Two inputs held on the same key send it once (the game counts a key once).
+- The controller is not affected: it sends the original keys.
+
+### 2b.4 Keyboard and mouse screen
+- Opened from the first row (KEYBOARD AND MOUSE / CLAVIER ET SOURIS) of the Enhancements screen's CONTROLS / CONTROLES page.
+- One row per action, 14 px apart: the action on the left, its input on the right, then "defaults" and "back". The keys that type a character are named after the player's keyboard layout (an AZERTY keyboard shows A where a QWERTY one shows Q); the others by name (SPACE / ESPACE, LEFT ARROW / FLECHE GAUCHE...).
+- **Binding**: clicking an action's value, or pressing Enter on it, makes the screen wait (PRESS A KEY...).
+  - The next key or mouse button (left, right, middle, side buttons) is bound. It does not reach the game.
+  - The action the input was on loses it (an input does one thing).
+  - Escape or **10 seconds** without input cancel the wait, so Escape cannot be bound. F11 and Alt+Enter keep their roles (performance overlay, fullscreen).
+- **Delete** unbinds the focused action.
+- "Defaults" restores the original keys.
+- The focused row is kept while the Enhancements window stays open.
 
 ---
 
@@ -953,6 +994,7 @@ The original reads much of its data from the CD and needs it in the drive. The p
 | `padmap` | see section 2.4 | controller config ≠ default. 24 comma-separated action numbers; `-1` = default role; values clamped |
 | `padaim` | 3, clamped to 1..5 | same |
 | `paddeadzone` | 2, clamped to 0..4 | same |
+| `keymap` | the original keys (section 2b) | keyboard and mouse bindings ≠ default. 26 comma-separated inputs, in the screen's order: a key's set 1 scancode (+ 128 for an E0 key), 256 + n for mouse button n, 0 for none; other values give 0 |
 
 The old `padbuttons` key, from an earlier format, is removed on write.
 

@@ -60,6 +60,7 @@
 #include "engine/world/inventory.hpp"
 #include "engine/world/projectile.hpp"
 #include "game/game.hpp"
+#include "platform/key_remap.hpp"
 #include "platform/real_shift.hpp"
 #include "platform/sdl_audio.hpp"
 #include "platform/sdl_gamepad.hpp"
@@ -755,6 +756,10 @@ int main(int argc, char** argv) {
         // rejects a size of 0 with it, which ended the game at once.
         if (pad_debug) std::setvbuf(stdout, nullptr, _IONBF, 0);
         gamepad.set_settings(&game.config().pad);
+        // The player's keyboard and mouse bindings (issue #34).
+        KeyRemap remap;
+        remap.set_settings(&game.config().keys);
+        key_char_hook = &key_char;
         std::uint64_t last = SDL_GetPerformanceCounter();
         const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
         double fps = 0;
@@ -765,6 +770,7 @@ int main(int argc, char** argv) {
         while (running) {
             SDL_Event ev;
             while (SDL_PollEvent(&ev)) {
+                remap.set_play(game.mouse_in_play());
                 if (ev.type == SDL_QUIT) running = false;
                 if (gamepad.feed(ev)) {
                     if (gamepad.quit_requested()) running = false;
@@ -789,11 +795,35 @@ int main(int argc, char** argv) {
                     }
                     continue;
                 }
+                // The keyboard screen waits for an input to bind: the next key
+                // (but Escape, which cancels) or mouse button goes to it.
+                if (game.waiting_for_key()) {
+                    if (ev.type == SDL_KEYDOWN && !ev.key.repeat && ev.key.keysym.scancode != SDL_SCANCODE_ESCAPE) {
+                        if (auto k = translate_key(ev)) {
+                            game.key_input(key_input(k->scancode, k->extended));
+                            continue;
+                        }
+                    }
+                    if (ev.type == SDL_MOUSEBUTTONDOWN) {
+                        if (auto m = translate_mouse(ev); m && m->button) {
+                            game.key_input(kInputMouse + m->button);
+                            continue;
+                        }
+                    }
+                }
                 if (auto k = translate_key(ev)) {
                     if (pad_debug) std::printf("[key] sdl keyboard %02x%s %s%s\n", k->scancode, k->extended ? " ext" : "", k->pressed ? "down" : "up", k->shift() ? " shift" : "");
-                    game.key(k->scancode, k->extended, k->pressed, k->flags, k->ascii);
+                    for (const KeyEvent& r : remap.key(*k)) game.key(r.scancode, r.extended, r.pressed, r.flags, r.ascii);
                 }
                 if (auto m = translate_mouse(ev)) {
+                    // A mouse button bound to an action sends its key instead.
+                    if (m->kind != MouseEvent::Kind::Move) {
+                        std::vector<KeyEvent> keys;
+                        if (remap.mouse_button(m->button, m->kind == MouseEvent::Kind::ButtonDown, &keys)) {
+                            for (const KeyEvent& r : keys) game.key(r.scancode, r.extended, r.pressed, r.flags, r.ascii);
+                            continue;
+                        }
+                    }
                     if (relative_mouse) {
                         const bool move = m->kind == MouseEvent::Kind::Move;
                         m->x = game.cursor().x() + (move ? m->dx : 0);

@@ -18,6 +18,7 @@
 // "\n\r"; the port replaces the lines of the keys it knows, keeps the other
 // lines and their order, and ends lines with "\r\n" like the installer.
 
+#include "core/key_config.hpp"
 #include "core/pad_config.hpp"
 
 #include <cstdint>
@@ -193,6 +194,9 @@ public:
     // Port addition, written only when changed: "padmap" (comma-separated
     // action numbers, see PadButton), "padaim" and "paddeadzone".
     PadSettings pad;
+    // Port addition (issue #34), written only when changed: "keymap" (comma-
+    // separated inputs, in the order of KeyActionId).
+    KeySettings keys;
 
     // A missing or unreadable file gives the defaults.
     static GameConfig load(const std::filesystem::path& path);

@@ -26,6 +26,9 @@ public:
     // waiting_for_pad(), which the platform layer then keeps from the game.
     virtual bool waiting_for_pad() const { return false; }
     virtual void pad_button(int) {}
+    // Likewise a key or mouse button (key_config.hpp) for the keyboard screen.
+    virtual bool waiting_for_key() const { return false; }
+    virtual void key_input(int) {}
 
     virtual bool closed() const = 0;
     // The gump's result once closed (Gump_run_modal's return value).

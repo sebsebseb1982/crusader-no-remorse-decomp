@@ -42,6 +42,7 @@ add_library(crusader_core
   src/core/weapon_overlay.cpp
   src/core/font.cpp
   src/core/game_config.cpp
+  src/core/key_config.cpp
   src/core/data_info.cpp
   src/core/iso_image.cpp
   src/core/dtable.cpp
@@ -142,6 +143,7 @@ add_library(crusader_engine
   src/engine/ui/help_screen.cpp
   src/engine/ui/credits.cpp
   src/engine/ui/gamepad_screen.cpp
+  src/engine/ui/keyboard_screen.cpp
   src/engine/ui/enhancements_screen.cpp
   src/engine/ui/news_screen.cpp
   src/engine/ui/movie_player.cpp
@@ -157,6 +159,7 @@ add_library(crusader_platform
   src/platform/sdl_input.cpp
   src/platform/real_shift.cpp
   src/platform/sdl_gamepad.cpp
+  src/platform/key_remap.cpp
   src/platform/sdl_audio.cpp
   src/platform/gl_lighting.cpp
   src/platform/http_get.cpp

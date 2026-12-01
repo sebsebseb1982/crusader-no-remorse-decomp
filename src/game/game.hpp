@@ -216,6 +216,11 @@ public:
     // the platform gives with pad_button() instead of sending its key.
     bool waiting_for_pad() const;
     void pad_button(int button);
+    // Keyboard screen (options, issue #34): it waits for a key or a mouse
+    // button to bind, which the platform gives with key_input() (an input of
+    // key_config.hpp) instead of sending it.
+    bool waiting_for_key() const;
+    void key_input(int input);
     // Installs the platform's rumble handler for gameplay events.
     void set_vibration_handler(std::function<void(std::uint16_t, std::uint16_t, std::uint32_t)> handler) {
         vibration_handler_ = std::move(handler);

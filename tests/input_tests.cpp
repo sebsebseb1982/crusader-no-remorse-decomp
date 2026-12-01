@@ -3,6 +3,7 @@
 
 #define SDL_MAIN_HANDLED
 #include "engine/input/mouse_queue.hpp"
+#include "platform/key_remap.hpp"
 #include "platform/real_shift.hpp"
 #include "platform/sdl_gamepad.hpp"
 #include "platform/sdl_input.hpp"
@@ -711,6 +712,83 @@ void test_gamepad_mapping_fixes() {
 
 }  // namespace
 
+// Issue #34: the keyboard and mouse bindings, in play only.
+void test_key_remap() {
+    KeySettings keys;
+    KeyRemap remap;
+    remap.set_settings(&keys);
+    auto ev = [](std::uint8_t sc, bool ext, bool pressed, std::uint16_t flags = 0, std::uint8_t ascii = 0) {
+        KeyEvent k;
+        k.scancode = sc;
+        k.extended = ext;
+        k.pressed = pressed;
+        k.flags = flags;
+        k.ascii = ascii;
+        return k;
+    };
+    // Defaults: every key passes as it is, in play or not; the repeats are dropped.
+    remap.set_play(true);
+    auto out = remap.key(ev(0x11, false, true, kNumLock, 'W'));
+    CHECK(out.size() == 1 && out[0].scancode == 0x11 && out[0].ascii == 'W' && out[0].pressed && (out[0].flags & kNumLock));
+    CHECK(remap.key(ev(0x11, false, true, 0, 'w')).empty());
+    out = remap.key(ev(0x11, false, false));
+    CHECK(out.size() == 1 && !out[0].pressed && out[0].scancode == 0x11);
+    std::vector<KeyEvent> mouse;
+    CHECK(!remap.mouse_button(1, true, &mouse) && !remap.mouse_button(1, false, &mouse) && mouse.empty());
+
+    // WASD walk, fire on the middle button, roll left on Z, Ctrl on C, the right button jumps.
+    keys.assign(kKeyForward, 0x11);
+    keys.assign(kKeyTurnLeft, 0x1E);
+    keys.assign(kKeyFire, kInputMouse + 3);
+    keys.assign(kKeyRollLeft, 0x2C);
+    keys.assign(kKeyCtrl, 0x2E);
+    keys.assign(kKeyJump, kInputMouse + 2);
+    keys.assign(kKeyNextWeapon, 0x1D);  // left Ctrl: no longer a Ctrl
+    out = remap.key(ev(0x11, false, true, 0, 'w'));
+    CHECK(out.size() == 1 && out[0].scancode == 0x48 && out[0].extended && out[0].ascii == 0);
+    // The up arrow, unbound, still walks: held by both, sent once.
+    CHECK(remap.key(ev(0x48, true, true)).empty());
+    CHECK(remap.key(ev(0x11, false, false)).empty());
+    out = remap.key(ev(0x48, true, false));
+    CHECK(out.size() == 1 && out[0].scancode == 0x48 && out[0].extended && !out[0].pressed);
+    // Z: Ctrl down first (its bit set), then left; up in the reverse order.
+    out = remap.key(ev(0x2C, false, true, 0, 'z'));
+    CHECK(out.size() == 2 && out[0].scancode == 0x1D && !out[0].extended && out[0].pressed && (out[0].flags & kCtrl) &&
+          out[1].scancode == 0x4B && out[1].extended && (out[1].flags & kLeftCtrl));
+    out = remap.key(ev(0x2C, false, false));
+    CHECK(out.size() == 2 && out[0].scancode == 0x4B && !out[0].pressed && out[1].scancode == 0x1D && !out[1].pressed &&
+          !(out[1].flags & kCtrl));
+    // C is Ctrl: A (turn left) with it rolls; the real left Ctrl gives the next weapon, without the Ctrl bit.
+    out = remap.key(ev(0x2E, false, true, 0, 'c'));
+    CHECK(out.size() == 1 && out[0].scancode == 0x1D && (out[0].flags & kCtrl));
+    out = remap.key(ev(0x1E, false, true, 0, 'a'));
+    CHECK(out.size() == 1 && out[0].scancode == 0x4B && out[0].extended && (out[0].flags & kCtrl));
+    remap.key(ev(0x1E, false, false));
+    remap.key(ev(0x2E, false, false));
+    out = remap.key(ev(0x1D, false, true, kLeftCtrl | kCtrl));
+    CHECK(out.size() == 1 && out[0].scancode == 0x11 && out[0].ascii == 'w' && !(out[0].flags & (kCtrl | kLeftCtrl)));
+    remap.key(ev(0x1D, false, false));
+    // The mouse: the middle button fires, the right one jumps, the left one stays itself.
+    CHECK(remap.mouse_button(3, true, &mouse) && mouse.size() == 1 && mouse[0].scancode == 0x39 && mouse[0].ascii == ' ');
+    mouse.clear();
+    CHECK(remap.mouse_button(3, false, &mouse) && mouse.size() == 1 && !mouse[0].pressed);
+    mouse.clear();
+    CHECK(remap.mouse_button(2, true, &mouse) && mouse.size() == 1 && mouse[0].scancode == 0x0F);
+    mouse.clear();
+    CHECK(!remap.mouse_button(1, true, &mouse) && mouse.empty());
+    CHECK(!remap.mouse_button(1, false, &mouse));
+    // Out of play (a menu opens while the right button is held): its release
+    // still lets go of the key; the other inputs keep their roles.
+    remap.set_play(false);
+    CHECK(remap.mouse_button(2, false, &mouse) && mouse.size() == 1 && mouse[0].scancode == 0x0F && !mouse[0].pressed);
+    out = remap.key(ev(0x11, false, true, 0, 'w'));
+    CHECK(out.size() == 1 && out[0].scancode == 0x11 && out[0].ascii == 'w');
+    // Back in play with W held: its release is W's.
+    remap.set_play(true);
+    out = remap.key(ev(0x11, false, false));
+    CHECK(out.size() == 1 && out[0].scancode == 0x11 && !out[0].pressed);
+}
+
 int main() {
     SDL_SetMainReady();
     test_scancodes();
@@ -724,6 +802,7 @@ int main() {
     test_gamepad_directional_snapback();
     test_gamepad_directional_turn_back();
     test_gamepad_mapping_fixes();
+    test_key_remap();
     std::printf(failures ? "%d failure(s)\n" : "all input checks passed\n", failures);
     return failures ? 1 : 0;
 }

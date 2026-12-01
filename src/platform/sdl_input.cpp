@@ -127,6 +127,17 @@ std::uint8_t pc_scancode(int sdl_scancode, bool* extended) {
     return 0;
 }
 
+// @orig none: the keyboard screen's key names (issue #34)
+char key_char(int input) {
+    for (const Mapping& m : kMappings) {
+        if (m.pc == (input & 0x7F) && m.extended == ((input & 0x80) != 0)) {
+            const SDL_Keycode key = SDL_GetKeyFromScancode(m.sdl);
+            return key > ' ' && key < 127 ? static_cast<char>(key) : 0;
+        }
+    }
+    return 0;
+}
+
 std::optional<KeyEvent> translate_key(const SDL_Event& ev) {
     if (ev.type != SDL_KEYDOWN && ev.type != SDL_KEYUP) {
         return std::nullopt;
@@ -162,6 +173,8 @@ std::optional<MouseEvent> translate_mouse(const SDL_Event& ev) {
             m.button = ev.button.button == SDL_BUTTON_LEFT    ? 1
                        : ev.button.button == SDL_BUTTON_RIGHT ? 2
                        : ev.button.button == SDL_BUTTON_MIDDLE ? 3
+                       : ev.button.button == SDL_BUTTON_X1     ? 4
+                       : ev.button.button == SDL_BUTTON_X2     ? 5
                                                                : 0;
             return m;
         default:

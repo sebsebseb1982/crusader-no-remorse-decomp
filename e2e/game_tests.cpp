@@ -997,12 +997,55 @@ void test_options(const std::filesystem::path& data) {
     CHECK(o->focus() == O::kQuitLine && o->pressed(O::kQuit));
     press(game, 0x4B, true);
     press(game, 0x1C, false, 0x0D);
-    // The enhancements window holds the controller screen, first row of its
-    // first page ("controles").
+    // The enhancements window holds the keyboard screen, then the controller
+    // screen, first rows of its first page ("controles").
     CHECK(o->enhancements() && !o->gamepad());
     game.render(screen);
     press(game, 0x1C, false, 0x0D);
     CHECK(o->enhancements()->page() == EnhancementsScreen::Page::Controls);
+    press(game, 0x1C, false, 0x0D);
+    // Issue #34: the keyboard screen binds the next key or mouse button the
+    // platform hands over while it waits.
+    const KeyboardScreen* keys = o->keyboard();
+    CHECK(keys && keys->focus() == 0 && !game.waiting_for_key());
+    if (keys) {
+        game.render(screen);
+        press(game, 0x1C, false, 0x0D);
+        CHECK(keys->waiting() && game.waiting_for_key() && !game.waiting_for_pad());
+        game.render(screen);
+        game.key_input(0x11);  // forward on W
+        CHECK(!game.waiting_for_key() && game.config().keys.inputs[kKeyForward] == 0x11);
+        if (const char* shots = std::getenv("TRAIL_SHOTS")) {
+            game.render(screen);
+            write_png(std::filesystem::path(shots) / "keyboard-screen.png", screen, game.palette());
+        }
+        // In every language, the names and values fit their boxes: the
+        // combinations as they are by default, and every key and button.
+        const TextWriter writer(game.fonts(), KeyboardScreen::kFont);
+        for (const char* language : {"en", "fr", "de"}) {
+            select_language(language);
+            for (int row = 0; row < KeyboardScreen::kActionRows; ++row) {
+                const auto v = keys->value_rect(row);
+                const int label = writer.measure(tr(kKeyActions[static_cast<std::size_t>(row)].label)).width;
+                const int value = writer.measure(keys->value_of(row)).width;
+                if (8 + label >= v.x0 - keys->row_rect(row).x0 || 8 + value > v.x1 - v.x0)
+                    std::printf("  too wide (%s): %s (%d) / %s (%d)\n", language, tr(kKeyActions[static_cast<std::size_t>(row)].label), label,
+                                keys->value_of(row).c_str(), value);
+                CHECK(8 + label < v.x0 - keys->row_rect(row).x0 && 8 + value <= v.x1 - v.x0);
+            }
+            for (int input = 1; input <= kInputMouse + kMouseButtons; ++input) {
+                if (input >= 0x100 && input <= kInputMouse) continue;
+                const int value = writer.measure(input_label(input)).width;
+                if (8 + value > keys->value_rect(0).x1 - keys->value_rect(0).x0)
+                    std::printf("  too wide (%s): %s (%d)\n", language, input_label(input).c_str(), value);
+                CHECK(8 + value <= keys->value_rect(0).x1 - keys->value_rect(0).x0);
+            }
+        }
+        select_language("");
+        press(game, 0x01, false, 0x1B);  // Escape closes the keyboard screen only
+        CHECK(!o->keyboard() && o->enhancements() && o->enhancements()->page() == EnhancementsScreen::Page::Controls);
+    }
+    press(game, 0x50, true);
     press(game, 0x1C, false, 0x0D);
     const GamepadScreen* pad = o->gamepad();
     using G = GamepadScreen;
@@ -1093,6 +1136,7 @@ void test_options(const std::filesystem::path& data) {
     CHECK(game.menu() && !game.menu()->options());
     const GameConfig with_pad = GameConfig::load(cfg);
     CHECK(with_pad.pad.buttons[kPadLeftBumper] == kPadFire && !with_pad.pad.is_default());
+    CHECK(with_pad.keys.inputs[kKeyForward] == 0x11);
     std::filesystem::remove(cfg);
     CHECK(game.machine().faults().empty());
 }

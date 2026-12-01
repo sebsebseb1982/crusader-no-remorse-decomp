@@ -170,6 +170,8 @@ public:
     void update(std::uint32_t ticks) override { s_.update(ticks); }
     bool waiting_for_pad() const override { return s_.waiting_for_pad(); }
     void pad_button(int button) override { s_.pad_button(button); }
+    bool waiting_for_key() const override { return s_.waiting_for_key(); }
+    void key_input(int input) override { s_.key_input(input); }
     bool closed() const override { return s_.closed(); }
 
 private:
@@ -599,6 +601,18 @@ bool Game::waiting_for_pad() const {
 void Game::pad_button(int button) {
     if (menu_) menu_->pad_button(button);
     else if (screen_) screen_->pad_button(button);
+}
+
+// @orig none: the keyboard screen's "press a key" (issue #34)
+bool Game::waiting_for_key() const {
+    if (menu_) return menu_->waiting_for_key();
+    return screen_ && screen_->waiting_for_key();
+}
+
+// @orig none
+void Game::key_input(int input) {
+    if (menu_) menu_->key_input(input);
+    else if (screen_) screen_->key_input(input);
 }
 
 void Game::key(std::uint8_t scancode, bool extended, bool pressed, std::uint16_t flags, std::uint8_t ascii) {

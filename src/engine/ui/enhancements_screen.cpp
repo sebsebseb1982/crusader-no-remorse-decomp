@@ -78,7 +78,7 @@ constexpr Entry kMainEntriesNoRegret[] = {Entry::Controls, Entry::Display, Entry
                                           Entry::Game,     Entry::Cheats, Entry::NoRegret,  Entry::Back};
 constexpr Entry kMainEntries[] = {Entry::Controls, Entry::Display, Entry::Effects,
                                   Entry::Game,     Entry::Cheats,  Entry::Back};
-constexpr Entry kControlsEntries[] = {Entry::Pad,        Entry::Directional, Entry::Aim,
+constexpr Entry kControlsEntries[] = {Entry::Keyboard,   Entry::Pad,         Entry::Directional, Entry::Aim,
                                       Entry::Draw,       Entry::PreciseAim,  Entry::Run,
                                       Entry::Vibration,  Entry::VibrationIntensity, Entry::Back};
 constexpr Entry kDisplayEntries[] = {Entry::Native,     Entry::Zoom,          Entry::Smooth,  Entry::Follow,
@@ -108,6 +108,7 @@ std::string button_label(Entry entry) {
     case Entry::Game: return tr("GAME");
     case Entry::Cheats: return tr("CHEATS");
     case Entry::NoRegret: return tr("NO REGRET");
+    case Entry::Keyboard: return tr("KEYBOARD AND MOUSE");
     case Entry::Pad: return tr("CONTROLLER");
     case Entry::Back: return tr("BACK");
     default: return {};
@@ -175,6 +176,10 @@ EnhancementsScreen::Rect EnhancementsScreen::row_rect(int row) const {
 void EnhancementsScreen::draw(Surface8& screen) const {
     if (pad_) {
         pad_->draw(screen);
+        return;
+    }
+    if (keys_) {
+        keys_->draw(screen);
         return;
     }
     screen.clear(0);
@@ -403,6 +408,7 @@ void EnhancementsScreen::activate(int row) {
     case Entry::Game:
     case Entry::Cheats:
     case Entry::NoRegret: open(page_of(list[static_cast<std::size_t>(row)])); break;
+    case Entry::Keyboard: keys_ = std::make_unique<KeyboardScreen>(*fonts_, *config_, keys_focus_); break;
     case Entry::Pad: pad_ = std::make_unique<GamepadScreen>(*fonts_, *config_, *pad_focus_); break;
     case Entry::Directional: config_->directional_move = !config_->directional_move; break;
     case Entry::Aim: config_->directional_aim = !config_->directional_aim; break;
@@ -470,6 +476,11 @@ void EnhancementsScreen::key(std::uint16_t code) {
         if (pad_->closed()) pad_.reset();
         return;
     }
+    if (keys_) {
+        keys_->key(code);
+        if (keys_->closed()) keys_.reset();
+        return;
+    }
     if (closed_) return;
     const bool on_intensity = row_of(Entry::VibrationIntensity) == focus_;
     const bool on_ambient = row_of(Entry::Ambient) == focus_ && !inactive(Entry::Ambient);
@@ -513,6 +524,11 @@ void EnhancementsScreen::mouse_down(int x, int y) {
         if (pad_->closed()) pad_.reset();
         return;
     }
+    if (keys_) {
+        keys_->mouse_down(x, y);
+        if (keys_->closed()) keys_.reset();
+        return;
+    }
     if (closed_) return;
     for (int row = 0; row < static_cast<int>(entries().size()); ++row) {
         if (row_rect(row).contains(x, y)) {
@@ -524,6 +540,7 @@ void EnhancementsScreen::mouse_down(int x, int y) {
 
 void EnhancementsScreen::update(std::uint32_t ticks) {
     if (pad_) pad_->update(ticks);
+    if (keys_) keys_->update(ticks);
 }
 
 }  // namespace crusader
