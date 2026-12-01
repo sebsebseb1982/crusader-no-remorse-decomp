@@ -1262,7 +1262,8 @@ void test_online_texts_fit(const std::filesystem::path& data) {
     game.enable_online(
         [](const std::string& url) -> std::optional<std::string> {
             if (url == kLatestReleaseUrl) return R"({"tag_name": "v1.44.0", "html_url": "https://example.org/r"})";
-            return R"({"news": [{"date": "2026-11-01T00:00:00Z", "title": "News"}]})";
+            // Kept on well after its date: the test runs on the real clock.
+            return R"({"news": [{"date": "2026-11-01T00:00:00Z", "expires": "2100-01-01T00:00:00Z", "title": "News"}]})";
         },
         [](const std::string&) {}, true);
     game.open_menu();
