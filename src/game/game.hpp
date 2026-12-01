@@ -40,6 +40,7 @@
 #include "core/weapon_overlay.hpp"
 #include "engine/world/barrel_leaks.hpp"
 #include "engine/world/glass_debris.hpp"
+#include "engine/world/laser_sight.hpp"
 #include "engine/world/casings.hpp"
 #include "engine/world/damage_marks.hpp"
 #include "engine/world/lighting.hpp"
@@ -179,6 +180,11 @@ public:
     // world lit in 3D, in `argb` (0xAARRGGBB). False when there is nothing to
     // light (option off, cutscene, menu): show `screen` as it is.
     bool render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb);
+    // Port addition (GameConfig::laser_sight): adds the laser sight to the
+    // true-colour picture `argb` of `screen` (made from `screen` first when
+    // `lit` is false). False when there is nothing to add: show the picture
+    // as it was.
+    bool render_laser(const Surface8& screen, std::vector<std::uint32_t>& argb, bool lit);
     // The GPU that shades the lighting (null: the processor). Kept by the caller.
     void set_lighting_gpu(LightingGpu* gpu);
     // The 3D lighting (null until first switched on), for the tests.
@@ -438,6 +444,10 @@ private:
     Casings casings_;           // port addition (GameConfig::casings)
     BarrelLeaks barrel_leaks_;  // port addition (GameConfig::barrel_leaks)
     GlassDebris glass_debris_;  // port addition (GameConfig::glass_debris)
+    LaserSight laser_sight_;    // port addition (GameConfig::laser_sight)
+    // The view's picture before the status bar, windows and cursor, while the
+    // laser sight shows: the beam goes under them.
+    std::vector<std::uint8_t> laser_world_layer_;
     std::uint32_t fire_smoke_tick_ = 0;  // the fires' smoke is made up to this tick
     // Port addition (GameConfig::lighting), made when first switched on.
     std::unique_ptr<WorldLighting> lighting_;

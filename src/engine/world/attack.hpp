@@ -21,6 +21,7 @@
 #include "engine/world/world.hpp"
 
 #include <cstdint>
+#include <optional>
 
 namespace crusader {
 
@@ -86,6 +87,15 @@ Pid turn_to(Kernel& kernel, World& world, const AnimDat& anims, ObjId npc, int d
 // `muzzle_found` (DS:2746) tells whether an NPC shooter had firing frames.
 int fire_distance(const World& world, const AnimDat& anims, ObjId shooter, ObjId target, int dir, int dx = 0,
                   int dy = 0, int dz = 0, bool* muzzle_found = nullptr);
+
+// The shot action fire_distance takes the muzzle from (8; 0xD for the
+// Silencer with a weapon that remaps its actions; 0x2A / 0x2B kneeling).
+std::uint16_t shot_action(const World& world, ObjId shooter);
+// Port addition (laser sight): the muzzle offset of the first firing frame of
+// that action in `dir` (x, y and z added to the NPC's place), as
+// fire_distance and the shot (Game::fire_frame) take it. None for an item
+// that is not an NPC, or without a firing frame.
+std::optional<World::Point> shot_muzzle(const World& world, const AnimDat& anims, ObjId shooter, int dir);
 
 // The combat process of an NPC (ATTACK.C, type 0x259), built-in tactic 0.
 class AttackProcess : public Process {

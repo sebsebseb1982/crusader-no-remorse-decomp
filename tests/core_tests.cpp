@@ -215,6 +215,23 @@ void check_config() {
     precise_off.precise_aim = false;
     check(precise_off.text().find("preciseaim") == std::string::npos, "config preciseaim off erased");
 
+    // "lasersight" (port addition): off by default, written only when set.
+    GameConfig laser = GameConfig::parse("irq=7\r\n");
+    check(!laser.laser_sight && laser.text().find("lasersight") == std::string::npos,
+          "config lasersight default off, not written");
+    laser.laser_sight = true;
+    check(GameConfig::parse(laser.text()).laser_sight && laser.text().find("lasersight=true") != std::string::npos,
+          "config lasersight on round trip");
+    GameConfig laser_off = GameConfig::parse(laser.text());
+    laser_off.laser_sight = false;
+    check(laser_off.text().find("lasersight") == std::string::npos, "config lasersight off erased");
+    // "lasercolor" (port addition): red by default, written only when green.
+    check(laser.laser_colour == 0 && laser.text().find("lasercolor") == std::string::npos,
+          "config lasercolor default red, not written");
+    laser.laser_colour = 1;
+    check(GameConfig::parse(laser.text()).laser_colour == 1 && laser.text().find("lasercolor=green") != std::string::npos,
+          "config lasercolor green round trip");
+
     // "remainsloot" (port addition, a cheat): on for a fresh install, off in a
     // file the port wrote without it, written either way.
     GameConfig loot = GameConfig::parse("irq=7\r\nlighting=true\r\n");

@@ -28,6 +28,7 @@ The changes fall into four groups:
    - [7d. 3D lighting](#7d-3d-lighting)
    - [7e. Leaking barrels](#7e-leaking-barrels)
    - [7f. Glass debris](#7f-glass-debris)
+   - [7g. Laser sight](#7g-laser-sight)
 8. [Autosave](#8-autosave)
    - [8b. Language](#8b-language)
 9. [Toggle run](#9-toggle-run)
@@ -106,6 +107,8 @@ The original has nothing like it. This screen gathers every option the port adds
 | CASINGS / DOUILLES | Firearms eject casings that stay on the floor (section 7c) | `casings` |
 | LEAKING BARRELS / FUITES DES BARILS | Explosive barrels take more bullets; each pierces them, their fuel makes a pool that catches fire when they blow up and burns whoever stands in it; a barrel left in the fire blows up (section 7e) | `barrelleaks` |
 | GLASS DEBRIS / ECLATS DE VERRE | A glass wall shatters into pieces that fly the way the shot went, bounce and scatter on the floor; blasts blow them about (section 7f) | `glassdebris` |
+| LASER SIGHT / VISEUR LASER | In the aiming mode, a beam from the muzzle shows where the next shot goes and locks on its target; faint in clear air, it shines in the smoke (section 7g) | `lasersight` |
+| LASER COLOUR / COULEUR LASER | RED / ROUGE or GREEN / VERT (left / right too); greyed without the laser sight | `lasercolor` |
 
 *GAME / JEU*
 
@@ -605,6 +608,29 @@ The glass walls and dividers (classes GLASS_EW 0x27B, GLASS_NS 0x2F3, GLDIV_EW 0
 - The piles stay the game's own items: once a pile's pieces have all come to rest, the pile moves to their middle, and that is what a saved game keeps. The pieces are not saved: after a load or a map change, or with the option switched off, the piles show again where they stand.
 - At most 4000 pieces; past that the piles at rest longest show as piles again.
 - Only the piles' moves change the world. The pieces use their own numbers, never the game's random generators, and follow the game's clock.
+
+---
+
+## 7g. Laser sight
+
+**Option:** LASER SIGHT / VISEUR LASER (`lasersight`), EFFECTS page, off by default; LASER COLOUR / COULEUR LASER (`lasercolor`, `red` or `green`, red by default)
+**Files:** `src/engine/world/laser_sight.*`, `src/game/game.cpp` (`render_laser`)
+
+The original shows only the crosshair and, with target designation, a marker. With this option a laser beam leaves the weapon and shows where the next shot goes. Nothing changes in the game: the shots go where they went.
+
+**Where it points**
+- In the aiming mode only, for the controlled NPC (a robot taken over too), from the muzzle of its shot (the first firing frame of its shot action in its direction, as `Item::I_fireDistance` takes it).
+- On the target the shot would take (`find_target` in the NPC's direction, 16 directions when its last action has them, as `Item::I_fireWeapon`; with **PRECISE AIM**, only one it can reach), at the point the shot aims at on it (`aim_point`).
+- Without a target, towards the crosshair at the muzzle's height, as the shot then flies, up to the first thing in the way within 0x400 (a sweep with the shot's shape); a dot shows there. Nothing in the way: the beam fades out.
+
+**Look**
+- Its end follows a spring: turning, it slides; when a target comes into the shot's direction it swings onto it with a little overshoot (the lock), a ring closes on the target and turns into four brackets that keep turning round it, with a burst of sparks. All of it is kept faint.
+- Clear air: only a faint line, about an eighth of its full strength, as through a little haze.
+- Volumetric smoke (3D lighting with VOLUMETRIC SMOKE): along the beam, the smoke's density is taken as the lighting draws it (each puff's shape times its noise); the beam shines there as much as the smoke is thick (1 − e^(−400 σ)), its core white-hot, its glow wider, and it dyes the smoke round it its colour. Motes twinkle in it.
+- The dot on what it meets; with the 3D lighting it lights round it.
+- Green: the same, with red and green swapped.
+- It is drawn in true colour over the scene (lit or not), under the status bar, the windows and the cursor; scenery in front of the beam does not hide it.
+- Command line, with `--png`: `--laser` / `--laser-green` switch it on, `--turn N` holds an arrow for the last |N| frames, `--load FILE` loads a saved game file.
 
 ---
 

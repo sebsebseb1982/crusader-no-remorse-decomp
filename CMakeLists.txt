@@ -95,6 +95,7 @@ add_library(crusader_engine
   src/engine/world/casings.cpp
   src/engine/world/barrel_leaks.cpp
   src/engine/world/glass_debris.cpp
+  src/engine/world/laser_sight.cpp
   src/engine/world/lighting.cpp
   src/engine/world/no_regret_moves.cpp
   src/engine/world/ceiling_lights.cpp

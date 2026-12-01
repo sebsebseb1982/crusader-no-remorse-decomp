@@ -52,7 +52,7 @@ Entry entry_of(std::string_view line) {
 constexpr std::string_view kEnhancementKeys[] = {
     "followplayer", "directionalmove", "viewzoom", "smoothscaling", "lighting", "volumetricsmoke", "flashlight",
     "ceilinglights", "ambientlight", "nativeresolution", "autosave", "directionalaim", "drawonaim", "preciseaim",
-    "togglerun", "impactmarks", "bloodmarks", "goremode", "casings", "barrelleaks", "glassdebris", "remainsloot",
+    "togglerun", "impactmarks", "bloodmarks", "goremode", "casings", "barrelleaks", "glassdebris", "lasersight", "lasercolor", "remainsloot",
     "language", "fixoriginalbugs", "vibration", "vibrationintensity", "frontroll", "crouchedsteps", "lightingquality"
 };
 
@@ -152,6 +152,8 @@ GameConfig GameConfig::parse(std::string_view text) {
         else if (key == "casings") c.casings = value == "true";
         else if (key == "barrelleaks") c.barrel_leaks = value == "true";
         else if (key == "glassdebris") c.glass_debris = value == "true";
+        else if (key == "lasersight") c.laser_sight = value == "true";
+        else if (key == "lasercolor") c.laser_colour = value == "green" ? 1 : 0;
         else if (key == "remainsloot") c.remains_loot = value == "true";
         else if (key == "language") c.language = value;
         else if (key == "checkupdates") c.check_updates = value == "false" ? 0 : value == "true" ? 1 : -1;
@@ -254,6 +256,10 @@ std::string GameConfig::text() const {
     out.set("casings", casings ? "true" : "false");
     out.set("barrelleaks", barrel_leaks ? "true" : "false");
     out.set("glassdebris", glass_debris ? "true" : "false");
+    if (laser_sight) out.set("lasersight", "true");
+    else out.erase("lasersight");
+    if (laser_colour == 1) out.set("lasercolor", "green");
+    else out.erase("lasercolor");
     out.set("lighting", lighting ? "true" : "false");
     if (lighting_quality != 1) out.set("lightingquality", std::string(kLightingQualities[std::clamp(lighting_quality, 0, 2)]));
     else out.erase("lightingquality");

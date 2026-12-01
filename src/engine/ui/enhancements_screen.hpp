@@ -91,7 +91,7 @@ public:
         // Display.
         Native, Zoom, Smooth, Follow, Lighting, LightingQuality, Smoke, Flashlight, CeilingLights, Ambient,
         // Effects.
-        Impact, Blood, Casings, BarrelLeaks, GlassDebris,
+        Impact, Blood, Casings, BarrelLeaks, GlassDebris, LaserSight, LaserColour,
         // Game.
         Autosave, FixBugs, Language, Online,
         // Cheats.

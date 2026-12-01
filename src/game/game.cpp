@@ -1118,6 +1118,14 @@ void Game::update(std::uint32_t elapsed_us) {
         if (!start_no_limit(difficulty)) open_menu(menu_no_game_);
     }
     autosave_icon_us_ -= std::min(autosave_icon_us_, elapsed_us);
+    // Port addition: the laser sight follows the aim, in the game only.
+    {
+        std::optional<LaserAim> laser;
+        if (config_.laser_sight && world_ && !modal() && !movie_ && !sprites_suspended_)
+            laser = laser_aim(*world_, anims_);
+        laser_sight_.set_green(config_.laser_colour == 1);
+        laser_sight_.update(laser, elapsed_us / 1e6);
+    }
     if (movie_) {
         // The game is frozen while the movie plays (the original plays it
         // inside the intrinsic).
@@ -2201,12 +2209,78 @@ bool Game::render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb) 
     const LightingOptions options = lighting_options(config_);
     // Port addition: lamps under the rooms' ceilings (GameConfig::ceiling_lights).
     if (config_.ceiling_lights) add_ceiling_lights(ceiling_lights(world_->current_map()), options.ambient, extra);
+    // Port addition: the laser sight's dot lights what is round it.
+    if (config_.laser_sight) {
+        if (const auto dot = laser_sight_.dot()) {
+            PointLight l;
+            l.pos = {static_cast<float>(dot->x * 2), static_cast<float>(dot->y * 2),
+                     static_cast<float>(dot->z * kLightZScale)};
+            const auto k = static_cast<float>(dot->strength);
+            l.color = laser_sight_.green() ? Vec3{0.10f * k, 2.0f * k, 0.06f * k} : Vec3{2.0f * k, 0.10f * k, 0.06f * k};
+            l.radius = 150;
+            l.owner = dot->on;
+            extra.push_back(l);
+        }
+    }
     return lighting_->shade(*world_, screen, palette(), options, std::move(extra), argb.data());
+}
+
+// @orig none: port addition (laser sight)
+bool Game::render_laser(const Surface8& screen, std::vector<std::uint32_t>& argb, bool lit) {
+    if (!config_.laser_sight || !world_ || !laser_sight_.visible() || laser_world_layer_.size() != screen.pixels.size())
+        return false;
+    if (!lit) {
+        const Palette& pal = palette();
+        argb.resize(screen.pixels.size());
+        for (std::size_t i = 0; i < screen.pixels.size(); ++i) {
+            const Rgb& c = pal.colors[screen.pixels[i]];
+            argb[i] = 0xFF000000u | std::uint32_t{c.r} << 16 | std::uint32_t{c.g} << 8 | c.b;
+        }
+    }
+    // The volumetric smoke the lighting just showed, where the beam crosses it
+    // (WorldLighting::smoke_over's density: the puff's shape times its noise).
+    LaserSight::SmokeAt smoke;
+    std::vector<PuffState> crossed;
+    if (lit && lighting_ && config_.volumetric_smoke) {
+        const LaserSight::V3 &a = laser_sight_.from(), &b = laser_sight_.to();
+        const Vec3 la{float(a.x * 2), float(a.y * 2), float(a.z * kLightZScale)};
+        const Vec3 lb{float(b.x * 2), float(b.y * 2), float(b.z * kLightZScale)};
+        const Vec3 ab{lb.x - la.x, lb.y - la.y, lb.z - la.z};
+        const float ab2 = std::max(1.0f, ab.x * ab.x + ab.y * ab.y + ab.z * ab.z);
+        for (const PuffState& puff : lighting_->puffs_shown()) {
+            const Vec3 ac{puff.centre.x - la.x, puff.centre.y - la.y, puff.centre.z - la.z};
+            const float t = std::clamp((ac.x * ab.x + ac.y * ab.y + ac.z * ab.z) / ab2, 0.0f, 1.0f);
+            const float ex = ac.x - ab.x * t, ey = ac.y - ab.y * t, ez = ac.z - ab.z * t;
+            if (ex * ex + ey * ey + ez * ez < puff.radius * puff.radius) crossed.push_back(puff);
+        }
+        if (!crossed.empty()) {
+            smoke = [&crossed](double x, double y, double z) {
+                const Vec3 p{float(x * 2), float(y * 2), float(z * kLightZScale)};
+                double sigma = 0;
+                for (const PuffState& puff : crossed) {
+                    const float dx = p.x - puff.centre.x, dy = p.y - puff.centre.y, dz = p.z - puff.centre.z;
+                    const float dist = std::sqrt(dx * dx + dy * dy + dz * dz) / puff.radius;
+                    if (dist >= 1) continue;
+                    const float u = std::clamp((dist - 0.35f) / 0.65f, 0.0f, 1.0f);
+                    const float shape = 1 - u * u * (3 - 2 * u);
+                    const float noise = std::clamp(
+                        (smoke_noise(p, puff.seed, puff.time, puff.feature) - 0.3f) * 1.8f, 0.0f, 1.0f);
+                    sigma += puff.density * shape * noise;
+                }
+                return sigma;
+            };
+        }
+    }
+    const GameState& s = world_->state;
+    laser_sight_.draw(argb.data(), screen.width, screen.height, s.view_left, s.view_top, laser_world_layer_.data(),
+                      screen.pixels.data(), smoke);
+    return true;
 }
 
 // @orig 1188:19C1
 void Game::render(Surface8& screen, RenderStats* stats) {
     if (lighting_) lighting_->forget();
+    laser_world_layer_.clear();
     // A screen larger than 640 x 480 (native resolution) shows more of the
     // scene around the camera; everything else stays 640 x 480, centred.
     const bool large = screen.width >= kScreenWidth && screen.height >= kScreenHeight &&
@@ -2365,6 +2439,8 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
             frame->frames()[0].draw(screen, ((cx - cy) >> 1) - s.view_left, ((cx + cy) >> 2) - cz - s.view_top);
         }
     }
+    // Port addition: the picture the laser sight goes over.
+    if (config_.laser_sight && laser_sight_.visible() && !keep_view) laser_world_layer_ = screen.pixels;
     // The status bar is laid out for 640 pixels: centred at the bottom.
     draw_window(screen, ui_x_, screen.height - kScreenHeight,
                 [this](Surface8& s) { status_bar_.draw(s, *world_); });

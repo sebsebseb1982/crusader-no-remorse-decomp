@@ -1,7 +1,7 @@
 // crusader: runs the game from a saved game (milestone 1: the world runs, the
 // camera moves with the arrow keys).
 //
-//   crusader [data | game.iso | GAME.GOG] [--mod DIR] [--save N | --new-game | --map N [--egg E]] [-laurie] [--fullscreen] [--auto-save-names]  (neither: the start-up movies, then the menu) [--movie NAME | --movie-overlay NAME] [--frames N [--scroll DX DY] [--walk] [--fire] [--use ID] [--hit ID] [--menu | --menu-load | --menu-credits | --menu-options | --menu-gamepad | --menu-display | --menu-new | --menu-no-limit] --png out.png [--wav out.wav] [--save-to FILE]]
+//   crusader [data | game.iso | GAME.GOG] [--mod DIR] [--save N | --new-game | --map N [--egg E]] [-laurie] [--fullscreen] [--auto-save-names]  (neither: the start-up movies, then the menu) [--movie NAME | --movie-overlay NAME] [--frames N [--scroll DX DY] [--walk] [--fire] [--laser | --laser-green [--turn N]] [--load FILE] [--use ID] [--hit ID] [--menu | --menu-load | --menu-credits | --menu-options | --menu-gamepad | --menu-display | --menu-new | --menu-no-limit] --png out.png [--wav out.wav] [--save-to FILE]]
 //
 // With --png, runs N frames of 1/60 s without a window, moving the camera by
 // (DX, DY) usecode units per frame or making the player walk, and writes the
@@ -19,6 +19,11 @@
 // and DIR/news.json instead of the network, as if the player agreed
 // (--online-ask: as if not asked yet); --menu-news, with --png, opens the
 // news from the menu.
+// --laser switches the laser sight on (laser_sight.hpp, --laser-green: a green
+// one) and draws it on the
+// picture; --turn N then holds the right arrow (N > 0) or the left (N < 0)
+// for the last |N| frames, turning the aim. --load FILE loads that saved game
+// instead of a slot.
 // --perf shows the performance overlay from the start (F11 switches it in
 // play): where a frame's time goes, the 3D lighting's part step by step.
 // Self-update (core/self_update.hpp): the update line of the main menu installs
@@ -378,6 +383,9 @@ int main(int argc, char** argv) {
     bool laurie = false;
     double gamma = 1.0;
     std::int32_t scroll_x = 0, scroll_y = 0;
+    bool laser = false, laser_green = false;
+    int turn = 0;
+    std::string load_file;
     bool walk = false, fire = false, menu = false, menu_load = false, menu_credits = false, menu_options = false, menu_gamepad = false, menu_display = false,
          menu_new = false, menu_no_limit = false, menu_news = false;
     bool offline = false, online_ask = false;
@@ -416,6 +424,10 @@ int main(int argc, char** argv) {
         }
         else if (std::strcmp(argv[i], "--walk") == 0) walk = true;
         else if (std::strcmp(argv[i], "--fire") == 0) fire = true;
+        else if (std::strcmp(argv[i], "--laser") == 0) laser = true;
+        else if (std::strcmp(argv[i], "--laser-green") == 0) laser = laser_green = true;
+        else if (std::strcmp(argv[i], "--turn") == 0 && i + 1 < argc) turn = std::stoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--load") == 0 && i + 1 < argc) load_file = argv[++i], save_given = true;
         else if (std::strcmp(argv[i], "--lighting") == 0) lighting = true;
         else if (std::strcmp(argv[i], "--cpu-lighting") == 0) cpu_lighting = true;
         else if (std::strcmp(argv[i], "--perf") == 0) perf = true;
@@ -569,7 +581,10 @@ int main(int argc, char** argv) {
         const bool start_up = !new_game && !save_given && png.empty() && movie.empty();
         if (new_game) game.new_game(0);
         else if (start_up) game.start_up();
+        else if (!load_file.empty()) game.load_save_file(load_file);
         else game.load_save(save);
+        if (laser) game.config().laser_sight = true;
+        if (laser_green) game.config().laser_colour = 1;
         if (!movie.empty()) game.play_movie(movie, movie_kind);
         Surface8 screen(png_width, png_height);
         RenderStats stats;
@@ -587,6 +602,8 @@ int main(int argc, char** argv) {
                     game.key(0x39, false, true, 0, ' ');
                     game.key(0x39, false, false, 0);
                 }
+                // --turn: an arrow held for the last |N| frames.
+                if (turn != 0 && i == frames - std::abs(turn)) game.key(turn > 0 ? 0x4D : 0x4B, true, true, 0);
                 game.update(kFrameUs);
                 // The lighting's smoke starts from what each frame shows, as in play.
                 if (lighting) game.render(screen, &stats);
@@ -666,7 +683,9 @@ int main(int argc, char** argv) {
                 overlay.add({500, 0, 0, light_ms, 0}, game.lighting());
                 overlay.draw(screen, game.fonts(), game.palette(), perf_details(game, screen, lighting_gpu.get()));
             }
-            if (std::vector<std::uint32_t> lit; game.render_lit(screen, lit)) {
+            std::vector<std::uint32_t> lit;
+            const bool lit_frame = game.render_lit(screen, lit);
+            if (game.render_laser(screen, lit, lit_frame) || lit_frame) {
                 std::vector<std::uint8_t> rgb(lit.size() * 3);
                 for (std::size_t i = 0; i < lit.size(); ++i) {
                     rgb[i * 3] = static_cast<std::uint8_t>(lit[i] >> 16);
@@ -826,8 +845,10 @@ int main(int argc, char** argv) {
             // Port addition (lighting option): the world lit in 3D, in true colour.
             const std::uint64_t t_light = SDL_GetPerformanceCounter();
             const bool lit_frame = game.render_lit(screen, lit);
+            // Port addition: the laser sight, in true colour over either.
+            const bool argb_frame = game.render_laser(screen, lit, lit_frame) || lit_frame;
             const std::uint64_t t_present = SDL_GetPerformanceCounter();
-            if (lit_frame) presenter.present_argb(lit.data(), screen.width, screen.height);
+            if (argb_frame) presenter.present_argb(lit.data(), screen.width, screen.height);
             else presenter.present(screen, game.palette());
             frame_times.light = ms(t_light, t_present);
             frame_times.present = ms(t_present, SDL_GetPerformanceCounter());

@@ -245,6 +245,27 @@ Pid turn_to(Kernel& kernel, World& world, const AnimDat& anims, ObjId id, int di
     return last;
 }
 
+// Item::I_fireDistance's shot action: 8, 0xD for the Silencer with a weapon
+// that remaps its actions, 0x2A / 0x2B kneeling.
+// @orig 1130:1755
+std::uint16_t shot_action(const World& world, ObjId shooter) {
+    if (kneeling(world, shooter)) return weapon_keeps_actions(world, shooter) ? 0x2A : 0x2B;
+    if (shooter == 1) return weapon_keeps_actions(world, shooter) ? 8 : 0xD;
+    return 8;
+}
+
+// @orig none: port addition (laser sight)
+std::optional<World::Point> shot_muzzle(const World& world, const AnimDat& anims, ObjId shooter, int dir) {
+    const Item* from = world.get(shooter);
+    if (!from || !is_npc_id(shooter)) return std::nullopt;
+    const AnimAction* a = anims.action(from->shape, shot_action(world, shooter));
+    for (std::size_t i = 0; a && i < a->frame_count(); ++i) {
+        const AnimFrame* f = a->frame(dir & 0xF, i);
+        if (f && f->fires_weapon()) return World::Point{f->muzzle_a * 16, f->muzzle_b * 16, f->muzzle_z * 8};
+    }
+    return std::nullopt;
+}
+
 // @orig 1130:1755
 int fire_distance(const World& world, const AnimDat& anims, ObjId shooter, ObjId target, int dir, int dx, int dy,
                   int dz, bool* muzzle_found) {
@@ -254,10 +275,7 @@ int fire_distance(const World& world, const AnimDat& anims, ObjId shooter, ObjId
     std::array<World::Point, 2> offsets{World::Point{dx, dy, dz}, {}};
     int tries = 1;
     if (is_npc_id(shooter)) {
-        std::uint16_t action = 8;
-        if (kneeling(world, shooter)) action = weapon_keeps_actions(world, shooter) ? 0x2A : 0x2B;
-        else if (shooter == 1) action = weapon_keeps_actions(world, shooter) ? 8 : 0xD;
-        const AnimAction* a = anims.action(from->shape, action);
+        const AnimAction* a = anims.action(from->shape, shot_action(world, shooter));
         int found = 0;
         for (std::size_t i = 0; a && i < a->frame_count() && found < 2; ++i) {
             const AnimFrame* f = a->frame(dir & 0xF, i);
