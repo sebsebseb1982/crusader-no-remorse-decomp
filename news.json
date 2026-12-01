@@ -3,6 +3,20 @@
   "news": [
     {
       "date": "2026-12-01",
+      "min_version": "1.95.0",
+      "title": {
+        "en": "Your own keys",
+        "fr": "Vos propres touches",
+        "de": "Eigene Tastenbelegung"
+      },
+      "body": {
+        "en": "New screen in the enhancements window (controls page): keyboard and mouse. Move any action to the key or mouse button you like, WASD included; the rolls and side steps can get a key of their own. In the menus the keys stay the original ones.",
+        "fr": "Nouvel écran dans la fenêtre des améliorations (page contrôles) : clavier et souris. Placez chaque action sur la touche ou le bouton de souris de votre choix, ZQSD compris ; les roulades et les pas de côté peuvent avoir leur propre touche. Dans les menus, les touches restent celles d'origine.",
+        "de": "Neuer Bildschirm im Verbesserungsfenster (Seite Steuerung): Tastatur und Maus. Jede Aktion lässt sich auf eine beliebige Taste oder Maustaste legen, WASD inklusive; Rollen und Seitenschritte können eine eigene Taste bekommen. In den Menüs bleiben die Originaltasten."
+      }
+    },
+    {
+      "date": "2026-12-01",
       "min_version": "1.92.0",
       "title": {
         "en": "Laser sight",
