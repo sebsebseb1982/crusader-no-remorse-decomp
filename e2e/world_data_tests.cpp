@@ -326,6 +326,47 @@ std::vector<PointLight> lights_owned_by(World& w, ShapeCache& shapes, const Xfor
     return out;
 }
 
+// Port lighting: a body lying on the floor (0x4B9 frame 1, 94 x 25 pixels
+// over a 4 x 4 x 1 box, 64 wide) lies on the floor: every pixel of it is a
+// point of its box's top, past the box too. Its pixels off the box were an
+// upright billboard: under the Silencer's lamp, a bright lozenge in a dark
+// patch (seen in No Regret, on the debris the BK-16 leaves).
+void test_body_lies_flat(const std::filesystem::path& data) {
+    const auto typeflags = load_typeflags(data / "STATIC/TYPEFLAG.DAT");
+    World w(typeflags);  // the body alone: every pixel drawn is its own
+    const auto shapes_flex = FlexArchive::open(data / "STATIC/SHAPES.FLX");
+    ShapeCache shapes(shapes_flex, ShapeLayout::World);
+    const auto xform = XformTable::load(data / "STATIC/XFORMPAL.DAT");
+    const auto palette = Palette::load(data / "STATIC/GAMEPAL.PAL");
+    const ObjId id = w.create(0x4B9, 1);
+    CHECK(id != 0);
+    if (!id) return;
+    w.move_item(id, 2000, 2000, 96);
+    const Camera camera{4000, 4000, 96};
+    const int left = ((camera.x - camera.y) >> 2) - 320, top = (((camera.x + camera.y) >> 3) - camera.z) - 240;
+    const auto list = build_display_list(w, shapes, View{left, top}, 640, 480);
+    Surface8 screen(640, 480);
+    draw_display_list(screen, list, &xform);
+    WorldLighting lighting(shapes, xform);
+    lighting.capture(w, list, screen, left, top, palette, LightingOptions{}, 0);
+    int shown = 0, on_top = 0;
+    for (const DrawItem& d : list) {
+        if (d.item->id != id) continue;
+        CHECK(d.frame->width > (d.x - d.x_left + d.y - d.y_far) / 4 + 8);  // spreads past its box
+        for (int y = d.top; y < d.bottom; ++y)
+            for (int x = d.left; x < d.right; ++x) {
+                const int fx = d.mirrored ? d.right - 1 - x : x - d.left;
+                if (d.frame->pixel(fx, y - d.top) < 0) continue;
+                const auto p = lighting.surface_at(x, y);
+                if (!p) continue;
+                ++shown;
+                on_top += std::abs(p->z - d.z_top * kLightZScale) < 0.01f;
+            }
+    }
+    std::printf("lying body: %d of %d pixels on its top\n", on_top, shown);
+    CHECK(shown > 500 && on_top == shown);
+}
+
 // Port lighting: the wall lamps of shape 0xBC on map 1 (a corridor near the
 // start): the floodlight 7366 (frame 0) gives a white light, the red lantern
 // 7442 (frame 2) a red one; broken (frames 6, 8), none.
@@ -841,6 +882,7 @@ int main(int argc, char** argv) {
     test_original_maps(data);
     test_crate_stack_order(data);
     test_wall_lamp_lights(data);
+    test_body_lies_flat(data);
     test_light_just_off_screen(data);
     test_broken_charger_smoulders(data);
     test_vending_machine_lights(data);

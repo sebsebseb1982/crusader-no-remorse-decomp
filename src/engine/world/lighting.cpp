@@ -61,6 +61,24 @@ bool is_actor(const Item& item, const ShapeInfo* info) {
     return is_npc_id(item.id) || (info && info->is(ShapeInfo::kNpc));
 }
 
+// Things lying on the floor whose sprite spreads past their box: a flat box
+// (one z unit of footpad or none), a frame lower than wide, as a patch of
+// floor is (2:1), and wider than the box shows: bodies lying on the floor
+// (0x4B9 frame 1: 94 x 25 pixels over a 4 x 4 x 1 box, 64 wide), floor
+// grates (0x3AE), No Regret's debris of a body the BK-16 killed. Off the box,
+// such a pixel was a billboard through its middle, upright, facing the
+// viewer: dark against the Silencer's lamp, round a bright lozenge, the top
+// of the box. All of it lies on the box's top. Not
+// the flat things that fit their box (floor pads, roof tiles: their front
+// edge stays a side), nor the small upright props on a flat box (bottles
+// 0x21F, 19 x 30 pixels): taller than wide.
+// @orig none: port lighting
+bool lies_flat(const ShapeInfo* info, const DrawItem& d) {
+    const int box_width = (d.x - d.x_left + d.y - d.y_far) / 4;
+    return info && info->footpad_z <= 1 && d.frame->height * 4 <= d.frame->width * 3 &&
+           d.frame->width > box_width + 8;
+}
+
 // A rocket in flight: the projectile's frames 0x11..0x20, by direction, for
 // fire types 3, 9 (guided) and 10 (projectile.cpp, projectile_frame).
 // @orig none: port lighting
@@ -684,13 +702,18 @@ namespace {
 // Where the view ray of absolute screen position (sx, sy) meets an item's
 // surface: its s (x + y of the point), and the `face` it meets, 0 top, 1 +x,
 // 2 +y, 3 a billboard through the box centre (a character, or a pixel off
-// the box).
+// the box). An item that lies flat (lies_flat) is its top's plane, past its
+// box too.
 // @orig none: port lighting
-float surface_s(const DrawItem& d, bool actor, float sx, float sy, int& face) {
+float surface_s(const DrawItem& d, bool actor, bool flat, float sx, float sy, int& face) {
     const float xl = float(d.x_left), xh = float(d.x), yl = float(d.y_far), yh = float(d.y);
     const float zl = float(d.z), zh = float(d.z_top);
     // Points of the view ray: x = (s + 4sx)/2, y = (s - 4sx)/2, z = s/8 - sy.
     const float ux = 2 * xh - 4 * sx, uy = 2 * yh + 4 * sx, uz = 8 * (zh + sy);
+    if (flat && !actor) {
+        face = 0;
+        return uz;
+    }
     const float lo = std::max({2 * xl - 4 * sx, 2 * yl + 4 * sx, 8 * (zl + sy)});
     const float hi = std::min({ux, uy, uz});
     if (!actor && hi >= lo - 24) {
@@ -706,10 +729,10 @@ float surface_s(const DrawItem& d, bool actor, float sx, float sy, int& face) {
 // 3D point and normal of the frame pixel (fx, fy) of an item drawn at
 // absolute screen position (sx, sy). `face`: 0 top, 1 +x, 2 +y, 3 billboard.
 // @orig none: port lighting
-void WorldLighting::surface(const DrawItem& d, bool actor, float sx, float sy, int fx, int fy, bool bump, Vec3& p,
-                            Vec3& n, int* face) const {
+void WorldLighting::surface(const DrawItem& d, bool actor, bool flat, float sx, float sy, int fx, int fy, bool bump,
+                            Vec3& p, Vec3& n, int* face) const {
     int side;
-    const float s = surface_s(d, actor, sx, sy, side);
+    const float s = surface_s(d, actor, flat, sx, sy, side);
     p = {(s + 4 * sx) * 0.5f, (s - 4 * sx) * 0.5f, (s / 8 - sy) * kLightZScale};
     if (face) *face = side;
     const Decoded& f = decoded(d.frame);
@@ -745,7 +768,7 @@ void WorldLighting::point_at(int x, int y, Vec3& p, Vec3& n) const {
     const std::int32_t o = owner_[static_cast<std::size_t>(y) * width_ + x];
     const DrawItem& d = list_[o];
     const int fx = d.mirrored ? d.right - 1 - x : x - d.left;
-    surface(d, actor_[o], view_left_ + x + 0.5f, view_top_ + y + 0.5f, fx, y - d.top, true, p, n);
+    surface(d, actor_[o], lying_[o], view_left_ + x + 0.5f, view_top_ + y + 0.5f, fx, y - d.top, true, p, n);
 }
 
 // @orig none: port lighting
@@ -766,6 +789,7 @@ void WorldLighting::capture(const World& world, const std::vector<DrawItem>& lis
     emissive_.assign(n, 0);
     set_palette(palette);
     actor_.resize(list_.size());
+    lying_.resize(list_.size());
     liquid_.resize(list_.size());
     glows_.resize(list_.size());
     for (std::size_t i = 0; i < list_.size(); ++i) {
@@ -773,7 +797,9 @@ void WorldLighting::capture(const World& world, const std::vector<DrawItem>& lis
         const Item& item = *list_[i].item;
         const Fixture* fx = opt.fixture_lights && !item.sprite_only ? fixture(item.shape, item.frame) : nullptr;
         glows_[i] = fx && fx->glows;
-        actor_[i] = is_actor(*list_[i].item, world.shape_info(list_[i].item->shape));
+        const ShapeInfo* info = world.shape_info(item.shape);
+        actor_[i] = is_actor(item, info);
+        lying_[i] = !actor_[i] && lies_flat(info, list_[i]);
         liquid_[i] = opt.liquids && !actor_[i] && !list_[i].item->sprite_only && is_liquid(list_[i].item->shape);
     }
     // The items just off screen: their lights reach into the view before
@@ -838,8 +864,8 @@ void WorldLighting::geometry(const LightingOptions& opt) {
             if (o < 0) continue;
             const DrawItem& d = list_[o];
             const int fx = d.mirrored ? d.right - 1 - px : px - d.left;
-            surface(d, actor_[o], view_left_ + px + 0.5f, view_top_ + py + 0.5f, fx, py - d.top, opt.bump, pos_[j],
-                    nrm_[j]);
+            surface(d, actor_[o], lying_[o], view_left_ + px + 0.5f, view_top_ + py + 0.5f, fx, py - d.top, opt.bump,
+                    pos_[j], nrm_[j]);
         }
     });
 }
@@ -2024,6 +2050,10 @@ void WorldLighting::tile_lights(int x0, int y0, int x1, int y1, bool computed, c
                 s1 = std::max(s1, std::min({2 * xh - 4 * sx0, 2 * yh + 4 * sx1, 8 * (zh + sy1)}));
                 s0 = std::min(s0, std::max({2 * xl - 4 * sx1, 2 * yl + 4 * sx0, 8 * (zl + sy0)}) - 24);
             }
+            if (lying_[s.item]) {  // its top's plane: uz
+                s0 = std::min(s0, 8 * (zh + sy0));
+                s1 = std::max(s1, 8 * (zh + sy1));
+            }
             // A point (x, y, z) = ((s + 4sx) / 2, (s - 4sx) / 2, (s / 8 - sy) K).
             add({(s0 + 4 * sx0) * 0.5f, (s0 - 4 * sx1) * 0.5f, (s0 / 8 - sy1) * kLightZScale});
             add({(s1 + 4 * sx1) * 0.5f, (s1 - 4 * sx0) * 0.5f, (s1 / 8 - sy0) * kLightZScale});
@@ -2220,7 +2250,7 @@ bool WorldLighting::shade_gpu(const Surface8& screen, const LightingOptions& opt
             o[0] = float(d.x_left), o[1] = float(d.x), o[2] = float(d.y_far), o[3] = float(d.y);
             o[4] = float(d.z), o[5] = float(d.z_top);
             o[6] = float((actor_[i] ? LitFrame::kActor : 0) | (d.mirrored ? LitFrame::kMirrored : 0) |
-                         (liquid_[i] ? LitFrame::kLiquid : 0));
+                         (liquid_[i] ? LitFrame::kLiquid : 0) | (lying_[i] ? LitFrame::kLying : 0));
             o[7] = float(d.item->id);
             o[8] = float(at.first), o[9] = float(at.second), o[10] = float(dec.w), o[11] = float(dec.h);
             o[12] = float(view_left_ + d.left), o[13] = float(view_top_ + d.top);
@@ -2527,7 +2557,7 @@ void WorldLighting::reproject(const World& world, const Camera& centre, const Li
                 const int ax = d.mirrored ? left + fr.w - 1 - fx : left + fx;
                 Vec3 p, n;
                 int face = 0;
-                surface(d, false, ax + 0.5f, top + fy + 0.5f, fx, fy, opt.bump, p, n, &face);
+                surface(d, false, false, ax + 0.5f, top + fy + 0.5f, fx, fy, opt.bump, p, n, &face);
                 const Vec3 q = p - c;
                 splat(kPixelScale * dot(q, r) + w / 2.0f, -kPixelScale * dot(q, u) + h / 2.0f, dot(q, f), col, p, n,
                       d.item->id, false);

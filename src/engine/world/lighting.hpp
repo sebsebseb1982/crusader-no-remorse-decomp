@@ -5,7 +5,8 @@
 // The world is drawn as usual (render.hpp); `capture` then records which item
 // shows at each pixel. A pixel's 3D point and normal come from that item:
 // where the view ray through the pixel enters the item's box (top, +x or +y
-// face), or, for characters and pixels off their box, a billboard through the
+// face; the top's plane for things lying on the floor, past the box too), or,
+// for characters and other pixels off their box, a billboard through the
 // box centre with a normal rounded from the sprite's silhouette, bumped by
 // the sprite's own shading. `shade` lights those points with point lights
 // (items with colour-cycled pixels, flashes and explosions, a lamp over the
@@ -214,7 +215,7 @@ struct LitFrame {
     static constexpr int kAtlasSize = 4096;
     LightingOptions options;
     // Item flags.
-    static constexpr int kActor = 1, kMirrored = 2, kLiquid = 4;
+    static constexpr int kActor = 1, kMirrored = 2, kLiquid = 4, kLying = 8;
 };
 
 // A GPU that shades frames (platform layer).
@@ -326,8 +327,8 @@ private:
 
     const Decoded& decode(const ShapeFrame& frame);
     const Decoded& decoded(const ShapeFrame* frame) const { return *decoded_.at(frame); }
-    void surface(const DrawItem& d, bool actor, float sx, float sy, int fx, int fy, bool bump, Vec3& p, Vec3& n,
-                 int* face = nullptr) const;
+    void surface(const DrawItem& d, bool actor, bool flat, float sx, float sy, int fx, int fy, bool bump, Vec3& p,
+                 Vec3& n, int* face = nullptr) const;
     void point_at(int x, int y, Vec3& p, Vec3& n) const;
     void geometry(const LightingOptions& opt);
     void gather_lights(const World& world, const LightingOptions& opt, std::vector<PointLight>& lights);
@@ -383,6 +384,7 @@ private:
     std::vector<std::uint8_t> world_;     // the world picture
     std::vector<std::int32_t> owner_;     // index in list_, -1 none
     std::vector<std::uint8_t> actor_;     // per list_ item: a character (billboard)
+    std::vector<std::uint8_t> lying_;     // per list_ item: lies on the floor (its top's plane)
     std::vector<std::uint8_t> liquid_;    // per list_ item: a liquid's surface (glows)
     std::vector<std::uint8_t> glows_;     // per list_ item: a light itself (an arc), drawn as it is
     std::vector<std::uint8_t> emissive_;  // flash / explosion pixel

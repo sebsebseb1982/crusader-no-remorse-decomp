@@ -107,7 +107,11 @@ void surfacePoint(int item, ivec2 pix, out vec3 p, out vec3 n) {
     float lo = max(max(2.0 * a.x - 4.0 * sx, 2.0 * a.z + 4.0 * sx), 8.0 * (b.x + sy));
     float hi = min(min(ux, uy), uz);
     float s;
-    if ((flags & 1) == 0 && hi >= lo - 24.0) {
+    if ((flags & 9) == 8) {
+        // Lying on the floor (kLying): the top's plane, past the box too.
+        s = uz;
+        n = vec3(0.0, 0.0, 1.0);
+    } else if ((flags & 1) == 0 && hi >= lo - 24.0) {
         s = hi;
         n = hi == uz ? vec3(0.0, 0.0, 1.0) : (hi == ux ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0));
     } else {
@@ -433,6 +437,7 @@ int faceAt(int item, ivec2 pix) {
     vec4 a = fetchf(uItems, item * 4);
     vec4 b = fetchf(uItems, item * 4 + 1);
     if ((int(b.z) & 1) != 0) return 3;
+    if ((int(b.z) & 8) != 0) return 0;  // lying on the floor: its top's plane
     float sx = float(uViewX + pix.x) + 0.5, sy = float(uViewY + pix.y) + 0.5;
     float ux = 2.0 * a.y - 4.0 * sx, uy = 2.0 * a.w + 4.0 * sx, uz = 8.0 * (b.y + sy);
     float lo = max(max(2.0 * a.x - 4.0 * sx, 2.0 * a.z + 4.0 * sx), 8.0 * (b.x + sy));
