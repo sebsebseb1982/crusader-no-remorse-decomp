@@ -2,6 +2,20 @@
   "format": 1,
   "news": [
     {
+      "date": "2026-12-01",
+      "min_version": "1.92.0",
+      "title": {
+        "en": "Laser sight",
+        "fr": "Viseur laser",
+        "de": "Laservisier"
+      },
+      "body": {
+        "en": "New option in the enhancements window (effects page): a laser beam leaves your weapon, shows where the next shot goes and locks on each target as you turn. Faint in clear air, it shines through the smoke. Red or green, your choice.",
+        "fr": "Nouvelle option dans la fenêtre des améliorations (page effets) : un faisceau laser part de l'arme, montre où ira le prochain tir et s'accroche à chaque cible en tournant. Discret à l'air libre, il ressort dans la fumée. Rouge ou vert, au choix.",
+        "de": "Neue Option im Verbesserungsfenster (Seite Effekte): Ein Laserstrahl verlässt die Waffe, zeigt, wohin der nächste Schuss geht, und erfasst beim Drehen jedes Ziel. In klarer Luft kaum sichtbar, leuchtet er im Rauch auf. Rot oder grün, nach Wahl."
+      }
+    },
+    {
       "date": "2026-11-25",
       "title": {
         "en": "Crusader: No Limit",
