@@ -26,6 +26,8 @@
 // instead of a slot.
 // --perf shows the performance overlay from the start (F11 switches it in
 // play): where a frame's time goes, the 3D lighting's part step by step.
+// --original shows the original display (F12 switches it in play: the
+// display enhancements hidden, Game::toggle_original_view).
 // Self-update (core/self_update.hpp): the update line of the main menu installs
 // the new version and restarts the game. --port-version V makes the program
 // believe it is that version (to test with --online-from, whose DIR then also
@@ -381,6 +383,7 @@ int main(int argc, char** argv) {
     bool lighting = false;  // --lighting: the 3D lighting on for this run (GameConfig::lighting)
     bool cpu_lighting = false;  // --cpu-lighting: the 3D lighting on the processor, not the GPU
     bool perf = false;          // --perf: the performance overlay shown from the start (F11 switches it)
+    bool original_view = false; // --original: the original display (F12 in play), for before / after pictures
     bool laurie = false;
     double gamma = 1.0;
     std::int32_t scroll_x = 0, scroll_y = 0;
@@ -432,6 +435,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--lighting") == 0) lighting = true;
         else if (std::strcmp(argv[i], "--cpu-lighting") == 0) cpu_lighting = true;
         else if (std::strcmp(argv[i], "--perf") == 0) perf = true;
+        else if (std::strcmp(argv[i], "--original") == 0) original_view = true;
         else if (std::strcmp(argv[i], "--use") == 0 && i + 1 < argc) use = std::stoi(argv[++i]);
         else if (std::strcmp(argv[i], "--hit") == 0 && i + 1 < argc) hit = std::stoi(argv[++i]);
         else if (std::strcmp(argv[i], "--menu") == 0) menu = true;
@@ -586,6 +590,7 @@ int main(int argc, char** argv) {
         else game.load_save(save);
         if (laser) game.config().laser_sight = true;
         if (laser_green) game.config().laser_colour = 1;
+        if (original_view) game.toggle_original_view();
         if (!movie.empty()) game.play_movie(movie, movie_kind);
         Surface8 screen(png_width, png_height);
         RenderStats stats;
@@ -781,6 +786,12 @@ int main(int argc, char** argv) {
                     if (ev.type == SDL_KEYDOWN && !ev.key.repeat) perf = !perf;
                     continue;
                 }
+                // F12: the original display / the enhanced one (a before /
+                // after), not sent to the game.
+                if ((ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP) && ev.key.keysym.scancode == SDL_SCANCODE_F12) {
+                    if (ev.type == SDL_KEYDOWN && !ev.key.repeat) game.toggle_original_view();
+                    continue;
+                }
                 // Alt+Enter: fullscreen on / off, not sent to the game; the
                 // next start opens the same way (issue #40).
                 if ((ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP) && ev.key.keysym.sym == SDLK_RETURN &&
@@ -871,7 +882,7 @@ int main(int argc, char** argv) {
                 if (!relative_mouse) presenter.warp_mouse(game.cursor().x() + game.ui_x(), game.cursor().y() + game.ui_y());
             }
             fit_screen();
-            presenter.set_smooth(game.config().smooth_scaling);
+            presenter.set_smooth(game.config().smooth_scaling && !game.original_view());
             start_lighting_gpu();  // when the option has just been switched on
             const std::uint64_t t_draw = SDL_GetPerformanceCounter();
             game.render(screen, &stats);

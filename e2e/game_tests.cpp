@@ -668,6 +668,33 @@ void test_transformers_broken_together(const std::filesystem::path& data) {
     CHECK(!shared_stays && !far_stays);
 }
 
+// Port addition (F12, Game::toggle_original_view): the original display and
+// back. The 3D lighting stops showing, its setting stays on, and F12 again
+// shows it lit; the smoke it keeps is not lost.
+void test_original_view(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.config().lighting = true;
+    game.config().follow_player = true;
+    game.load_save_file(test_saves(data) / "camera-cassee-fumee.sav");
+    Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+    std::vector<std::uint32_t> argb;
+    auto lit = [&] {
+        game.update(kFrameUs);
+        game.render(screen);
+        return game.render_lit(screen, argb);
+    };
+    const bool enhanced_lit = lit();
+    game.toggle_original_view();
+    const bool original_lit = lit();
+    const bool kept = game.config().lighting && game.config().follow_player && game.original_view();
+    game.toggle_original_view();
+    const bool back_lit = lit();
+    std::printf("original view: lit %d, original %d, back %d, settings kept %d\n", enhanced_lit, original_lit,
+                back_lit, kept);
+    CHECK(enhanced_lit && !original_lit && back_lit);
+    CHECK(kept && !game.original_view());
+}
+
 // Port lighting (smoke): a security camera shot leaves smoke where it was,
 // then smoulders. Save CAM1: camera 7645 (shape 0x1B8, frame 4) on a wall
 // in view. Its explosion sprite is raised over the scene and moved by its
@@ -8698,6 +8725,10 @@ int run_tests(int argc, char** argv) {
         bench_barrel_leaks(data, 1920, 1080);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--original-view") {
+        test_original_view(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--camera-smoke") {
         test_camera_smoke(data);
         return failures ? 1 : 0;
@@ -8957,6 +8988,7 @@ int run_tests(int argc, char** argv) {
     test_movie_ignores_held_use_key(data);
     test_transformers_broken_together(data);
     test_camera_smoke(data);
+    test_original_view(data);
     test_mission2_final_scene(data);
     test_mission2_npc_teleport(data);
     // The tests that play on the test saves autosave into them (Game::kAutoSave): not kept.
