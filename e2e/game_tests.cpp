@@ -3306,6 +3306,87 @@ void test_keypad_door_after_reload(const std::filesystem::path& data) {
     }
 }
 
+// Issue #47: mission 13 (map 25), the reporter's autosave (English 1.01).
+// Terminal SURCAMEW 8478 shows its camera view while TRIGGER starts EVENT
+// 8572, which plays 13d (Natasha's betrayal); once the player leaves the
+// view, a second TRIGGER opens the secret door 4110 (MDOOR_N, shape 0x0D0
+// once open) and switches off the electric wall 4388 (EWALLNS, 0x476), then
+// the terminal releases its busy bit 0x1000. The autosave after the movie
+// came before: once loaded, the passage was shut and the terminal dead
+// (global 0x2C, set before the movie, keeps it from playing again). The
+// next room's terminal, SURCAMNS 4220, plays 13e (Sgt. Brookson) and
+// switches off the force field EWALLEW 3849, 4408, 6925, the same way. The
+// autosave now waits until the script that played the movie has ended.
+// The save is set back to just before the first terminal: global 0x2C and
+// the terminal's bit cleared. The player is made immortal: the wall guns
+// of the alarm would kill him, standing still, before the autosave.
+void test_movie_autosave_after_script(const std::filesystem::path& data) {
+    constexpr ObjId kNatashaTerminal = 8478, kDoor = 4110, kWall = 4388;
+    constexpr ObjId kBrooksonTerminal = 4220;
+    constexpr ObjId kForceField[] = {3849, 4408, 6925};
+    const auto save = test_saves(data) / "issue47-trahison-natasha-mur-referme-SAVEGAME.12.sav";
+    const auto dir = std::filesystem::temp_directory_path() / "crusader_movie_autosave_test";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const auto autosave = dir / ("SAVEGAME." + std::to_string(Game::kAutoSave));
+    const auto natasha_done = [&](const World& w) {
+        return w.get(kDoor)->shape == 0x0D0 && w.get(kWall)->shape == 0x476 &&
+               !(w.get(kNatashaTerminal)->flags & 0x1000);
+    };
+    const auto brookson_done = [&](const World& w) {
+        bool off = !(w.get(kBrooksonTerminal)->flags & 0x1000);
+        for (const ObjId id : kForceField) off = off && w.get(id)->shape == 0x476;
+        return off;
+    };
+    // Uses the terminal, then Escape stops the movie and leaves the camera
+    // view; returns the frames until the autosave, -1 without a movie.
+    const auto scene = [&](Game& game, ObjId terminal) {
+        World& w = game.world();
+        std::filesystem::remove(autosave);
+        use_item(w, terminal);
+        bool movie = false;
+        int f = 0;
+        for (; f < 3000 && !std::filesystem::exists(autosave); ++f) {
+            movie = movie || game.movie();
+            if ((game.movie() && f % 10 == 0) || (movie && f % 120 == 0 && w.state.avatar_in_stasis)) {
+                game.key(0x01, false, true, 0, 0x1B);
+            }
+            if (f % 10 == 5) game.key(0x01, false, false, 0, 0x1B);
+            game.update(kFrameUs);
+        }
+        return movie ? f : -1;
+    };
+    Game game(data, test_saves(data));
+    game.set_save_dir(dir);
+    GameConfig config = game.config();
+    config.autosave = true;
+    game.set_config(config);
+    game.load_save_file(save);
+    World& w = game.world();
+    CHECK(!natasha_done(game.world()) && (w.get(kNatashaTerminal)->flags & 0x1000));
+    game.machine().globals()[0x2C] = 0;
+    w.get(kNatashaTerminal)->flags &= static_cast<std::uint16_t>(~0x1000);
+    w.npc_record(1)[npc::kFlags13] |= 0x02;
+    const int natasha = scene(game, kNatashaTerminal);
+    std::printf("movie autosave: Natasha's terminal, saved after %d frames, door shape %03X, wall shape %03X\n",
+                natasha, w.get(kDoor)->shape, w.get(kWall)->shape);
+    CHECK(natasha > 0 && std::filesystem::exists(autosave) && natasha_done(w));
+    {
+        Game loaded(data, test_saves(data));
+        loaded.load_save_file(autosave);
+        CHECK(natasha_done(loaded.world()));
+    }
+    const int brookson = scene(game, kBrooksonTerminal);
+    std::printf("movie autosave: Brookson's terminal, saved after %d frames\n", brookson);
+    CHECK(brookson > 0 && std::filesystem::exists(autosave) && brookson_done(w));
+    {
+        Game loaded(data, test_saves(data));
+        loaded.load_save_file(autosave);
+        CHECK(natasha_done(loaded.world()) && brookson_done(loaded.world()));
+    }
+    CHECK(game.machine().faults().empty());
+}
+
 // Issue #26: the reporter's save (map 40, the base) was made with the player
 // in the range of TRIGEGG 7516 (55, by the teleporter room), its door 433
 // (0x4D8) open, raised to z 114. TRIGGER toggles the door, on the egg's
@@ -8700,6 +8781,10 @@ int run_tests(int argc, char** argv) {
         test_hack_mover(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--movie-autosave") {
+        test_movie_autosave_after_script(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--keypad") {
         test_keypad(data);
         return failures ? 1 : 0;
@@ -8780,6 +8865,7 @@ int run_tests(int argc, char** argv) {
     test_keypad(data);
     test_autosave(data);
     test_keypad_door_after_reload(data);
+    test_movie_autosave_after_script(data);
     test_egg_hatched_before_save(data);
     test_saved_busy_items(data);
     test_hover_platform_after_load(data);

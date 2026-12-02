@@ -202,8 +202,9 @@ constexpr std::size_t kSavedGlobals = 0x42;
 // 1 s (kernel ticks, 60 a second) for the scripts to settle.
 constexpr std::uint32_t kAutosaveIconUs = 2'500'000;
 constexpr std::uint32_t kAutosaveDelayTicks = 60;
-// How long the autosave after a keypad waits at most for the scripts the
-// code started (a door slides in half a second): 10 s.
+// How long the autosave after a keypad or a movie waits at most for the
+// scripts the code or the movie's script started (a door slides in half a
+// second), once the player may act: 10 s.
 constexpr std::uint32_t kAutosaveLineageTicks = 600;
 
 // The shapes that DOOR's event 0x21 moves (class 0x0A06, French usecode:
@@ -401,7 +402,12 @@ void Game::reset_world() {
     register_world_intrinsics(*machine_, *world_, &anims_);
     register_audio_intrinsics(*machine_, *world_);
     register_npc_intrinsics(*machine_, *world_, anims_, &npc_types_);
-    register_movie_intrinsics(*machine_, [this](const std::string& name, MovieKind kind) { play_movie(name, kind); });
+    register_movie_intrinsics(*machine_, [this](const std::string& name, MovieKind kind, UCProcess& caller) {
+        play_movie(name, kind);
+        // Port addition: the autosave after this movie waits for the script
+        // that played it (end_movie).
+        movie_lineage_ = movie_ ? caller.lineage() : 0;
+    });
     // 13E8:00A8 (unnamed in ScummVM): the keyboard queue and the mouse clicks
     // kept by the mouse handler (DS:8A80..8A84) are forgotten.
     machine_->set_intrinsic(0x0D3, [this](UCMachine&, UCProcess&, std::span<const std::uint8_t>) -> std::uint32_t {
@@ -551,6 +557,7 @@ void Game::reset_world() {
     sprites_suspended_ = false;
     autosave_pending_ = false;
     autosave_lineage_ = 0;
+    movie_lineage_ = 0;
 }
 
 // Port addition (leaking barrels): the leaks and fires go on with the game's
@@ -939,6 +946,12 @@ void Game::request_autosave() {
 }
 
 // @orig none: port-only autosave
+void Game::wait_for_script_line(std::uint32_t lineage) {
+    autosave_lineage_ = lineage;
+    autosave_give_up_ = kernel_->ticks() + kAutosaveLineageTicks;
+}
+
+// @orig none: port-only autosave
 void Game::draw_autosave_icon(Surface8& screen) {
     if (autosave_icon_us_ == 0) return;
     if (floppy_.empty()) {
@@ -1174,6 +1187,11 @@ void Game::update(std::uint32_t elapsed_us) {
     if (autosave_lineage_) {
         bool running = false;
         kernel_->for_each_process([&](const Process& p) { running |= p.lineage() == autosave_lineage_; });
+        // The time limit counts once the player may act: a script can keep
+        // him still for long (the camera view of a terminal, issue #47).
+        if (modal() || !player_may_act(*world_)) {
+            autosave_give_up_ = std::max(autosave_give_up_, kernel_->ticks() + kAutosaveLineageTicks);
+        }
         if (!running || kernel_->ticks() >= autosave_give_up_) autosave_lineage_ = 0;
     }
     if (autosave_pending_ && kernel_->ticks() >= autosave_due_ && !autosave_lineage_ && !modal() &&
@@ -1315,8 +1333,16 @@ void Game::end_movie() {
     }
     movie_.reset();
     // Port addition: a movie of the mission's course (not the shop's, nor the
-    // start-up's under the menu) ends: autosave.
-    if (!shop_movie && !menu_ && !end_credits_ && !end_credits_pending_) request_autosave();
+    // start-up's under the menu) ends: autosave. Once the script that played
+    // it has ended, its processes and those they started (Process::lineage),
+    // as after a keypad: it often goes on after the movie (a TRIGGER opens
+    // the way, a terminal keeps its busy bit 0x1000 until then); saved
+    // before, the way stayed shut and the terminal dead (issue #47).
+    if (!shop_movie && !menu_ && !end_credits_ && !end_credits_pending_) {
+        request_autosave();
+        if (movie_lineage_ && config_.autosave) wait_for_script_line(movie_lineage_);
+    }
+    movie_lineage_ = 0;
     next_start_up_movie();
 }
 
@@ -2016,10 +2042,8 @@ void Game::show_keypad(std::int16_t code, Pid pid) {
         if (code != 0 && static_cast<std::int16_t>(screen.result()) == code) {
             request_autosave();
             if (p) {
-                if (++last_lineage_ == 0) ++last_lineage_;
-                autosave_lineage_ = last_lineage_;
-                autosave_give_up_ = kernel_->ticks() + kAutosaveLineageTicks;
-                p->set_lineage(autosave_lineage_);
+                p->set_lineage(machine_->new_lineage());
+                wait_for_script_line(p->lineage());
             }
         }
     });

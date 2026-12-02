@@ -92,7 +92,7 @@ Pid UCMachine::start_event(std::uint16_t cid, std::uint32_t event, ObjId item, s
     }
     auto p = std::make_unique<UCProcess>(*this, cid, static_cast<std::uint16_t>(offset), object_ptr(item), 2, args);
     p->set_owner(item);
-    if (running_) p->set_lineage(running_->lineage());  // port only, see Process::lineage
+    p->set_lineage(running_ ? running_->lineage() : new_lineage());  // port only, see Process::lineage
     return kernel_.add(std::move(p));
 }
 

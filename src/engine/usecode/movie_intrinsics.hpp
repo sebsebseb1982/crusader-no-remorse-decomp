@@ -5,8 +5,8 @@
 //   0x093, 0x0AA  MovieGump::I_playMovieCutsceneAlt   no fade
 //   0x060         MovieGump::I_playMovieOverlay
 // In the original the movie plays inside the call, which returns 0. Here the
-// call hands the name to `play` and ends the kernel pass: the calling
-// process goes on after the movie.
+// call hands the name, and the calling process, to `play` and ends the
+// kernel pass: the calling process goes on after the movie.
 
 #include "engine/ui/movie_player.hpp"
 #include "engine/usecode/uc_machine.hpp"
@@ -18,7 +18,7 @@
 
 namespace crusader {
 
-using PlayMovie = std::function<void(const std::string& name, MovieKind kind)>;
+using PlayMovie = std::function<void(const std::string& name, MovieKind kind, UCProcess& caller)>;
 
 std::vector<std::uint16_t> register_movie_intrinsics(UCMachine& machine, PlayMovie play);
 

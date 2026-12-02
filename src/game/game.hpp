@@ -432,6 +432,9 @@ private:
     void end_movie();
     void save_config();
     void draw_autosave_icon(Surface8& screen);
+    // The pending autosave waits until no process of `lineage`
+    // (Process::lineage) is left.
+    void wait_for_script_line(std::uint32_t lineage);
 
 
     // Where the data files are read: the language folder picked, the mod
@@ -587,10 +590,12 @@ private:
     HelpScreen::Pictures help_pictures_;
     bool autosave_pending_ = false;    // request_autosave, until the player may act
     std::uint32_t autosave_due_ = 0;   // the kernel tick from which it can run
-    // A line of scripts that must end first (the keypad's, Process::lineage),
-    // waited for until autosave_give_up_ at most.
-    std::uint16_t autosave_lineage_ = 0;
-    std::uint16_t last_lineage_ = 0;
+    // A line of scripts that must end first (the keypad's or the movie's,
+    // Process::lineage), waited for until autosave_give_up_ at most.
+    std::uint32_t autosave_lineage_ = 0;
+    // The line of the script that played the current movie, waited for by
+    // the autosave once it ends.
+    std::uint32_t movie_lineage_ = 0;
     std::uint32_t autosave_give_up_ = 0;
     bool run_toggled_ = false;         // GameConfig::toggle_run: running is switched on
     std::uint32_t autosave_icon_us_ = 0;  // what is left of the floppy disk's display

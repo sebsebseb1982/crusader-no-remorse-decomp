@@ -63,6 +63,8 @@ public:
     // Starts event/function `event` of class `cid` on an item (engine-side
     // trigger: use(), look(), hatch()...). Returns the new pid, 0 if absent.
     Pid start_event(std::uint16_t cid, std::uint32_t event, ObjId item, std::span<const std::uint8_t> args = {});
+    // Port only: a line of scripts not given yet (Process::lineage).
+    std::uint32_t new_lineage() { return ++last_lineage_; }
     // Item::callUsecodeEvent: start_event, then the process runs at once until
     // it first yields; its pid, or 0 when it is already over.
     Pid call_event(std::uint16_t cid, std::uint32_t event, ObjId item, std::span<const std::uint8_t> args = {});
@@ -96,6 +98,7 @@ private:
     std::function<bool(ObjId)> item_exists_;
     std::uint32_t budget_ = 100'000;
     UCProcess* running_ = nullptr;  // the process execute() runs, for the lineage of the events it starts
+    std::uint32_t last_lineage_ = 0;
 
     std::vector<Fault> faults_;
     std::map<std::uint16_t, std::uint32_t> unbound_calls_;
