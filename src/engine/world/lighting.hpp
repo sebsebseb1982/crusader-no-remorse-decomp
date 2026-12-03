@@ -189,7 +189,8 @@ struct LitFrame {
     // spot cos_inner; spot direction (zero: all round), cos_outer; halo, halo gain, dim, 0;
     // source half sizes x, y (zero: a point), 0, 0.
     std::vector<float> lights;
-    // 16 floats a box: lo, owner; hi, mirrored; atlas rectangle; sprite left, top, has sprite.
+    // 16 floats a box: lo, owner; hi, mirrored; atlas rectangle; sprite left, top, has sprite,
+    // how it is cut (0 a thing, 1 a character, 2 + z lying on the plane z: a body).
     std::vector<float> boxes;
     // By kTile x kTile tile of the screen (tiles_x a row), what shade_cpu
     // keeps for it too: the lights that reach its points with, for each, the

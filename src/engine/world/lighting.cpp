@@ -79,6 +79,25 @@ bool lies_flat(const ShapeInfo* info, const DrawItem& d) {
            d.frame->width > box_width + 8;
 }
 
+// How thick a body lying on the floor is, in z units (the Silencer: 80).
+constexpr int kLyingThickness = 12;
+
+// Bodies lying on the floor, for the shadows (issue #49): a dead NPC once
+// its frame lies (lower than wide, as a patch of floor; not the frames of
+// his fall), and the bodies left in the maps, containers (family 6, they
+// are searched) on a flat box their sprite spreads past (0x4E1). As
+// characters, turned round their box's axis, the dead were a low disc, and
+// the flat bodies, as flat items, cast none: a man who fell lost his
+// shadow. Their sprite laid on the floor, as thick as a body, casts one.
+// Not grates, mats and pads: no container.
+// @orig none: port lighting
+bool lies_down(const World& world, const Item& item, const ShapeInfo* info, const ShapeFrame& frame) {
+    if (frame.height * 4 > frame.width * 3) return false;
+    if (is_npc_id(item.id)) return world.is_dead(item.id);
+    const int box_width = (info->footpad_x + info->footpad_y) * kFootpadXY / 4;
+    return info->footpad_z <= 1 && world.family_of(item.shape) == kFamilyContainer && frame.width > box_width + 8;
+}
+
 // A rocket in flight: the projectile's frames 0x11..0x20, by direction, for
 // fire types 3, 9 (guided) and 10 (projectile.cpp, projectile_frame).
 // @orig none: port lighting
@@ -559,6 +578,9 @@ struct WorldLighting::Box {
     // A character: its sprite turned round the box's vertical axis (box_hides),
     // not pushed through the whole box.
     bool actor = false;
+    // A body lying on the floor (lies_down): its sprite laid on the plane at
+    // this z (z units), the box a slab as thick as a body under it.
+    int plane = -1;
 };
 
 // Worker threads kept for the whole run: run(n, f) calls f(0..n-1) spread
@@ -1607,27 +1629,40 @@ void WorldLighting::gather_occluders(const World& world) {
         if (!info || info->is(ShapeInfo::kEditor) || info->is(ShapeInfo::kTranslucent)) return;
         // Lasers, electrified floors: light, not matter.
         if (info->is(ShapeInfo::kDamaging)) return;
+        const Shape* shape = shapes_.get(item.shape);
+        const ShapeFrame* frame = shape && item.frame < shape->frames().size() ? &shape->frames()[item.frame] : nullptr;
+        const bool lying = frame && lies_down(world, item, info, *frame);
         // Flat items (floors, grates, mats: one z unit of footpad) cast none:
         // a low light would see the floor tiles shade one another.
-        if (!info->footpad_x || !info->footpad_y || info->footpad_z <= 1) return;
+        if (!lying && (!info->footpad_x || !info->footpad_y || info->footpad_z <= 1)) return;
         const bool mirrored = item.flags & kItemFlipped;
         const std::int32_t wx = world_from_usecode(item.x), wy = world_from_usecode(item.y);
         const float x = float(wx), y = float(wy);
         const float dx = float((mirrored ? info->footpad_y : info->footpad_x) * kFootpadXY);
         const float dy = float((mirrored ? info->footpad_x : info->footpad_y) * kFootpadXY);
-        if (x < lox || x - dx > hix || y < loy || y - dy > hiy) return;
         Box b{{x - dx, y - dy, item.z * kLightZScale},
               {x, y, (item.z + info->footpad_z * kFootpadZ) * kLightZScale},
               item.id};
-        if (const Shape* shape = shapes_.get(item.shape); shape && item.frame < shape->frames().size()) {
-            const ShapeFrame& frame = shape->frames()[item.frame];
+        if (frame) {
             const int sx = (wx - wy) >> 2, sy = ((wx + wy) >> 3) - item.z;
-            b.sprite = &decode(frame);
+            b.sprite = &decode(*frame);
             b.mirrored = mirrored;
-            b.actor = is_actor(item, info);
-            b.left = mirrored ? sx + frame.xoff - (frame.width - 1) : sx - frame.xoff;
-            b.top = sy - frame.yoff;
+            b.actor = !lying && is_actor(item, info);
+            b.left = mirrored ? sx + frame->xoff - (frame->width - 1) : sx - frame->xoff;
+            b.top = sy - frame->yoff;
         }
+        if (lying) {
+            // The sprite laid on the plane the lit pixels of a lying thing
+            // take (surface_s: its box's top; the dead, the floor), over the
+            // ground the frame covers there: x + y = 8 (row + plane),
+            // x - y = 4 column.
+            b.plane = item.z + (is_npc_id(item.id) ? 0 : info->footpad_z * kFootpadZ);
+            const float s0 = 8.0f * float(b.top + b.plane), s1 = 8.0f * float(b.top + frame->height + b.plane);
+            const float d0 = 4.0f * float(b.left), d1 = 4.0f * float(b.left + frame->width);
+            b.lo = {(s0 + d0) * 0.5f, (s0 - d1) * 0.5f, item.z * kLightZScale};
+            b.hi = {(s1 + d1) * 0.5f, (s1 - d0) * 0.5f, (item.z + kLyingThickness) * kLightZScale};
+        }
+        if (b.hi.x < lox || b.lo.x > hix || b.hi.y < loy || b.lo.y > hiy) return;
         boxes_.push_back(b);
     });
     for (std::size_t l = 0; l < lights_.size(); ++l) {
@@ -1707,8 +1742,10 @@ bool WorldLighting::box_hides(const Box& b, const Vec3& o, const Vec3& dir, cons
             qx = cx + (across < 0 ? -r : r);
             qy = cy - (across < 0 ? -r : r);
         }
+        // A body: where the point is over it, on the plane its sprite lies on.
+        const float qz = b.plane >= 0 ? float(b.plane) : q.z / kLightZScale;
         const int sx = static_cast<int>(std::floor((qx - qy) * 0.25f));
-        const int sy = static_cast<int>(std::floor((qx + qy) * 0.125f - q.z / kLightZScale));
+        const int sy = static_cast<int>(std::floor((qx + qy) * 0.125f - qz));
         const int fx = b.mirrored ? b.left + f.w - 1 - sx : sx - b.left;
         const int fy = sy - b.top;
         if (fx < 0 || fy < 0 || fx >= f.w || fy >= f.h) continue;
@@ -2266,7 +2303,8 @@ bool WorldLighting::shade_gpu(const Surface8& screen, const LightingOptions& opt
             if (const auto it = atlas_.find(b.sprite); it != atlas_.end()) {
                 o[8] = float(it->second.first), o[9] = float(it->second.second);
                 o[10] = float(b.sprite->w), o[11] = float(b.sprite->h);
-                o[12] = float(b.left), o[13] = float(b.top), o[14] = 1.0f, o[15] = b.actor ? 1.0f : 0.0f;
+                o[12] = float(b.left), o[13] = float(b.top), o[14] = 1.0f;
+                o[15] = b.plane >= 0 ? 2.0f + float(b.plane) : b.actor ? 1.0f : 0.0f;
             }
         }
         if (!atlas_full_) break;

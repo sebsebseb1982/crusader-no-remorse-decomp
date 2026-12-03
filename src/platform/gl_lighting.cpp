@@ -155,8 +155,9 @@ bool boxHides(int bi, vec4 b0, vec4 b1, vec3 o, vec3 dir, vec3 inv) {
     if ((uFlags & SPRITE_CUT) == 0) return true;
     vec4 at = fetchf(uBoxes, bi * 4 + 2), fr = fetchf(uBoxes, bi * 4 + 3);
     if (fr.z == 0.0) return true;
-    // A character (fr.w): his sprite turned round the box's vertical axis.
-    bool actor = fr.w != 0.0;
+    // A character (fr.w 1): his sprite turned round the box's vertical axis;
+    // a body lying (fr.w 2 + z): its sprite on the plane z.
+    bool actor = fr.w == 1.0, lying = fr.w >= 2.0;
     int samples = actor ? 8 : 5;
     vec2 c = (b0.xy + b1.xy) * 0.5;
     for (int s = 0; s < samples; ++s) {
@@ -169,7 +170,8 @@ bool boxHides(int bi, vec4 b0, vec4 b1, vec3 o, vec3 dir, vec3 inv) {
             if (across < 0.0) r = -r;
             qxy = c + vec2(r, -r);
         }
-        int sx = int(floor((qxy.x - qxy.y) * 0.25)), sy = int(floor((qxy.x + qxy.y) * 0.125 - q.z / K));
+        float qz = lying ? fr.w - 2.0 : q.z / K;
+        int sx = int(floor((qxy.x - qxy.y) * 0.25)), sy = int(floor((qxy.x + qxy.y) * 0.125 - qz));
         int fx = b1.w != 0.0 ? int(fr.x) + int(at.z) - 1 - sx : sx - int(fr.x);
         int fy = sy - int(fr.y);
         if (fx < 0 || fy < 0 || fx >= int(at.z) || fy >= int(at.w)) continue;
