@@ -16,6 +16,8 @@ namespace {
 constexpr const char* kStagingDir = ".update";
 constexpr const char* kBackupList = ".update-backup.txt";
 constexpr std::uint64_t kMaxPackage = 128u << 20;  // bytes, the archive as downloaded
+// The game's executable in a release's archive (.github/workflows/release.yml).
+constexpr std::string_view kPackageExeNames[] = {"crusader-no-remorse.exe", "crusader-no-remorse"};
 
 bool ends_with(std::string_view text, std::string_view end) {
     // Not substr() == end: inlined into pick_archive, GCC 11 loses the size check and warns of a
@@ -445,8 +447,19 @@ void SelfUpdater::run(const std::shared_ptr<State>& state, UpdateHooks hooks, fs
         return;
     }
     if (std::find(files.begin(), files.end(), exe_name) == files.end()) {
-        fail_clean(UpdateFailure::kInstall, "the package holds no " + exe_name);
-        return;
+        // A renamed executable (issue #38: "Crusader No Remorse.exe", for
+        // Steam to start the port): the package's own goes in under that name.
+        const auto packaged = std::find_first_of(files.begin(), files.end(), std::begin(kPackageExeNames),
+                                                 std::end(kPackageExeNames));
+        std::error_code e;
+        if (packaged != files.end()) {
+            fs::rename(staging / "files" / fs::path(*packaged), staging / "files" / fs::path(exe_name), e);
+        }
+        if (packaged == files.end() || e) {
+            fail_clean(UpdateFailure::kInstall, "the package holds no " + exe_name);
+            return;
+        }
+        *packaged = exe_name;
     }
 
     // 3. Swap in, the executable last: a failure before it leaves the old one.

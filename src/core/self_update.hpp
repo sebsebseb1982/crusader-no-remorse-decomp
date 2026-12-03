@@ -15,7 +15,8 @@
 //      executables and other files next to them, languages/, ceiling_lights/;
 //      never data/, so the game files, the saves and CRUSADER.CFG are left
 //      alone) are written to <install>/.update/files/, and the running
-//      executable must be among them.
+//      executable must be among them; when it was renamed, the archive's
+//      own executable is installed under its name.
 //   3. Each is swapped in: the file it replaces is renamed "<name>.old" (a
 //      running executable can be renamed, not overwritten, on Windows), the
 //      new one moved in place. Any failure puts everything back.
@@ -96,8 +97,9 @@ struct UpdateHooks {
 
 class SelfUpdater {
 public:
-    // `exe_name`: the file name of the running executable, which the archive
-    // must hold. `suffix`: platform_archive_suffix().
+    // `exe_name`: the file name of the running executable, which the update
+    // replaces (with the archive's file of that name, else with the archive's
+    // crusader-no-remorse[.exe]). `suffix`: platform_archive_suffix().
     SelfUpdater(UpdateHooks hooks, std::filesystem::path install_dir, std::string exe_name, std::string suffix);
     ~SelfUpdater();
     SelfUpdater(const SelfUpdater&) = delete;
