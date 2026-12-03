@@ -3,7 +3,7 @@
  "mission": 8,
  "rooms": [
   {
-   "id": "C50",
+   "id": "C92",
    "name": "Bureaux",
    "floor_z": 0,
    "ceiling": 96,
@@ -100,7 +100,238 @@
    ]
   },
   {
-   "id": "C72",
+   "id": "C158",
+   "name": "Bureaux",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 13592,
+   "bbox": [
+    38912,
+    52224,
+    43968,
+    56512
+   ],
+   "centre": [
+    41314,
+    54090
+   ],
+   "walled": 0.88,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     39536,
+     52944,
+     160
+    ],
+    [
+     40816,
+     52784,
+     160
+    ],
+    [
+     42032,
+     52944,
+     160
+    ],
+    [
+     43344,
+     52944,
+     160
+    ],
+    [
+     39536,
+     54384,
+     160
+    ],
+    [
+     40816,
+     54448,
+     160
+    ],
+    [
+     41808,
+     54352,
+     160
+    ],
+    [
+     43184,
+     54352,
+     160
+    ],
+    [
+     39536,
+     55792,
+     160
+    ],
+    [
+     41264,
+     55792,
+     160
+    ],
+    [
+     43280,
+     55184,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C191",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 13076,
+   "bbox": [
+    56320,
+    56320,
+    61376,
+    61376
+   ],
+   "centre": [
+    58981,
+    58759
+   ],
+   "walled": 0.86,
+   "liquid": 0.0,
+   "kind": "sodium",
+   "lights": [
+    [
+     57488,
+     57488,
+     160
+    ],
+    [
+     58512,
+     56944,
+     160
+    ],
+    [
+     60752,
+     57552,
+     160
+    ],
+    [
+     56944,
+     58512,
+     160
+    ],
+    [
+     58256,
+     58256,
+     160
+    ],
+    [
+     59504,
+     58224,
+     160
+    ],
+    [
+     58192,
+     59472,
+     160
+    ],
+    [
+     59472,
+     59472,
+     160
+    ],
+    [
+     60752,
+     59184,
+     160
+    ],
+    [
+     57648,
+     60208,
+     160
+    ],
+    [
+     58544,
+     61040,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C211",
+   "name": "Entrepôt",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 10830,
+   "bbox": [
+    48128,
+    57312,
+    53184,
+    61024
+   ],
+   "centre": [
+    50638,
+    58929
+   ],
+   "walled": 0.86,
+   "liquid": 0.0,
+   "kind": "sodium",
+   "lights": [
+    [
+     49296,
+     57936,
+     160
+    ],
+    [
+     50032,
+     57936,
+     160
+    ],
+    [
+     51280,
+     57936,
+     160
+    ],
+    [
+     52016,
+     57936,
+     160
+    ],
+    [
+     48752,
+     59152,
+     160
+    ],
+    [
+     50064,
+     59152,
+     160
+    ],
+    [
+     51120,
+     59152,
+     160
+    ],
+    [
+     52336,
+     58960,
+     160
+    ],
+    [
+     49456,
+     60208,
+     160
+    ],
+    [
+     51216,
+     60208,
+     160
+    ],
+    [
+     52016,
+     60208,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C120",
    "name": "Ateliers",
    "floor_z": 0,
    "ceiling": 96,
@@ -162,121 +393,91 @@
    ]
   },
   {
-   "id": "C96",
-   "name": "Bureaux",
-   "floor_z": 0,
-   "ceiling": 96,
-   "area": 8471,
-   "bbox": [
-    38912,
-    52224,
-    43008,
-    56256
-   ],
-   "centre": [
-    40710,
-    54060
-   ],
-   "walled": 0.62,
-   "liquid": 0.0,
-   "kind": "warm",
-   "lights": [
-    [
-     39472,
-     52784,
-     160
-    ],
-    [
-     40912,
-     52816,
-     160
-    ],
-    [
-     42032,
-     52880,
-     160
-    ],
-    [
-     39536,
-     54192,
-     160
-    ],
-    [
-     40848,
-     54448,
-     160
-    ],
-    [
-     42320,
-     54032,
-     160
-    ],
-    [
-     39376,
-     55568,
-     160
-    ],
-    [
-     41264,
-     55664,
-     160
-    ],
-    [
-     42128,
-     54832,
-     160
-    ]
-   ]
-  },
-  {
-   "id": "C80",
+   "id": "C129",
    "name": "Hall",
    "floor_z": 0,
    "ceiling": 96,
-   "area": 6277,
+   "area": 8751,
    "bbox": [
     49120,
     48128,
     52192,
-    52192
+    53184
    ],
    "centre": [
-    50803,
-    50451
+    50876,
+    50795
    ],
-   "walled": 0.57,
+   "walled": 0.8,
    "liquid": 0.0,
    "kind": "warm",
    "lights": [
     [
      50320,
-     48816,
+     48752,
      160
     ],
     [
      50352,
-     50192,
-     160
-    ],
-    [
-     51440,
-     50160,
-     160
-    ],
-    [
-     49872,
-     51504,
+     49936,
      160
     ],
     [
      51408,
-     51504,
+     50032,
+     160
+    ],
+    [
+     49872,
+     51280,
+     160
+    ],
+    [
+     51408,
+     51280,
+     160
+    ],
+    [
+     50320,
+     52560,
      160
     ]
    ]
   },
   {
-   "id": "C58",
+   "id": "C56",
+   "name": "Laboratoire",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 7215,
+   "bbox": [
+    44032,
+    19456,
+    47040,
+    22464
+   ],
+   "centre": [
+    45625,
+    21020
+   ],
+   "walled": 0.73,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [
+    [
+     44784,
+     20208,
+     160
+    ],
+    [
+     44784,
+     21712,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C104",
    "name": "Entrepôt",
    "floor_z": 0,
    "ceiling": 80,
@@ -318,7 +519,7 @@
    ]
   },
   {
-   "id": "C13",
+   "id": "C25",
    "name": "Couloir",
    "floor_z": 0,
    "ceiling": 96,
@@ -365,49 +566,140 @@
    ]
   },
   {
-   "id": "C117",
+   "id": "C48",
    "name": "Entrepôt",
    "floor_z": 0,
    "ceiling": 96,
-   "area": 4876,
+   "area": 5128,
    "bbox": [
-    49120,
-    57312,
-    52192,
-    59552
+    48128,
+    18432,
+    51136,
+    20448
    ],
    "centre": [
-    50736,
-    58312
+    49676,
+    19460
    ],
-   "walled": 0.82,
+   "walled": 0.75,
    "liquid": 0.0,
    "kind": "sodium",
    "lights": [
     [
-     49872,
-     57872,
+     48848,
+     18960,
      160
     ],
     [
-     51408,
-     57872,
+     50512,
+     18928,
      160
     ],
     [
-     50064,
-     59024,
-     160
-    ],
-    [
-     51504,
-     58992,
+     50384,
+     19952,
      160
     ]
    ]
   },
   {
-   "id": "C49",
+   "id": "C32",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 4525,
+   "bbox": [
+    47072,
+    14336,
+    49088,
+    18400
+   ],
+   "centre": [
+    47768,
+    16614
+   ],
+   "walled": 0.83,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     47568,
+     15024,
+     160
+    ],
+    [
+     48592,
+     17712,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C8",
+   "name": "Sas",
+   "floor_z": 0,
+   "ceiling": 80,
+   "area": 4264,
+   "bbox": [
+    34816,
+    8192,
+    37568,
+    11200
+   ],
+   "centre": [
+    36053,
+    9864
+   ],
+   "walled": 0.97,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [
+    [
+     35504,
+     8944,
+     144
+    ],
+    [
+     36880,
+     10448,
+     144
+    ]
+   ]
+  },
+  {
+   "id": "C38",
+   "name": "Entrepôt",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 4114,
+   "bbox": [
+    45344,
+    15360,
+    47040,
+    18368
+   ],
+   "centre": [
+    46152,
+    16881
+   ],
+   "walled": 0.86,
+   "liquid": 0.0,
+   "kind": "sodium",
+   "lights": [
+    [
+     46192,
+     16112,
+     160
+    ],
+    [
+     46192,
+     17616,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C91",
    "name": "Salle de contrôle",
    "floor_z": 0,
    "ceiling": 96,
@@ -429,54 +721,49 @@
    "skip": "outside"
   },
   {
-   "id": "C125",
-   "name": "Entrepôt",
+   "id": "C58",
+   "name": "Réserve",
    "floor_z": 0,
    "ceiling": 96,
-   "area": 3458,
+   "area": 3719,
    "bbox": [
-    48128,
-    58336,
-    51840,
-    60992
+    47072,
+    19456,
+    48096,
+    23520
    ],
    "centre": [
-    49868,
-    59451
+    47584,
+    21437
    ],
-   "walled": 0.56,
+   "walled": 0.97,
    "liquid": 0.0,
    "kind": "sodium",
    "lights": [
     [
-     48816,
-     58960,
+     47568,
+     19952,
      160
     ],
     [
-     49680,
-     58992,
+     47568,
+     20976,
      160
     ],
     [
-     51216,
-     59536,
+     47568,
+     22000,
      160
     ],
     [
-     49296,
-     59856,
-     160
-    ],
-    [
-     49968,
-     60208,
+     47568,
+     23024,
      160
     ]
    ]
   },
   {
-   "id": "C63",
+   "id": "C109",
    "name": "Couloir",
    "floor_z": 96,
    "ceiling": 80,
@@ -508,7 +795,49 @@
    ]
   },
   {
-   "id": "C66",
+   "id": "C160",
+   "name": "Salle de contrôle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 3031,
+   "bbox": [
+    41088,
+    55360,
+    43968,
+    57280
+   ],
+   "centre": [
+    42608,
+    56503
+   ],
+   "walled": 0.71,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     42160,
+     55824,
+     160
+    ],
+    [
+     43216,
+     55824,
+     160
+    ],
+    [
+     41680,
+     56912,
+     160
+    ],
+    [
+     43152,
+     56944,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C113",
    "name": "Couloir",
    "floor_z": 96,
    "ceiling": 80,
@@ -550,49 +879,229 @@
    ]
   },
   {
-   "id": "C119",
-   "name": "Entrepôt",
+   "id": "C183",
+   "name": "Salle",
    "floor_z": 0,
    "ceiling": 96,
-   "area": 2818,
+   "area": 2641,
    "bbox": [
+    51200,
     56320,
-    57312,
-    58304,
-    60064
+    53184,
+    58304
    ],
    "centre": [
-    57477,
-    58603
+    52384,
+    57157
    ],
-   "walled": 0.71,
+   "walled": 0.9,
    "liquid": 0.0,
-   "kind": "sodium",
+   "kind": "warm",
    "lights": [
     [
-     56752,
-     58512,
+     51696,
+     56816,
+     160
+    ],
+    [
+     52688,
+     56816,
+     160
+    ],
+    [
+     52688,
+     57808,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C152",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 2638,
+   "bbox": [
+    48128,
+    51200,
+    50112,
+    53184
+   ],
+   "centre": [
+    48962,
+    52384
+   ],
+   "walled": 0.9,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     48624,
+     51696,
+     160
+    ],
+    [
+     48624,
+     52688,
+     160
+    ],
+    [
+     49616,
+     52688,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C229",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 2636,
+   "bbox": [
+    56320,
+    59392,
+    58304,
+    61376
+   ],
+   "centre": [
+    57132,
+    60548
+   ],
+   "walled": 0.88,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     56816,
+     59888,
+     160
+    ],
+    [
+     56784,
+     60912,
      160
     ],
     [
      57808,
-     58000,
+     60784,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C128",
+   "name": "Bureau",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 2634,
+   "bbox": [
+    48128,
+    48128,
+    50112,
+    50112
+   ],
+   "centre": [
+    48950,
+    48955
+   ],
+   "walled": 0.88,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     48624,
+     48624,
      160
     ],
     [
-     57104,
-     59184,
+     49616,
+     48624,
      160
     ],
     [
-     57712,
-     59376,
+     48592,
+     49584,
      160
     ]
    ]
   },
   {
    "id": "C133",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 2634,
+   "bbox": [
+    51200,
+    48128,
+    53184,
+    50112
+   ],
+   "centre": [
+    52363,
+    48948
+   ],
+   "walled": 0.88,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     51696,
+     48624,
+     160
+    ],
+    [
+     52688,
+     48624,
+     160
+    ],
+    [
+     52688,
+     49616,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C187",
+   "name": "Bureau",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 2634,
+   "bbox": [
+    56320,
+    56320,
+    58304,
+    58304
+   ],
+   "centre": [
+    57172,
+    57131
+   ],
+   "walled": 0.86,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     56816,
+     56816,
+     160
+    ],
+    [
+     57808,
+     56816,
+     160
+    ],
+    [
+     56816,
+     57808,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C230",
    "name": "Entrepôt",
    "floor_z": 0,
    "ceiling": 96,
@@ -629,7 +1138,34 @@
    ]
   },
   {
-   "id": "C45",
+   "id": "C11",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 80,
+   "area": 2610,
+   "bbox": [
+    38912,
+    10240,
+    40896,
+    12224
+   ],
+   "centre": [
+    40153,
+    11283
+   ],
+   "walled": 0.64,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     39696,
+     10448,
+     144
+    ]
+   ]
+  },
+  {
+   "id": "C86",
    "name": "Couloir",
    "floor_z": 0,
    "ceiling": 96,
@@ -666,11 +1202,48 @@
    ]
   },
   {
-   "id": "C84",
+   "id": "C221",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 2604,
+   "bbox": [
+    48128,
+    59392,
+    50112,
+    61376
+   ],
+   "centre": [
+    48951,
+    60571
+   ],
+   "walled": 0.85,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     48624,
+     59888,
+     160
+    ],
+    [
+     48624,
+     60880,
+     160
+    ],
+    [
+     49616,
+     60880,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C138",
    "name": "Entrepôt",
    "floor_z": 0,
    "ceiling": 96,
-   "area": 2377,
+   "area": 2579,
    "bbox": [
     48128,
     49120,
@@ -678,10 +1251,10 @@
     51168
    ],
    "centre": [
-    49282,
-    50177
+    49216,
+    50241
    ],
-   "walled": 0.66,
+   "walled": 0.76,
    "liquid": 0.0,
    "kind": "sodium",
    "lights": [
@@ -703,171 +1276,149 @@
    ]
   },
   {
-   "id": "C108",
-   "name": "Hall de l'ascenseur",
-   "floor_z": 0,
-   "ceiling": 96,
-   "area": 2001,
-   "bbox": [
-    58336,
-    56320,
-    60384,
-    58080
-   ],
-   "centre": [
-    59146,
-    57413
-   ],
-   "walled": 0.66,
-   "liquid": 0.0,
-   "kind": "warm",
-   "lights": [
-    [
-     58832,
-     56752,
-     160
-    ],
-    [
-     59760,
-     57488,
-     160
-    ],
-    [
-     58832,
-     57648,
-     160
-    ]
-   ]
-  },
-  {
-   "id": "C97",
-   "name": "Salle de contrôle",
-   "floor_z": 0,
-   "ceiling": 96,
-   "area": 1999,
-   "bbox": [
-    42240,
-    52224,
-    43968,
-    53760
-   ],
-   "centre": [
-    43085,
-    52981
-   ],
-   "walled": 0.81,
-   "liquid": 0.0,
-   "kind": "neon",
-   "lights": [
-    [
-     42448,
-     52976,
-     160
-    ],
-    [
-     43536,
-     52976,
-     160
-    ]
-   ]
-  },
-  {
-   "id": "C6",
-   "name": "Sas",
-   "floor_z": 0,
-   "ceiling": 80,
-   "area": 1893,
-   "bbox": [
-    34816,
-    8192,
-    36800,
-    10176
-   ],
-   "centre": [
-    35508,
-    9302
-   ],
-   "walled": 0.67,
-   "liquid": 0.0,
-   "kind": "neon",
-   "lights": [
-    [
-     35280,
-     8688,
-     144
-    ],
-    [
-     35312,
-     9680,
-     144
-    ]
-   ]
-  },
-  {
-   "id": "C15",
+   "id": "C180",
    "name": "Salle",
    "floor_z": 0,
    "ceiling": 96,
-   "area": 1521,
+   "area": 2553,
    "bbox": [
-    47072,
-    14336,
-    48064,
-    16480
+    48128,
+    56320,
+    50112,
+    58304
    ],
    "centre": [
-    47630,
-    15170
+    48943,
+    57137
    ],
-   "walled": 0.71,
+   "walled": 0.8,
    "liquid": 0.0,
    "kind": "warm",
    "lights": [
     [
-     47568,
-     14864,
+     48624,
+     56816,
+     160
+    ],
+    [
+     49616,
+     56816,
+     160
+    ],
+    [
+     48624,
+     57808,
      160
     ]
    ]
   },
   {
-   "id": "C34",
-   "name": "Réserve",
+   "id": "C222",
+   "name": "Salle",
    "floor_z": 0,
-   "ceiling": 96,
-   "area": 1469,
+   "ceiling": 94,
+   "area": 1888,
    "bbox": [
-    47072,
-    19456,
-    48096,
-    21472
+    50976,
+    59392,
+    53184,
+    61376
    ],
    "centre": [
-    47554,
-    20422
+    52129,
+    60489
    ],
-   "walled": 0.68,
+   "walled": 0.92,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     51536,
+     60592,
+     158
+    ],
+    [
+     52624,
+     59888,
+     158
+    ],
+    [
+     52624,
+     60880,
+     158
+    ]
+   ]
+  },
+  {
+   "id": "C3",
+   "name": "Entrepôt",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 1863,
+   "bbox": [
+    35840,
+    7136,
+    36800,
+    9152
+   ],
+   "centre": [
+    36325,
+    8133
+   ],
+   "walled": 0.96,
    "liquid": 0.0,
    "kind": "sodium",
    "lights": [
     [
-     47568,
-     19952,
+     36304,
+     7632,
      160
     ],
     [
-     47568,
-     20912,
+     36304,
+     8656,
      160
     ]
    ]
   },
   {
-   "id": "C104",
+   "id": "C81",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 1840,
+   "bbox": [
+    51200,
+    23456,
+    53184,
+    24512
+   ],
+   "centre": [
+    52195,
+    24027
+   ],
+   "walled": 0.93,
+   "liquid": 0.09,
+   "kind": "warm",
+   "lights": [
+    [
+     51696,
+     23984,
+     160
+    ],
+    [
+     52688,
+     23984,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C178",
    "name": "Salle de contrôle",
    "floor_z": 0,
    "ceiling": 96,
-   "area": 1455,
+   "area": 1719,
    "bbox": [
     38912,
     56288,
@@ -875,10 +1426,10 @@
     57280
    ],
    "centre": [
-    39792,
-    56820
+    39961,
+    56809
    ],
-   "walled": 0.78,
+   "walled": 0.87,
    "liquid": 0.0,
    "kind": "neon",
    "lights": [
@@ -888,9 +1439,192 @@
      160
     ],
     [
-     40304,
+     40624,
      56592,
      160
+    ]
+   ]
+  },
+  {
+   "id": "C193",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 1521,
+   "bbox": [
+    59392,
+    56320,
+    61376,
+    57312
+   ],
+   "centre": [
+    60368,
+    56811
+   ],
+   "walled": 0.74,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     59888,
+     56816,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C80",
+   "name": "Salle (bassin radioactif)",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 1472,
+   "bbox": [
+    50560,
+    22496,
+    52160,
+    23488
+   ],
+   "centre": [
+    51348,
+    22998
+   ],
+   "walled": 0.86,
+   "liquid": 0.65,
+   "kind": "warm",
+   "lights": [],
+   "skip": "liquid"
+  },
+  {
+   "id": "C9",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 80,
+   "area": 1183,
+   "bbox": [
+    37568,
+    10240,
+    38880,
+    11200
+   ],
+   "centre": [
+    38248,
+    10718
+   ],
+   "walled": 0.92,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     38224,
+     10704,
+     144
+    ]
+   ]
+  },
+  {
+   "id": "C171",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 1159,
+   "bbox": [
+    39936,
+    53248,
+    41184,
+    54240
+   ],
+   "centre": [
+    40576,
+    53745
+   ],
+   "walled": 1.0,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     40688,
+     53840,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C42",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 1050,
+   "bbox": [
+    44032,
+    17056,
+    45312,
+    18368
+   ],
+   "centre": [
+    44817,
+    17727
+   ],
+   "walled": 0.64,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": []
+  },
+  {
+   "id": "C173",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 1045,
+   "bbox": [
+    39936,
+    55264,
+    41056,
+    56256
+   ],
+   "centre": [
+    40512,
+    55762
+   ],
+   "walled": 1.0,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     40496,
+     55760,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C5",
+   "name": "Salle",
+   "floor_z": 96,
+   "ceiling": 80,
+   "area": 960,
+   "bbox": [
+    33792,
+    8192,
+    34304,
+    10176
+   ],
+   "centre": [
+    34050,
+    9175
+   ],
+   "walled": 0.93,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     34032,
+     8688,
+     240
+    ],
+    [
+     34064,
+     9680,
+     240
     ]
    ]
   },
@@ -922,7 +1656,7 @@
    ]
   },
   {
-   "id": "C55",
+   "id": "C101",
    "name": "Téléporteur",
    "floor_z": 0,
    "ceiling": 80,
@@ -949,7 +1683,136 @@
    ]
   },
   {
-   "id": "C4",
+   "id": "C31",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 918,
+   "bbox": [
+    46080,
+    14336,
+    47040,
+    15328
+   ],
+   "centre": [
+    46564,
+    14836
+   ],
+   "walled": 1.0,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     46544,
+     14832,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C36",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 917,
+   "bbox": [
+    44032,
+    15360,
+    45312,
+    16288
+   ],
+   "centre": [
+    44689,
+    15772
+   ],
+   "walled": 0.84,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": []
+  },
+  {
+   "id": "C153",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 907,
+   "bbox": [
+    52224,
+    51200,
+    53184,
+    52928
+   ],
+   "centre": [
+    52753,
+    51734
+   ],
+   "walled": 0.67,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     52688,
+     51632,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C82",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 860,
+   "bbox": [
+    52192,
+    22528,
+    53184,
+    23488
+   ],
+   "centre": [
+    52716,
+    23031
+   ],
+   "walled": 0.81,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     52688,
+     22992,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C181",
+   "name": "Entrepôt",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 847,
+   "bbox": [
+    50144,
+    56320,
+    51168,
+    57280
+   ],
+   "centre": [
+    50699,
+    56770
+   ],
+   "walled": 0.71,
+   "liquid": 0.0,
+   "kind": "sodium",
+   "lights": [
+    [
+     50640,
+     56784,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C6",
    "name": "Passerelle",
    "floor_z": 96,
    "ceiling": 80,
@@ -981,110 +1844,288 @@
    ]
   },
   {
-   "id": "C82",
-   "name": "Réserve",
+   "id": "C47",
+   "name": "Salle",
    "floor_z": 0,
    "ceiling": 96,
-   "area": 802,
+   "area": 840,
    "bbox": [
-    50144,
-    51840,
-    51168,
-    53184
+    47104,
+    18400,
+    48096,
+    19392
    ],
    "centre": [
-    50565,
-    52685
+    47633,
+    18907
    ],
-   "walled": 0.67,
+   "walled": 0.62,
    "liquid": 0.0,
-   "kind": "sodium",
+   "kind": "warm",
+   "lights": []
+  },
+  {
+   "id": "C35",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 837,
+   "bbox": [
+    37888,
+    15360,
+    38848,
+    16288
+   ],
+   "centre": [
+    38358,
+    15828
+   ],
+   "walled": 1.0,
+   "liquid": 0.0,
+   "kind": "warm",
    "lights": [
     [
-     50640,
-     52496,
+     38352,
+     15824,
      160
     ]
    ]
   },
   {
-   "id": "C118",
-   "name": "Poste de garde",
+   "id": "C29",
+   "name": "Bureau",
    "floor_z": 0,
    "ceiling": 96,
-   "area": 661,
+   "area": 822,
    "bbox": [
-    52192,
-    58336,
-    53184,
-    59360
+    37888,
+    13312,
+    38848,
+    14272
    ],
    "centre": [
-    52758,
-    58793
+    38361,
+    13813
+   ],
+   "walled": 1.0,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     38352,
+     13776,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C24",
+   "name": "Bureau",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 798,
+   "bbox": [
+    37888,
+    12288,
+    38848,
+    13248
+   ],
+   "centre": [
+    38397,
+    12809
+   ],
+   "walled": 0.9,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     38352,
+     12752,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C30",
+   "name": "Bureau",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 770,
+   "bbox": [
+    37888,
+    14336,
+    38848,
+    15296
+   ],
+   "centre": [
+    38397,
+    14842
+   ],
+   "walled": 0.87,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     38352,
+     14800,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C10",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 80,
+   "area": 725,
+   "bbox": [
+    38880,
+    10240,
+    39776,
+    11360
+   ],
+   "centre": [
+    39264,
+    10869
+   ],
+   "walled": 0.69,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     39280,
+     10800,
+     144
+    ]
+   ]
+  },
+  {
+   "id": "C161",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 609,
+   "bbox": [
+    42816,
+    55392,
+    43968,
+    56576
+   ],
+   "centre": [
+    43672,
+    55997
+   ],
+   "walled": 0.71,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     43632,
+     56080,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C41",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 552,
+   "bbox": [
+    44032,
+    16608,
+    45312,
+    17056
+   ],
+   "centre": [
+    44663,
+    16829
    ],
    "walled": 0.73,
    "liquid": 0.0,
    "kind": "warm",
-   "lights": [
-    [
-     52688,
-     58832,
-     160
-    ]
-   ]
+   "lights": []
   },
   {
-   "id": "C106",
-   "name": "Entrepôt",
+   "id": "C154",
+   "name": "Salle",
    "floor_z": 0,
-   "ceiling": 96,
-   "area": 645,
+   "ceiling": 88,
+   "area": 552,
    "bbox": [
-    50144,
-    56320,
-    51168,
-    57280
+    51200,
+    52032,
+    52544,
+    52736
    ],
    "centre": [
-    50607,
-    56813
+    51872,
+    52436
    ],
-   "walled": 0.47,
-   "liquid": 0.0,
-   "kind": "sodium",
-   "lights": [],
-   "skip": "outside"
-  },
-  {
-   "id": "C120",
-   "name": "Salle de réunion",
-   "floor_z": 0,
-   "ceiling": 96,
-   "area": 532,
-   "bbox": [
-    60416,
-    57344,
-    61376,
-    57984
-   ],
-   "centre": [
-    60889,
-    57645
-   ],
-   "walled": 0.76,
+   "walled": 0.71,
    "liquid": 0.0,
    "kind": "warm",
    "lights": [
     [
-     60880,
-     57648,
+     51824,
+     52432,
+     152
+    ]
+   ]
+  },
+  {
+   "id": "C40",
+   "name": "Entrepôt",
+   "floor_z": 0,
+   "ceiling": 48,
+   "area": 512,
+   "bbox": [
+    46016,
+    16352,
+    47040,
+    16864
+   ],
+   "centre": [
+    46528,
+    16608
+   ],
+   "walled": 1.0,
+   "liquid": 0.0,
+   "kind": "sodium",
+   "lights": [],
+   "skip": "small",
+   "note": "entre des cloisons basses, éclairé par la salle autour"
+  },
+  {
+   "id": "C130",
+   "name": "Salle",
+   "floor_z": 16,
+   "ceiling": 80,
+   "area": 453,
+   "bbox": [
+    52192,
+    50336,
+    52960,
+    51168
+   ],
+   "centre": [
+    52553,
+    50765
+   ],
+   "walled": 0.57,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     52560,
+     50736,
      160
     ]
    ]
   },
   {
-   "id": "C57",
+   "id": "C103",
    "name": "Salle",
    "floor_z": 0,
    "ceiling": 96,
@@ -1106,29 +2147,152 @@
    "skip": "outside"
   },
   {
-   "id": "C123",
-   "name": "Salle",
+   "id": "C37",
+   "name": "Couloir",
    "floor_z": 0,
-   "ceiling": 56,
-   "area": 440,
+   "ceiling": 96,
+   "area": 364,
    "bbox": [
-    58080,
-    58080,
-    58976,
-    58976
+    44032,
+    16224,
+    45312,
+    16544
    ],
    "centre": [
-    58430,
-    58410
+    44651,
+    16396
    ],
-   "walled": 0.5,
+   "walled": 0.73,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [
+    [
+     44688,
+     16368,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C155",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 358,
+   "bbox": [
+    51200,
+    52736,
+    52416,
+    53184
+   ],
+   "centre": [
+    51798,
+    53025
+   ],
+   "walled": 0.92,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": []
+  },
+  {
+   "id": "C159",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 354,
+   "bbox": [
+    43360,
+    53824,
+    43936,
+    54528
+   ],
+   "centre": [
+    43670,
+    54159
+   ],
+   "walled": 0.93,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": []
+  },
+  {
+   "id": "C169",
+   "name": "Toit",
+   "floor_z": 96,
+   "ceiling": 0,
+   "area": 320,
+   "bbox": [
+    52416,
+    52416,
+    53184,
+    53184
+   ],
+   "centre": [
+    52902,
+    52902
+   ],
+   "walled": 0.94,
    "liquid": 0.0,
    "kind": "warm",
    "lights": [],
-   "skip": "outside"
+   "skip": "roof"
   },
   {
-   "id": "C83",
+   "id": "C95",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 273,
+   "bbox": [
+    49152,
+    32736,
+    50144,
+    33216
+   ],
+   "centre": [
+    49745,
+    32992
+   ],
+   "walled": 0.65,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     49968,
+     32976,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C100",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 269,
+   "bbox": [
+    49152,
+    33248,
+    49856,
+    33760
+   ],
+   "centre": [
+    49462,
+    33533
+   ],
+   "walled": 0.71,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     49520,
+     33584,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C131",
    "name": "Recoin",
    "floor_z": 16,
    "ceiling": 80,
@@ -1151,73 +2315,140 @@
    "skip": "small"
   },
   {
-   "id": "C81",
-   "name": "Salle",
-   "floor_z": 16,
-   "ceiling": 56,
-   "area": 268,
-   "bbox": [
-    52192,
-    50336,
-    52768,
-    50848
-   ],
-   "centre": [
-    52497,
-    50584
-   ],
-   "walled": 0.33,
-   "liquid": 0.0,
-   "kind": "warm",
-   "lights": [],
-   "skip": "outside"
-  },
-  {
-   "id": "C9",
+   "id": "C44",
    "name": "Salle",
    "floor_z": 0,
-   "ceiling": 96,
-   "area": 241,
+   "ceiling": 40,
+   "area": 218,
    "bbox": [
-    40160,
-    10240,
-    40896,
-    10592
+    44032,
+    17056,
+    44544,
+    17600
    ],
    "centre": [
-    40533,
-    10423
-   ],
-   "walled": 0.53,
-   "liquid": 0.0,
-   "kind": "warm",
-   "lights": []
-  },
-  {
-   "id": "C28",
-   "name": "Bordure",
-   "floor_z": 0,
-   "ceiling": 96,
-   "area": 226,
-   "bbox": [
-    50400,
-    18432,
-    51136,
-    18784
-   ],
-   "centre": [
-    50750,
-    18610
+    44264,
+    17328
    ],
    "walled": 0.67,
    "liquid": 0.0,
    "kind": "warm",
    "lights": [],
-   "note": "bout de tapis roulant",
+   "skip": "small",
+   "note": "entre des cloisons basses, éclairé par la salle autour"
+  },
+  {
+   "id": "C162",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 48,
+   "area": 208,
+   "bbox": [
+    39936,
+    52928,
+    41184,
+    53216
+   ],
+   "centre": [
+    40574,
+    53113
+   ],
+   "walled": 0.88,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [],
+   "skip": "small",
+   "note": "entre des cloisons basses, éclairé par la salle autour"
+  },
+  {
+   "id": "C227",
+   "name": "Couloir",
+   "floor_z": 0,
+   "ceiling": 86,
+   "area": 205,
+   "bbox": [
+    51328,
+    61152,
+    52448,
+    61376
+   ],
+   "centre": [
+    51884,
+    61276
+   ],
+   "walled": 0.93,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": []
+  },
+  {
+   "id": "C57",
+   "name": "Placard, recoin",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 176,
+   "bbox": [
+    44032,
+    19808,
+    44320,
+    20832
+   ],
+   "centre": [
+    44171,
+    20386
+   ],
+   "walled": 0.54,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [],
+   "skip": "small",
+   "note": "placard, recoin ou embrasure"
+  },
+  {
+   "id": "C226",
+   "name": "Local technique",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 166,
+   "bbox": [
+    52672,
+    60864,
+    53184,
+    61376
+   ],
+   "centre": [
+    52986,
+    61165
+   ],
+   "walled": 0.86,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": []
+  },
+  {
+   "id": "C192",
+   "name": "Placard, recoin",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 157,
+   "bbox": [
+    59808,
+    59808,
+    60384,
+    60384
+   ],
+   "centre": [
+    60181,
+    60181
+   ],
+   "walled": 0.49,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [],
    "skip": "small"
   },
   {
-   "id": "C126",
+   "id": "C212",
    "name": "Placard, recoin",
    "floor_z": 0,
    "ceiling": 96,
@@ -1239,95 +2470,117 @@
    "skip": "small"
   },
   {
-   "id": "C121",
+   "id": "C43",
    "name": "Placard, recoin",
-   "floor_z": 0,
-   "ceiling": 96,
-   "area": 138,
+   "floor_z": 8,
+   "ceiling": 88,
+   "area": 154,
    "bbox": [
-    61056,
-    57888,
-    61376,
-    58368
+    44032,
+    18048,
+    44576,
+    18368
    ],
    "centre": [
-    61224,
-    58144
+    44302,
+    18193
    ],
-   "walled": 0.41,
+   "walled": 0.53,
    "liquid": 0.0,
    "kind": "warm",
    "lights": [],
    "skip": "small"
   },
   {
-   "id": "C32",
+   "id": "C163",
    "name": "Placard, recoin",
    "floor_z": 0,
    "ceiling": 96,
-   "area": 134,
+   "area": 140,
    "bbox": [
-    44032,
-    19456,
-    44192,
-    20672
+    41088,
+    56544,
+    41536,
+    56960
    ],
    "centre": [
-    44124,
-    20060
+    41281,
+    56722
    ],
-   "walled": 0.54,
+   "walled": 0.75,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C225",
+   "name": "Placard, recoin",
+   "floor_z": 0,
+   "ceiling": 72,
+   "area": 140,
+   "bbox": [
+    52896,
+    60064,
+    53184,
+    60640
+   ],
+   "centre": [
+    53048,
+    60347
+   ],
+   "walled": 0.83,
    "liquid": 0.0,
    "kind": "neon",
    "lights": [],
    "skip": "small"
   },
   {
-   "id": "C16",
+   "id": "C236",
    "name": "Placard, recoin",
    "floor_z": 0,
-   "ceiling": 96,
-   "area": 132,
+   "ceiling": 72,
+   "area": 139,
    "bbox": [
-    47712,
-    16448,
-    48064,
-    16832
+    51936,
+    60128,
+    52448,
+    60640
    ],
    "centre": [
-    47888,
-    16640
+    52248,
+    60440
    ],
-   "walled": 0.39,
+   "walled": 1.0,
    "liquid": 0.0,
-   "kind": "warm",
+   "kind": "neon",
    "lights": [],
    "skip": "small"
   },
   {
-   "id": "C40",
+   "id": "C12",
    "name": "Placard, recoin",
    "floor_z": 0,
-   "ceiling": 96,
-   "area": 120,
+   "ceiling": 72,
+   "area": 134,
    "bbox": [
-    48640,
-    20096,
-    49024,
-    20416
+    38912,
+    11904,
+    39456,
+    12224
    ],
    "centre": [
-    48832,
-    20256
+    39185,
+    12069
    ],
-   "walled": 0.27,
+   "walled": 0.74,
    "liquid": 0.0,
-   "kind": "warm",
+   "kind": "neon",
    "lights": [],
    "skip": "small"
   },
   {
-   "id": "C99",
+   "id": "C165",
    "name": "Placard, recoin",
    "floor_z": 96,
    "ceiling": -16,
@@ -1349,161 +2602,7 @@
    "skip": "small"
   },
   {
-   "id": "C43",
-   "name": "Placard, recoin",
-   "floor_z": 0,
-   "ceiling": 80,
-   "area": 111,
-   "bbox": [
-    44032,
-    21728,
-    44448,
-    22080
-   ],
-   "centre": [
-    44276,
-    21897
-   ],
-   "walled": 0.49,
-   "liquid": 0.0,
-   "kind": "warm",
-   "lights": [],
-   "skip": "small"
-  },
-  {
-   "id": "C26",
-   "name": "Placard, recoin",
-   "floor_z": 0,
-   "ceiling": 96,
-   "area": 110,
-   "bbox": [
-    47360,
-    18400,
-    47744,
-    18752
-   ],
-   "centre": [
-    47581,
-    18564
-   ],
-   "walled": 0.27,
-   "liquid": 0.0,
-   "kind": "warm",
-   "lights": [],
-   "skip": "small"
-  },
-  {
-   "id": "C10",
-   "name": "Placard, recoin",
-   "floor_z": 0,
-   "ceiling": 80,
-   "area": 105,
-   "bbox": [
-    35840,
-    10976,
-    36320,
-    11200
-   ],
-   "centre": [
-    36080,
-    11088
-   ],
-   "walled": 0.5,
-   "liquid": 0.0,
-   "kind": "warm",
-   "lights": [],
-   "skip": "small"
-  },
-  {
-   "id": "C44",
-   "name": "Placard, recoin",
-   "floor_z": 0,
-   "ceiling": 96,
-   "area": 103,
-   "bbox": [
-    44032,
-    22080,
-    44448,
-    22464
-   ],
-   "centre": [
-    44217,
-    22324
-   ],
-   "walled": 0.76,
-   "liquid": 0.0,
-   "kind": "warm",
-   "lights": [],
-   "skip": "small"
-  },
-  {
-   "id": "C21",
-   "name": "Placard, recoin",
-   "floor_z": 0,
-   "ceiling": 40,
-   "area": 102,
-   "bbox": [
-    44544,
-    17088,
-    44896,
-    17440
-   ],
-   "centre": [
-    44703,
-    17260
-   ],
-   "walled": 0.34,
-   "liquid": 0.0,
-   "kind": "warm",
-   "lights": [],
-   "skip": "small"
-  },
-  {
-   "id": "C31",
-   "name": "Placard, recoin",
-   "floor_z": 0,
-   "ceiling": 96,
-   "area": 98,
-   "bbox": [
-    47104,
-    19072,
-    47456,
-    19392
-   ],
-   "centre": [
-    47280,
-    19247
-   ],
-   "walled": 0.48,
-   "liquid": 0.0,
-   "kind": "warm",
-   "lights": [],
-   "skip": "small"
-  },
-  {
-   "id": "C23",
-   "name": "Placard, recoin",
-   "floor_z": 0,
-   "ceiling": 96,
-   "area": 95,
-   "bbox": [
-    48352,
-    17888,
-    49088,
-    18112
-   ],
-   "centre": [
-    48833,
-    18020
-   ],
-   "walled": 0.12,
-   "liquid": 0.0,
-   "kind": "neon",
-   "lights": [],
-   "skip": "small"
-  },
-  {
-   "id": "C102",
+   "id": "C172",
    "name": "Placard, recoin",
    "floor_z": 56,
    "ceiling": 72,
@@ -1525,29 +2624,7 @@
    "skip": "small"
   },
   {
-   "id": "C29",
-   "name": "Placard, recoin",
-   "floor_z": 0,
-   "ceiling": 96,
-   "area": 89,
-   "bbox": [
-    47104,
-    18656,
-    47456,
-    19008
-   ],
-   "centre": [
-    47262,
-    18872
-   ],
-   "walled": 0.26,
-   "liquid": 0.0,
-   "kind": "warm",
-   "lights": [],
-   "skip": "small"
-  },
-  {
-   "id": "C95",
+   "id": "C150",
    "name": "Placard, recoin",
    "floor_z": 96,
    "ceiling": -8,
@@ -1569,7 +2646,7 @@
    "skip": "small"
   },
   {
-   "id": "C107",
+   "id": "C190",
    "name": "Placard, recoin",
    "floor_z": 96,
    "ceiling": 0,
@@ -1591,7 +2668,29 @@
    "skip": "small"
   },
   {
-   "id": "C127",
+   "id": "C205",
+   "name": "Placard, recoin",
+   "floor_z": 96,
+   "ceiling": 0,
+   "area": 80,
+   "bbox": [
+    60992,
+    56928,
+    61248,
+    57248
+   ],
+   "centre": [
+    61120,
+    57088
+   ],
+   "walled": 0.11,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C217",
    "name": "Placard, recoin",
    "floor_z": 96,
    "ceiling": 0,
@@ -1613,7 +2712,29 @@
    "skip": "small"
   },
   {
-   "id": "C135",
+   "id": "C228",
+   "name": "Placard, recoin",
+   "floor_z": 96,
+   "ceiling": 0,
+   "area": 80,
+   "bbox": [
+    52800,
+    59392,
+    53056,
+    59712
+   ],
+   "centre": [
+    52928,
+    59552
+   ],
+   "walled": 0.36,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C238",
    "name": "Placard, recoin",
    "floor_z": 96,
    "ceiling": -16,
@@ -1635,7 +2756,29 @@
    "skip": "small"
   },
   {
-   "id": "C138",
+   "id": "C239",
+   "name": "Placard, recoin",
+   "floor_z": 96,
+   "ceiling": -8,
+   "area": 80,
+   "bbox": [
+    58368,
+    60384,
+    58624,
+    60704
+   ],
+   "centre": [
+    58496,
+    60544
+   ],
+   "walled": 0.72,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C248",
    "name": "Placard, recoin",
    "floor_z": 96,
    "ceiling": -8,
@@ -1657,51 +2800,7 @@
    "skip": "small"
   },
   {
-   "id": "C12",
-   "name": "Placard, recoin",
-   "floor_z": 0,
-   "ceiling": 72,
-   "area": 79,
-   "bbox": [
-    38912,
-    11904,
-    39232,
-    12224
-   ],
-   "centre": [
-    39079,
-    12081
-   ],
-   "walled": 0.62,
-   "liquid": 0.0,
-   "kind": "neon",
-   "lights": [],
-   "skip": "small"
-  },
-  {
-   "id": "C22",
-   "name": "Placard, recoin",
-   "floor_z": 0,
-   "ceiling": 96,
-   "area": 77,
-   "bbox": [
-    44032,
-    17632,
-    44256,
-    17984
-   ],
-   "centre": [
-    44144,
-    17808
-   ],
-   "walled": 0.31,
-   "liquid": 0.0,
-   "kind": "warm",
-   "lights": [],
-   "skip": "small"
-  },
-  {
-   "id": "C116",
+   "id": "C210",
    "name": "Placard, recoin",
    "floor_z": 96,
    "ceiling": 15,
@@ -1723,29 +2822,73 @@
    "skip": "small"
   },
   {
-   "id": "C24",
+   "id": "C49",
    "name": "Placard, recoin",
-   "floor_z": 8,
-   "ceiling": 88,
-   "area": 64,
+   "floor_z": 72,
+   "ceiling": 24,
+   "area": 70,
    "bbox": [
-    44032,
-    18048,
-    44256,
-    18368
+    48960,
+    18432,
+    50080,
+    18496
    ],
    "centre": [
-    44142,
-    18194
+    49520,
+    18464
    ],
-   "walled": 0.52,
+   "walled": 0.51,
    "liquid": 0.0,
-   "kind": "warm",
+   "kind": "neon",
    "lights": [],
    "skip": "small"
   },
   {
-   "id": "C46",
+   "id": "C114",
+   "name": "Placard, recoin",
+   "floor_z": 96,
+   "ceiling": 96,
+   "area": 68,
+   "bbox": [
+    38912,
+    36896,
+    38976,
+    38304
+   ],
+   "centre": [
+    38948,
+    37656
+   ],
+   "walled": 1.0,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C22",
+   "name": "Placard, recoin",
+   "floor_z": 88,
+   "ceiling": -8,
+   "area": 64,
+   "bbox": [
+    39808,
+    10848,
+    39936,
+    11360
+   ],
+   "centre": [
+    39872,
+    11104
+   ],
+   "walled": 0.6,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C87",
    "name": "Placard, recoin",
    "floor_z": 96,
    "ceiling": 0,
@@ -1767,68 +2910,46 @@
    "skip": "small"
   },
   {
-   "id": "C37",
+   "id": "C201",
    "name": "Placard, recoin",
-   "floor_z": 0,
-   "ceiling": 80,
-   "area": 60,
+   "floor_z": 72,
+   "ceiling": 24,
+   "area": 64,
    "bbox": [
-    48640,
-    19744,
-    49024,
-    20032
+    42816,
+    56608,
+    43840,
+    56672
    ],
    "centre": [
-    48766,
-    19915
+    43328,
+    56640
    ],
-   "walled": 0.3,
+   "walled": 0.47,
    "liquid": 0.0,
-   "kind": "warm",
+   "kind": "neon",
    "lights": [],
    "skip": "small"
   },
   {
-   "id": "C19",
+   "id": "C223",
    "name": "Placard, recoin",
    "floor_z": 0,
-   "ceiling": 96,
-   "area": 59,
+   "ceiling": 72,
+   "area": 63,
    "bbox": [
-    44032,
-    15808,
-    44256,
-    16160
+    52896,
+    60640,
+    53184,
+    60864
    ],
    "centre": [
-    44144,
-    15988
+    53040,
+    60752
    ],
-   "walled": 0.54,
+   "walled": 0.62,
    "liquid": 0.0,
-   "kind": "warm",
-   "lights": [],
-   "skip": "small"
-  },
-  {
-   "id": "C18",
-   "name": "Placard, recoin",
-   "floor_z": 16,
-   "ceiling": 80,
-   "area": 50,
-   "bbox": [
-    44544,
-    15360,
-    44960,
-    15520
-   ],
-   "centre": [
-    44766,
-    15446
-   ],
-   "walled": 0.53,
-   "liquid": 0.0,
-   "kind": "warm",
+   "kind": "neon",
    "lights": [],
    "skip": "small"
   },
@@ -1855,7 +2976,29 @@
    "skip": "small"
   },
   {
-   "id": "C59",
+   "id": "C224",
+   "name": "Placard, recoin",
+   "floor_z": 0,
+   "ceiling": 72,
+   "area": 49,
+   "bbox": [
+    52448,
+    61152,
+    52672,
+    61376
+   ],
+   "centre": [
+    52560,
+    61264
+   ],
+   "walled": 0.71,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C105",
    "name": "Placard, recoin",
    "floor_z": 64,
    "ceiling": 32,
@@ -1877,20 +3020,64 @@
    "skip": "small"
   },
   {
-   "id": "C11",
+   "id": "C63",
    "name": "Placard, recoin",
-   "floor_z": 0,
-   "ceiling": 80,
-   "area": 40,
+   "floor_z": 40,
+   "ceiling": 16,
+   "area": 42,
    "bbox": [
-    38912,
-    11712,
-    39232,
-    11840
+    48832,
+    19648,
+    49120,
+    19904
    ],
    "centre": [
-    39072,
-    11776
+    48987,
+    19787
+   ],
+   "walled": 0.33,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C84",
+   "name": "Placard, recoin",
+   "floor_z": 88,
+   "ceiling": 8,
+   "area": 40,
+   "bbox": [
+    52192,
+    22592,
+    52512,
+    22720
+   ],
+   "centre": [
+    52352,
+    22656
+   ],
+   "walled": 0.29,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C198",
+   "name": "Placard, recoin",
+   "floor_z": 88,
+   "ceiling": 0,
+   "area": 40,
+   "bbox": [
+    60032,
+    56384,
+    60352,
+    56512
+   ],
+   "centre": [
+    60192,
+    56448
    ],
    "walled": 0.14,
    "liquid": 0.0,
@@ -1899,7 +3086,7 @@
    "skip": "small"
   },
   {
-   "id": "C85",
+   "id": "C139",
    "name": "Recoin",
    "floor_z": 0,
    "ceiling": 72,
@@ -1921,29 +3108,7 @@
    "skip": "small"
   },
   {
-   "id": "C41",
-   "name": "Recoin",
-   "floor_z": 0,
-   "ceiling": 96,
-   "area": 28,
-   "bbox": [
-    47008,
-    20192,
-    47040,
-    21088
-   ],
-   "centre": [
-    47024,
-    20640
-   ],
-   "walled": 0.52,
-   "liquid": 0.0,
-   "kind": "neon",
-   "lights": [],
-   "skip": "small"
-  },
-  {
-   "id": "C86",
+   "id": "C140",
    "name": "Recoin",
    "floor_z": 0,
    "ceiling": 56,
@@ -1965,7 +3130,7 @@
    "skip": "small"
   },
   {
-   "id": "C98",
+   "id": "C164",
    "name": "Recoin",
    "floor_z": 0,
    "ceiling": 96,
@@ -1987,42 +3152,42 @@
    "skip": "small"
   },
   {
-   "id": "C33",
+   "id": "C59",
    "name": "Recoin",
    "floor_z": 0,
-   "ceiling": 96,
-   "area": 22,
+   "ceiling": 44,
+   "area": 24,
    "bbox": [
-    47008,
-    19456,
-    47040,
-    20160
+    48704,
+    19520,
+    48896,
+    19680
    ],
    "centre": [
-    47024,
-    19808
+    48788,
+    19588
    ],
-   "walled": 0.52,
+   "walled": 0.19,
    "liquid": 0.0,
-   "kind": "neon",
+   "kind": "warm",
    "lights": [],
    "skip": "small"
   },
   {
-   "id": "C35",
+   "id": "C64",
    "name": "Recoin",
    "floor_z": 0,
    "ceiling": 96,
-   "area": 19,
+   "area": 24,
    "bbox": [
     48864,
     19680,
-    49024,
+    49056,
     19840
    ],
    "centre": [
-    48954,
-    19775
+    48972,
+    19772
    ],
    "walled": 0.0,
    "liquid": 0.0,
@@ -2031,7 +3196,51 @@
    "skip": "small"
   },
   {
-   "id": "C54",
+   "id": "C88",
+   "name": "Recoin",
+   "floor_z": 40,
+   "ceiling": 40,
+   "area": 20,
+   "bbox": [
+    51776,
+    23552,
+    52096,
+    23616
+   ],
+   "centre": [
+    51936,
+    23584
+   ],
+   "walled": 0.88,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C175",
+   "name": "Recoin",
+   "floor_z": 48,
+   "ceiling": 48,
+   "area": 20,
+   "bbox": [
+    41952,
+    55392,
+    42048,
+    55648
+   ],
+   "centre": [
+    42006,
+    55526
+   ],
+   "walled": 0.3,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C99",
    "name": "Recoin",
    "floor_z": 25,
    "ceiling": 96,
@@ -2053,7 +3262,7 @@
    "skip": "small"
   },
   {
-   "id": "C3",
+   "id": "C4",
    "name": "Recoin",
    "floor_z": 0,
    "ceiling": 80,
@@ -2075,7 +3284,7 @@
    "skip": "small"
   },
   {
-   "id": "C5",
+   "id": "C7",
    "name": "Recoin",
    "floor_z": 0,
    "ceiling": 80,
@@ -2097,7 +3306,95 @@
    "skip": "small"
   },
   {
-   "id": "C61",
+   "id": "C14",
+   "name": "Recoin",
+   "floor_z": 96,
+   "ceiling": 80,
+   "area": 16,
+   "bbox": [
+    33760,
+    9184,
+    33792,
+    9696
+   ],
+   "centre": [
+    33776,
+    9440
+   ],
+   "walled": 0.53,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C16",
+   "name": "Recoin",
+   "floor_z": 1,
+   "ceiling": 96,
+   "area": 16,
+   "bbox": [
+    39968,
+    10048,
+    40096,
+    10176
+   ],
+   "centre": [
+    40032,
+    10112
+   ],
+   "walled": 0.0,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C21",
+   "name": "Recoin",
+   "floor_z": 0,
+   "ceiling": 80,
+   "area": 16,
+   "bbox": [
+    37568,
+    10688,
+    37600,
+    11200
+   ],
+   "centre": [
+    37584,
+    10944
+   ],
+   "walled": 1.0,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C46",
+   "name": "Recoin",
+   "floor_z": 96,
+   "ceiling": -16,
+   "area": 16,
+   "bbox": [
+    45568,
+    17376,
+    45696,
+    17504
+   ],
+   "centre": [
+    45632,
+    17440
+   ],
+   "walled": 1.0,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C107",
    "name": "Recoin",
    "floor_z": 96,
    "ceiling": 80,
@@ -2119,7 +3416,7 @@
    "skip": "small"
   },
   {
-   "id": "C62",
+   "id": "C108",
    "name": "Recoin",
    "floor_z": 96,
    "ceiling": 80,
@@ -2133,6 +3430,50 @@
    "centre": [
     39920,
     36096
+   ],
+   "walled": 0.53,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C111",
+   "name": "Recoin",
+   "floor_z": 96,
+   "ceiling": 80,
+   "area": 16,
+   "bbox": [
+    38912,
+    36832,
+    39424,
+    36864
+   ],
+   "centre": [
+    39168,
+    36848
+   ],
+   "walled": 0.53,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [],
+   "skip": "small"
+  },
+  {
+   "id": "C112",
+   "name": "Recoin",
+   "floor_z": 96,
+   "ceiling": 80,
+   "area": 16,
+   "bbox": [
+    38880,
+    36864,
+    38912,
+    37376
+   ],
+   "centre": [
+    38896,
+    37120
    ],
    "walled": 0.53,
    "liquid": 0.0,

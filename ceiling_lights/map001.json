@@ -1,5 +1,6 @@
 {
  "map": 1,
+ "mission": 1,
  "rooms": [
   {
    "id": "C282",
@@ -6172,7 +6173,419 @@
    "kind": "neon",
    "lights": [],
    "skip": "small"
+  },
+  {
+   "id": "C10256",
+   "name": "Salle de repos",
+   "floor_z": 96,
+   "ceiling": 96,
+   "area": 3801,
+   "bbox": [
+    57344,
+    39936,
+    59360,
+    42176
+   ],
+   "centre": [
+    58316,
+    41024
+   ],
+   "walled": 0.85,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     57840,
+     40496,
+     256
+    ],
+    [
+     58864,
+     40464,
+     256
+    ],
+    [
+     57840,
+     41616,
+     256
+    ]
+   ]
+  },
+  {
+   "id": "C10295",
+   "name": "Salle de contrôle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 3295,
+   "bbox": [
+    54272,
+    47104,
+    56288,
+    49120
+   ],
+   "centre": [
+    55270,
+    48155
+   ],
+   "walled": 0.86,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [
+    [
+     54800,
+     47632,
+     160
+    ],
+    [
+     55792,
+     47600,
+     160
+    ],
+    [
+     54768,
+     48624,
+     160
+    ],
+    [
+     55792,
+     48624,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C10289",
+   "name": "Entrepôt",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 2038,
+   "bbox": [
+    59328,
+    45024,
+    60384,
+    47072
+   ],
+   "centre": [
+    59873,
+    46045
+   ],
+   "walled": 0.9,
+   "liquid": 0.31,
+   "kind": "sodium",
+   "lights": [
+    [
+     59856,
+     45520,
+     160
+    ],
+    [
+     59856,
+     46256,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C10358",
+   "name": "Entrepôt",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 1913,
+   "bbox": [
+    55296,
+    54240,
+    56256,
+    56288
+   ],
+   "centre": [
+    55777,
+    55261
+   ],
+   "walled": 0.96,
+   "liquid": 0.0,
+   "kind": "sodium",
+   "lights": [
+    [
+     55760,
+     54736,
+     160
+    ],
+    [
+     55760,
+     55760,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C10133",
+   "name": "Infirmerie",
+   "floor_z": 96,
+   "ceiling": 96,
+   "area": 1792,
+   "bbox": [
+    56320,
+    25600,
+    57312,
+    27584
+   ],
+   "centre": [
+    56816,
+    26627
+   ],
+   "walled": 0.92,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     56816,
+     26096,
+     256
+    ],
+    [
+     56816,
+     27088,
+     256
+    ]
+   ]
+  },
+  {
+   "id": "C10131",
+   "name": "Couloir",
+   "floor_z": 96,
+   "ceiling": 96,
+   "area": 1412,
+   "bbox": [
+    55232,
+    24800,
+    57312,
+    25536
+   ],
+   "centre": [
+    56283,
+    25157
+   ],
+   "walled": 0.83,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [
+    [
+     55760,
+     25168,
+     256
+    ],
+    [
+     56784,
+     25168,
+     256
+    ]
+   ]
+  },
+  {
+   "id": "C10320",
+   "name": "Salle de contrôle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 1300,
+   "bbox": [
+    54784,
+    49152,
+    56288,
+    50144
+   ],
+   "centre": [
+    55609,
+    49667
+   ],
+   "walled": 0.94,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [
+    [
+     55536,
+     49648,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C10161",
+   "name": "Entrepôt",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 912,
+   "bbox": [
+    45056,
+    29696,
+    46048,
+    30656
+   ],
+   "centre": [
+    45560,
+    30172
+   ],
+   "walled": 1.0,
+   "liquid": 0.0,
+   "kind": "sodium",
+   "lights": [
+    [
+     45552,
+     30160,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C10297",
+   "name": "Infirmerie",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 872,
+   "bbox": [
+    56320,
+    47104,
+    57312,
+    48064
+   ],
+   "centre": [
+    56838,
+    47607
+   ],
+   "walled": 0.91,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     56816,
+     47568,
+     160
+    ]
+   ]
+  },
+  {
+   "id": "C10378",
+   "name": "Réserve",
+   "floor_z": 96,
+   "ceiling": 96,
+   "area": 842,
+   "bbox": [
+    51200,
+    58368,
+    52160,
+    59328
+   ],
+   "centre": [
+    51684,
+    58874
+   ],
+   "walled": 0.83,
+   "liquid": 0.0,
+   "kind": "sodium",
+   "lights": [
+    [
+     51664,
+     58832,
+     256
+    ]
+   ]
+  },
+  {
+   "id": "C10272",
+   "name": "Salle du téléporteur",
+   "floor_z": 96,
+   "ceiling": 96,
+   "area": 825,
+   "bbox": [
+    57344,
+    43008,
+    58336,
+    43968
+   ],
+   "centre": [
+    57841,
+    43522
+   ],
+   "walled": 0.97,
+   "liquid": 0.0,
+   "kind": "neon",
+   "lights": [
+    [
+     57840,
+     43472,
+     256
+    ]
+   ]
+  },
+  {
+   "id": "C10369",
+   "name": "Vestiaire",
+   "floor_z": 96,
+   "ceiling": 96,
+   "area": 759,
+   "bbox": [
+    53248,
+    57344,
+    54208,
+    58240
+   ],
+   "centre": [
+    53759,
+    57811
+   ],
+   "walled": 0.93,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [
+    [
+     53712,
+     57776,
+     256
+    ]
+   ]
+  },
+  {
+   "id": "C10125",
+   "name": "Salle",
+   "floor_z": 0,
+   "ceiling": 96,
+   "area": 256,
+   "bbox": [
+    35840,
+    24000,
+    36352,
+    24512
+   ],
+   "centre": [
+    36096,
+    24256
+   ],
+   "walled": 1.0,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": []
+  },
+  {
+   "id": "C10240",
+   "name": "Salle",
+   "floor_z": 96,
+   "ceiling": 96,
+   "area": 256,
+   "bbox": [
+    33216,
+    36288,
+    33728,
+    36800
+   ],
+   "centre": [
+    33472,
+    36544
+   ],
+   "walled": 1.0,
+   "liquid": 0.0,
+   "kind": "warm",
+   "lights": [],
+   "skip": "small",
+   "note": "recoin derrière une rambarde, à peine vu"
   }
- ],
- "mission": 1
+ ]
 }
