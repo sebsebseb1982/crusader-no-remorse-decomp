@@ -274,12 +274,13 @@ A wrong mapping is fixed with SDL's own `SDL_GAMECONTROLLERCONFIG` variable (or 
 The original's keys are fixed. The port lets the player move each action of play to another key or to a mouse button.
 
 ### 2b.1 Actions
-The screen lists 26 actions, each with one input (a key or a mouse button):
+The screen lists 27 actions, each with one input (a key or a mouse button):
 - the moves: forward, backward, turn left, turn right;
 - fire;
 - the original's three modifiers: SHIFT / MAJ (run), CTRL (roll, kneel), ALT (step aside, walk while aiming);
 - the combinations: run (Shift + up), roll left / right (Ctrl + left / right), step left / right (Alt + left / right), kneel or stand (Ctrl + down), front roll (Ctrl + up);
-- jump, previous / next weapon, previous / next item, use item, medical kit, select object, enter, flashlight, detonate bomb.
+- jump, previous / next weapon, previous / next item, use item, medical kit, select object, enter, flashlight, detonate bomb;
+- original display: switches between the original display and the enhanced one (section 11), on F3 by default.
 
 ### 2b.2 Defaults and unbound inputs
 - By default each action is on its original key, and the combinations are on nothing: they work with the keys of their parts, as in the original. Their row shows those keys ("CTRL + LEFT ARROW"), following the modifier and the arrow wherever they are bound.
@@ -299,7 +300,7 @@ The screen lists 26 actions, each with one input (a key or a mouse button):
 - **Binding**: clicking an action's value, or pressing Enter on it, makes the screen wait (PRESS A KEY...).
   - The next key or mouse button (left, right, middle, side buttons) is bound. It does not reach the game.
   - The action the input was on loses it (an input does one thing).
-  - Escape or **10 seconds** without input cancel the wait, so Escape cannot be bound. F11, F12 and Alt+Enter keep their roles (performance overlay, original display, fullscreen).
+  - Escape or **10 seconds** without input cancel the wait, so Escape cannot be bound. F11 and Alt+Enter keep their roles (performance overlay, fullscreen).
 - **Delete** unbinds the focused action.
 - "Defaults" restores the original keys.
 - The focused row is kept while the Enhancements window stays open.
@@ -809,7 +810,7 @@ The original keypad (door and chest codes) only works with the mouse or the numb
 ## 11. Window, fullscreen, mouse and picture
 
 - **Alt+Enter**, at any time: switches between window and desktop fullscreen. The key is not passed to the game.
-- **F12**, at any time: switches between the original display and the enhanced one, a before / after. The original display hides the picture's enhancements: sharp pixels (no smooth scaling), unlit (no 3D lighting), the crosshair and the target marker are back (no laser sight), and the impact and blood marks, the casings and the glass debris are not drawn. Their settings stay as they are and they keep running unseen: F12 again shows the marks and casings left meanwhile. The view's size (native resolution, zoom), the camera (following the player or not) and the gameplay enhancements (controls, precise aim, leaking barrels, autosave, fixes...) are not affected. "ORIGINAL DISPLAY" / "AFFICHAGE ORIGINAL" or "ENHANCED DISPLAY" / "AFFICHAGE AMELIORE" shows 2 s in the top left corner. Not saved: the game always starts with the enhanced display (`--original` starts with the original one). The key is not passed to the game, and cannot be bound.
+- **F3**, at any time: switches between the original display and the enhanced one, a before / after. The original display hides the picture's enhancements: sharp pixels (no smooth scaling), unlit (no 3D lighting), the crosshair and the target marker are back (no laser sight), and the impact and blood marks, the casings and the glass debris are not drawn. Their settings stay as they are and they keep running unseen: F3 again shows the marks and casings left meanwhile. The view's size (native resolution, zoom), the camera (following the player or not) and the gameplay enhancements (controls, precise aim, leaking barrels, autosave, fixes...) are not affected. "ORIGINAL DISPLAY" / "AFFICHAGE ORIGINAL" or "ENHANCED DISPLAY" / "AFFICHAGE AMELIORE" shows 2 s in the top left corner. Not saved: the game always starts with the enhanced display (`--original` starts with the original one). The key is not passed to the game. It can be moved on the keyboard and mouse screen (section 2b): like every binding, the new input works in play only, and F3 keeps switching unless given to another action. It was F12 at first, Steam's screenshot key (GitHub issue #51).
 - The choice is remembered: Alt+Enter writes `fullscreen=true` in `CRUSADER.CFG` (and removes it when back in a window), and the next start opens the same way.
 - `--fullscreen` starts in fullscreen, without changing the remembered choice.
 - The window is resizable. Title: "Crusader: No Remorse — DECOMP". The game has its own icon (`src/game/res/crusader.ico`, a Windows resource).
@@ -945,7 +946,7 @@ The original reads much of its data from the CD and needs it in the drive. The p
   - `--menu`, `--menu-load`, `--menu-credits`, `--menu-options`, `--menu-gamepad`, `--menu-new`, `--movie NAME`, `--movie-overlay NAME`;
   - `--debug-title`: diagnostics in the window title (FPS, processes, missing intrinsics…).
   - `--perf`: the performance overlay from the start (F11 in play; section 7d).
-  - `--original`: the original display from the start (F12 in play; section 11), also for `--png` pictures.
+  - `--original`: the original display from the start (F3 in play; section 11), also for `--png` pictures.
   - `--offline`: no update notice nor news for this run; `--check-online`: fetches them, prints what the menu would show and exits; `--online-from DIR` (with `--online-ask`, `--menu-news`): reads `DIR/release.json` and `DIR/news.json` instead of the network (section 12c). `--port-version V`: the program believes it is version V (to test the update notice and the install with `--online-from`, whose DIR then also holds the release's archive and `SHA256SUMS`, found by name); `--install-update DIR`: installs the latest release from the network into the folder DIR, prints the steps and exits.
 - Bundled tools: `shapeview`, `mapview` (shape and map viewers), `shapedump`, `sortcheck`, `ucsmoke` (runs the scripts of every map and reports missing intrinsics), `useprobe`, `diffcheck` (runs the original routines in an emulator and compares them with the port).
 
@@ -996,7 +997,7 @@ The original reads much of its data from the CD and needs it in the drive. The p
 | `padmap` | see section 2.4 | controller config ≠ default. 24 comma-separated action numbers; `-1` = default role; values clamped |
 | `padaim` | 3, clamped to 1..5 | same |
 | `paddeadzone` | 2, clamped to 0..4 | same |
-| `keymap` | the original keys (section 2b) | keyboard and mouse bindings ≠ default. 26 comma-separated inputs, in the screen's order: a key's set 1 scancode (+ 128 for an E0 key), 256 + n for mouse button n, 0 for none; other values give 0 |
+| `keymap` | the original keys (section 2b) | keyboard and mouse bindings ≠ default. 27 comma-separated inputs, in the screen's order: a key's set 1 scancode (+ 128 for an E0 key), 256 + n for mouse button n, 0 for none; other values give 0 |
 
 The old `padbuttons` key, from an earlier format, is removed on write.
 

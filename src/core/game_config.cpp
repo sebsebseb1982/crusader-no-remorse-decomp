@@ -185,12 +185,18 @@ GameConfig GameConfig::parse(std::string_view text) {
         else if (key == "paddeadzone") c.pad.dead_zone = std::clamp(number(value), 0, PadSettings::kDeadZoneLevels - 1);
         else if (key == "keymap") {
             std::string_view rest = value;
-            for (int& in : c.keys.inputs) {
-                if (rest.empty()) break;
+            std::size_t read = 0;
+            for (; read < c.keys.inputs.size() && !rest.empty(); ++read) {
                 const auto comma = rest.find(',');
                 const int input = number(rest.substr(0, comma));
-                in = is_key_input(input) || is_mouse_input(input) ? input : kInputNone;
+                c.keys.inputs[read] = is_key_input(input) || is_mouse_input(input) ? input : kInputNone;
                 rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+            }
+            // An action added since the file was written: not on its default
+            // input if the player had given that one to another action.
+            for (std::size_t a = read; a < c.keys.inputs.size(); ++a) {
+                const auto listed = c.keys.inputs.begin() + static_cast<std::ptrdiff_t>(read);
+                if (std::find(c.keys.inputs.begin(), listed, c.keys.inputs[a]) != listed) c.keys.inputs[a] = kInputNone;
             }
         }
         else if (key == "padmap") {

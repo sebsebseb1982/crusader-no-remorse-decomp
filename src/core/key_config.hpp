@@ -39,12 +39,20 @@ enum KeyActionId : int {
     kKeyRun, kKeyRollLeft, kKeyRollRight, kKeyStepLeft, kKeyStepRight, kKeyCrouch, kKeyFrontRoll,
     kKeyJump, kKeyPrevWeapon, kKeyNextWeapon, kKeyPrevItem, kKeyNextItem, kKeyUseItem, kKeyMedkit,
     kKeySelect, kKeyConfirm, kKeyFlashlight, kKeyDetonate,
+    // Port addition: the original display / the enhanced one
+    // (Game::toggle_original_view).
+    kKeyOriginalView,
     kKeyActionCount,
 };
 
+// F3, the key of the original display / the enhanced one: free in the
+// original. Game::key takes it for itself. (Not F12, Steam's screenshot key:
+// GitHub issue #51.)
+constexpr std::uint8_t kScOriginalView = 0x3D;
+
 // The keys they send: those of the controller's actions (the same labels),
-// and the original's three modifiers, Shift (run), Ctrl (roll, kneel) and Alt
-// (step aside, aim while walking).
+// the original's three modifiers, Shift (run), Ctrl (roll, kneel) and Alt
+// (step aside, aim while walking), and the port's own F3.
 constexpr std::array<PadAction, kKeyActionCount> kKeyActions = {{
     kPadActions[kPadForward],
     kPadActions[kPadBackward],
@@ -72,6 +80,7 @@ constexpr std::array<PadAction, kKeyActionCount> kKeyActions = {{
     kPadActions[kPadConfirm],
     kPadActions[kPadFlashlight],
     kPadActions[kPadDetonate],
+    {"ORIGINAL DISPLAY", kScOriginalView, false, 0},
 }};
 
 // The action of `modifier` (a PadAction's modifier scancode), -1 for none.

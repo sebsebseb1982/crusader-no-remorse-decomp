@@ -668,8 +668,8 @@ void test_transformers_broken_together(const std::filesystem::path& data) {
     CHECK(!shared_stays && !far_stays);
 }
 
-// Port addition (F12, Game::toggle_original_view): the original display and
-// back. The 3D lighting stops showing, its setting stays on, and F12 again
+// Port addition (F3, Game::toggle_original_view): the original display and
+// back. The 3D lighting stops showing, its setting stays on, and F3 again
 // shows it lit; the smoke it keeps is not lost.
 void test_original_view(const std::filesystem::path& data) {
     Game game(data, test_saves(data));
@@ -684,10 +684,10 @@ void test_original_view(const std::filesystem::path& data) {
         return game.render_lit(screen, argb);
     };
     const bool enhanced_lit = lit();
-    game.toggle_original_view();
+    press(game, kScOriginalView, false);
     const bool original_lit = lit();
     const bool kept = game.config().lighting && game.config().follow_player && game.original_view();
-    game.toggle_original_view();
+    press(game, kScOriginalView, false);
     const bool back_lit = lit();
     std::printf("original view: lit %d, original %d, back %d, settings kept %d\n", enhanced_lit, original_lit,
                 back_lit, kept);

@@ -26,7 +26,7 @@
 // instead of a slot.
 // --perf shows the performance overlay from the start (F11 switches it in
 // play): where a frame's time goes, the 3D lighting's part step by step.
-// --original shows the original display (F12 switches it in play: the
+// --original shows the original display (F3 switches it in play: the
 // display enhancements hidden, Game::toggle_original_view).
 // Self-update (core/self_update.hpp): the update line of the main menu installs
 // the new version and restarts the game. --port-version V makes the program
@@ -383,7 +383,7 @@ int main(int argc, char** argv) {
     bool lighting = false;  // --lighting: the 3D lighting on for this run (GameConfig::lighting)
     bool cpu_lighting = false;  // --cpu-lighting: the 3D lighting on the processor, not the GPU
     bool perf = false;          // --perf: the performance overlay shown from the start (F11 switches it)
-    bool original_view = false; // --original: the original display (F12 in play), for before / after pictures
+    bool original_view = false; // --original: the original display (F3 in play), for before / after pictures
     bool laurie = false;
     double gamma = 1.0;
     std::int32_t scroll_x = 0, scroll_y = 0;
@@ -784,12 +784,6 @@ int main(int argc, char** argv) {
                 // F11: the performance overlay on / off, not sent to the game.
                 if ((ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP) && ev.key.keysym.scancode == SDL_SCANCODE_F11) {
                     if (ev.type == SDL_KEYDOWN && !ev.key.repeat) perf = !perf;
-                    continue;
-                }
-                // F12: the original display / the enhanced one (a before /
-                // after), not sent to the game.
-                if ((ev.type == SDL_KEYDOWN || ev.type == SDL_KEYUP) && ev.key.keysym.scancode == SDL_SCANCODE_F12) {
-                    if (ev.type == SDL_KEYDOWN && !ev.key.repeat) game.toggle_original_view();
                     continue;
                 }
                 // Alt+Enter: fullscreen on / off, not sent to the game; the

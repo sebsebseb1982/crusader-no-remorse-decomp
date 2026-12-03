@@ -124,10 +124,10 @@ public:
     // The floppy disk is on screen.
     bool autosave_icon_shown() const { return autosave_icon_us_ > 0; }
 
-    // Port addition (F12, a before / after): the game drawn as the original
+    // Port addition (F3 by default, a before / after): the game drawn as the original
     // draws it, the picture's enhancements (smooth scaling, 3D lighting,
     // laser sight, impact and blood marks, casings, glass debris) hidden but
-    // kept switched on and running, so that F12 again shows them as they
+    // kept switched on and running, so that F3 again shows them as they
     // are. Not saved; the settings (GameConfig) are not changed. The view's
     // size (native resolution, zoom), the camera and the gameplay
     // enhancements (controls, precise aim, leaking barrels, fixes...) stay as
@@ -611,7 +611,7 @@ private:
     std::uint32_t autosave_give_up_ = 0;
     bool run_toggled_ = false;         // GameConfig::toggle_run: running is switched on
     std::uint32_t autosave_icon_us_ = 0;  // what is left of the floppy disk's display
-    bool original_view_ = false;          // F12: the display enhancements hidden (toggle_original_view)
+    bool original_view_ = false;          // F3: the display enhancements hidden (toggle_original_view)
     std::uint32_t view_label_us_ = 0;     // what is left of the display of its label
     std::vector<std::uint8_t> floppy_;    // its palette indices (0xFF: transparent), built when first drawn
     int pending_load_ = 0;             // save to load at the next update (1-based)

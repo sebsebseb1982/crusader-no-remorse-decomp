@@ -219,7 +219,7 @@ constexpr std::uint16_t kTriggerDoorShapes[] = {
     0x3F8, 0x3FF, 0x400, 0x415, 0x428, 0x43F, 0x440, 0x46A, 0x46B, 0x46C, 0x4D8, 0x53B, 0x53C, 0x53D,
     0x53E};
 constexpr int kFloppyScale = 2, kFloppyMargin = 8;
-// F12's label (Game::toggle_original_view): 2 s, in the main menu's version font.
+// The label of Game::toggle_original_view (F3): 2 s, in the main menu's version font.
 constexpr std::uint32_t kViewLabelUs = 2'000'000;
 constexpr int kViewLabelFont = 7;
 
@@ -625,7 +625,14 @@ void Game::key_input(int input) {
     else if (screen_) screen_->key_input(input);
 }
 
+// @orig none: the platform's key events into the keyboard queue (and the port's F3)
 void Game::key(std::uint8_t scancode, bool extended, bool pressed, std::uint16_t flags, std::uint8_t ascii) {
+    // Port addition: F3, or the input bound to it (platform/key_remap.hpp):
+    // the original display / the enhanced one, at any time.
+    if (scancode == kScOriginalView && !extended) {
+        if (pressed) toggle_original_view();
+        return;
+    }
     keyboard_.key(scancode, extended, pressed, flags, ascii, kernel_->ticks());
 }
 
@@ -989,17 +996,17 @@ void Game::draw_autosave_icon(Surface8& screen) {
     }
 }
 
-// @orig none: port addition (F12, original view)
+// @orig none: port addition (F3, original view)
 void Game::toggle_original_view() {
     original_view_ = !original_view_;
     view_label_us_ = kViewLabelUs;
 }
 
-// The label of the view F12 just switched to, in the screen's top left
+// The label of the view just switched to, in the screen's top left
 // corner, for a moment: the main menu's version font (it has its own
 // colours, so it is drawn on a scratch surface), in the palette's nearest
 // white over a black shadow.
-// @orig none: port addition (F12, original view)
+// @orig none: port addition (F3, original view)
 void Game::draw_view_label(Surface8& screen) const {
     if (view_label_us_ == 0 || !world_) return;
     const std::string_view text = original_view_ ? tr("ORIGINAL DISPLAY") : tr("ENHANCED DISPLAY");
@@ -1705,7 +1712,7 @@ void Game::on_key(const GameKeyEvent& e) {
     // Port addition (GameConfig::flashlight): with the 3D lighting, L (no
     // Ctrl or Alt: Ctrl+L is a cheat) switches the Silencer's lamp, the same
     // setting as the option. The original gives L nothing to do (nor the
-    // original display, F12, which hides the lighting).
+    // original display, F3, which hides the lighting).
     if (config_.lighting && !original_view_ && e.scancode == 0x26 && !e.extended && !(e.flags & (kCtrl | kAlt))) {
         if (e.pressed && e.count <= 1) {
             config_.flashlight = !config_.flashlight;
@@ -2446,7 +2453,7 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     const GameState& s = world_->state;
     // Port addition: the pieces of the glass piles, drawn among the items.
     DisplayExtras glass;
-    // F12 (toggle_original_view): the display enhancements keep running, unseen.
+    // F3 (toggle_original_view): the display enhancements keep running, unseen.
     const bool enhanced = !original_view_;
     if (config_.glass_debris && enhanced) glass_debris_.extras(glass);
     const auto list = build_display_list(*world_, shapes_, View{s.view_left, s.view_top}, screen.width, screen.height,

@@ -335,6 +335,14 @@ void check_config() {
     check(kbad.keys.inputs[0] == 17 && kbad.keys.inputs[1] == kInputNone && kbad.keys.inputs[2] == kInputNone &&
               kbad.keys.inputs[3] == kInputNone && kbad.keys.inputs[4] == KeySettings{}.inputs[4],
           "config keys invalid inputs dropped, short list keeps defaults");
+    // Issue #51: the original display is on F3, unless a file written before
+    // that action existed (26 inputs) gave F3 to another one.
+    check(KeySettings{}.action_of(0x3D) == kKeyOriginalView, "keys original display on F3");
+    std::string before = "keymap=61";  // F3: forward
+    for (int i = 1; i < kKeyOriginalView; ++i) before += ",0";
+    const GameConfig kold = GameConfig::parse(before + "\r\n");
+    check(kold.keys.action_of(0x3D) == kKeyForward && kold.keys.inputs[kKeyOriginalView] == kInputNone,
+          "keys added action leaves a taken input");
     p.keys = KeySettings{};
     check(p.text().find("keymap") == std::string::npos, "config keys erased when back to defaults");
     check(input_label(0x11) == "W" && input_label(0x39) == "SPACE" && input_label(0xCB) == "LEFT ARROW" &&
