@@ -28,6 +28,7 @@ MIN_AREA = 160  # cells (about 400 x 400 units): smaller rooms are closets, rece
 # The liquids' shapes, by game (lighting.cpp is_liquid): No Remorse's pools,
 # strips and edges; No Regret's sludge puddles only (No Remorse's pool shapes
 # are walls there).
+SLAB = 538  # the black slab over the rooms not entered yet
 LIQUIDS_BY_GAME = {
     "remorse": {0x150, 0x59E, 0x227, 0x228, 0x5A2, 0x55A, 0x56D, 0x56E, 0x1D6, 0x539, 0x54C, 0x580, 0x15D},
     "regret": {0x15D, 0x15E, 0x15F},
@@ -86,9 +87,12 @@ def main():
             liquid[cells(r)] = True
             if r["class"] != "BLACK16" and floorz[cells(r)].max() < 0:
                 floorz[cells(r)] = r["z"]
-    # Black slabs over a floor (shape 538 at the ceiling: the game hides what
-    # is under them) and black floors: the void, no room.
-    black = [r for r in rows if 0 <= int(r["lum"]) < 12 and r["x"] - r["x_left"] >= 128]
+    # Black floors: the void, no room. The black slabs at the ceiling (shape
+    # 538 above the ground) only cover the rooms not entered yet: the eggs take
+    # them away as the Silencer comes (mission 2 hides most of its base under
+    # them; lightview --reveal leaves them out too).
+    black = [r for r in rows if 0 <= int(r["lum"]) < 12 and r["x"] - r["x_left"] >= 128
+             and not (r["shape"] == SLAB and r["z"] > 0)]
     for r in black:
         sl = cells(r)
         fz = floorz[sl]

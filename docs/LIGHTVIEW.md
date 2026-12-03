@@ -44,4 +44,5 @@ lightview data 1 --probe 480 260 --png out.png              # what shadows a pix
 lightview data 7 35206 27078 --bench 20 --png out.png       # time of a frame and of its lighting (acid lake)
 lightview data 7 35206 27078 --bench 20 --quality low --png out.png   # the same at low quality
 lightview data 1 58000 54000 --ceiling-file plan.json --png out.png   # another map file's ceiling lights
+lightview data 3 59409 38401 --reveal --png out.png          # without the black slabs over the rooms not entered yet
 ```

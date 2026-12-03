@@ -106,7 +106,7 @@ def prune(exe, data, plan):
         with tempfile.TemporaryDirectory() as tmp:
             flat = pathlib.Path(tmp) / "flat.png"
             subprocess.run([str(exe), str(data), str(plan["map"]), str(cx), str(cy), "--size", f"{w}x{h}", "--flat",
-                            "--png", str(flat)], check=True, capture_output=True)
+                            "--reveal", "--png", str(flat)], check=True, capture_output=True)
             img = np.array(Image.open(flat).convert("L"))
         keep = []
         for l in room["lights"]:
@@ -127,7 +127,7 @@ def shoot(exe, data, plan, room, ceiling_file, out_png, mission, labels=None):
     with tempfile.TemporaryDirectory() as tmp:
         lit, bare = pathlib.Path(tmp) / "lit.png", pathlib.Path(tmp) / "bare.png"
         base = [str(exe), str(data), str(plan["map"]), str(cx), str(cy), "--size", f"{w}x{h}", "--ambient", "3",
-                "--no-lamp", "--ceiling-file", str(ceiling_file)]
+                "--no-lamp", "--reveal", "--ceiling-file", str(ceiling_file)]
         subprocess.run(base + ["--png", str(lit)], check=True, capture_output=True)
         subprocess.run(base + ["--no-ceiling", "--png", str(bare)], check=True, capture_output=True)
         img = Image.open(lit).convert("RGB")

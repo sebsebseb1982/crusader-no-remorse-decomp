@@ -6,7 +6,7 @@
 //        lightview [data_dir] --save SAVEGAME_FILE [...]          a saved game, centred on the Silencer
 //        lightview [data_dir] [map] [cx cy] --png out.png [--mouse sx sy] [--drop sx sy]... [--ambient 0-4]
 //                  [--orbit yaw pitch] [--flat] [--no-shadows] [--box-shadows] [--no-bump] [--no-glow] [--no-fixtures]
-//                  [--alert] [--no-ceiling] [--ceiling-file MAP.json]
+//                  [--alert] [--no-ceiling] [--ceiling-file MAP.json] [--reveal]
 //                  [--no-lamp] [--no-smoke] [--no-liquids] [--fixed-actors] [--no-back-faces] [--normals] [--probe sx sy]...
 //                  [--puff sx sy]... [--puff-scale K] [--rocket sx sy]... [--shot TYPE] [--ticks N] [--cpu] [--size WxH] [--bench N]
 //                  [--quality low|medium|high]
@@ -172,6 +172,7 @@ int main(int argc, char** argv) {
     int shot = -1;  // --shot: the Silencer fires this fire type (its muzzle flash)
     std::filesystem::path save;
     std::filesystem::path ceiling_file;
+    bool reveal = false;  // --reveal: without the black slabs that cover the rooms not entered yet
     std::optional<Camera> forced;
     View3D v;
     std::vector<std::string> pos;
@@ -200,6 +201,7 @@ int main(int argc, char** argv) {
         else if (arg("--alert")) alert = true;
         else if (arg("--no-ceiling")) v.ceiling = false;
         else if (arg("--ceiling-file") && i + 1 < argc) ceiling_file = argv[++i];
+        else if (arg("--reveal")) reveal = true;
         else if (arg("--no-lamp")) v.opt.player_lamp = false;
         else if (arg("--no-smoke")) v.opt.smoke = false;
         else if (arg("--no-liquids")) v.opt.liquids = false;
@@ -263,6 +265,16 @@ int main(int argc, char** argv) {
             auto w = std::make_unique<World>(typeflags);
             w->load_fixed_map(fixed, m);
             w->expand_glob_eggs(globs);
+            if (reveal) {
+                // The black slabs (shape 538) laid over the rooms the Silencer
+                // has not entered yet: the eggs take them away as he comes
+                // (mission 2 hides most of its base under them).
+                std::vector<ObjId> slabs;
+                w->for_each([&](const Item& it) {
+                    if (it.shape == 538 && it.z > 0) slabs.push_back(it.id);
+                });
+                for (ObjId id : slabs) w->destroy(id);
+            }
             return w;
         };
         std::unique_ptr<World> world;

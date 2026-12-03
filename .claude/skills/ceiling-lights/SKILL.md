@@ -74,5 +74,5 @@ python tools/lights/plan_map.py ceiling_lights/map$NNN.json $S/plan$M.json.lab.n
 
 ## Data differences worth knowing
 
-- No Remorse: floors are flat LAND tiles; black slabs (shape 538) cap hidden areas; liquids are pools, canals and their edges (big radioactive rooms).
+- No Remorse: floors are flat LAND tiles; black slabs (shape 538 above the ground) cover the rooms not entered yet and the game removes them as the Silencer comes: the planner ignores them and the screenshots are taken with `lightview --reveal` (without it, such rooms are black); liquids are pools, canals and their edges (big radioactive rooms).
 - No Regret: floors are flat SOLID tiles; a machinery roof (shapes 1593/1594, 942) lies at z 96 and 192 round every room (the planner keeps the lowest floor and calls stretches with nothing above `roof`); its only liquids are the sludge puddles 0x15D..0x15F. The lamps light No Regret's maps only (`Game::render_lit` checks `!world.remorse()`).
