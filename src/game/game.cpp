@@ -2382,10 +2382,42 @@ bool Game::render_laser(const Surface8& screen, std::vector<std::uint32_t>& argb
     return true;
 }
 
+// The muzzle of the player's weapon `weapon`, drawn with its anchor at (x, y)
+// (view pixels): the weapon's pixel farthest in the direction the player
+// faces, on the screen. In the world, the muzzle of the firing frame
+// (Item::I_fireWeapon's start of a shot), moved at its height to show there:
+// the shot's muzzle is rounded to 16 units, some 10 pixels off the barrel.
+// @orig none: port lighting (smoke)
+std::optional<Game::GunTip> Game::drawn_gun_tip(const ShapeFrame& weapon, int x, int y) const {
+    const int dir = world_->npc_direction(1) & 0xF;
+    const auto muzzle = shot_muzzle(*world_, anims_, 1, dir);
+    const Item* player = world_->get(1);
+    if (!muzzle || !player) return std::nullopt;
+    // The direction on the screen (render.hpp: sx = (x - y) / 2, sy = (x + y) / 4).
+    const int vx = (kDirectionDx[dir] - kDirectionDy[dir]) * 2, vy = kDirectionDx[dir] + kDirectionDy[dir];
+    int best = 0, bx = -1, by = -1;
+    for (int fy = 0; fy < weapon.height; ++fy) {
+        for (int fx = 0; fx < weapon.width; ++fx) {
+            if (weapon.pixel(fx, fy) < 0) continue;
+            const int along = fx * vx + fy * vy;
+            if (bx < 0 || along > best) best = along, bx = fx, by = fy;
+        }
+    }
+    if (bx < 0) return std::nullopt;
+    GunTip tip{x - weapon.xoff + bx, y - weapon.yoff + by, {}};
+    const World::Point at = world_->location(*player);
+    const World::Point m{at.x + muzzle->x, at.y + muzzle->y, at.z + muzzle->z};
+    const GameState& s = world_->state;
+    const int dsx = tip.sx - ((m.x - m.y) / 2 - s.view_left), dsy = tip.sy - ((m.x + m.y) / 4 - m.z - s.view_top);
+    tip.at = {m.x + dsx + 2 * dsy, m.y + 2 * dsy - dsx, m.z};
+    return tip;
+}
+
 // @orig 1188:19C1
 void Game::render(Surface8& screen, RenderStats* stats) {
     if (lighting_) lighting_->forget();
     laser_world_layer_.clear();
+    gun_tip_.reset();
     // A screen larger than 640 x 480 (native resolution) shows more of the
     // scene around the camera; everything else stays 640 x 480, centred.
     const bool large = screen.width >= kScreenWidth && screen.height >= kScreenHeight &&
@@ -2502,7 +2534,9 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
             if (!piece || (piece->shape == 0 && piece->frame == 0)) return;
             const Shape* shape = shapes_.get(piece->shape);
             if (!shape || piece->frame >= shape->frames().size()) return;
-            shape->frames()[piece->frame].draw(surface, d.sx + piece->dx, d.sy + piece->dy, false);
+            const ShapeFrame& frame = shape->frames()[piece->frame];
+            frame.draw(surface, d.sx + piece->dx, d.sy + piece->dy, false);
+            gun_tip_ = drawn_gun_tip(frame, d.sx + piece->dx, d.sy + piece->dy);
         }();
         if (casings) casings_.draw(surface, d, damage_marks_);
     };
@@ -2515,6 +2549,8 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
             lighting_ = std::make_unique<WorldLighting>(shapes_, xform_, &anims_);
             lighting_->set_gpu(lighting_gpu_);
         }
+        lighting_->set_gun_tips(gun_tip_ ? std::vector<std::pair<ObjId, World::Point>>{{1, gun_tip_->at}}
+                                         : std::vector<std::pair<ObjId, World::Point>>{});
         lighting_->capture(*world_, list, screen, s.view_left, s.view_top, palette(), lighting_options(config_),
                            kernel_->ticks());
         if (leaks) {

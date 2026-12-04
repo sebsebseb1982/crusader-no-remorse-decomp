@@ -4178,6 +4178,117 @@ Pid fire_from_muzzle(Game& game, ObjId shooter, int dir, int fire_type, bool aim
     return fire_weapon(game.kernel(), w, game.animations(), shooter, m.x, m.y, m.z, dir, fire_type, aim);
 }
 
+// Port lighting (smoke): a firearm's barrel heats up with a long burst, and
+// once the player stops firing, a thread as thin as a cigarette's rises from
+// the muzzle of the weapon as drawn (WPNOVLAY.DAT), whatever the direction,
+// until it cools down; never while firing, never after a short burst, never
+// from an energy weapon. Save 13 (the shotgun): a real shot in the
+// direction, then the burst at 6 shots a second (10 frames apart).
+void test_hot_barrel_smoke(const std::filesystem::path& data) {
+    constexpr float kThread = 4;  // the noise feature of the thread's puffs
+    struct Run {
+        int fire_type;
+        int shots;
+        bool smokes;
+        int dir;  // -1: as the save has it
+    };
+    std::vector<Run> runs{{0xB, 16, true, -1}, {1, 16, true, -1}, {0xB, 8, false, -1}, {5, 16, false, -1}};
+    // The first run, drawn all along, checks that it smokes only once stopped.
+    for (int dir = 0; dir < 16; dir += 2) runs.push_back({0xB, 16, true, dir});
+    bool first = true;
+    for (const Run& run : runs) {
+        Game game(data, test_saves(data));
+        game.config().lighting = true;
+        game.config().volumetric_smoke = true;
+        game.load_save(13);
+        World& w = game.world();
+        Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+        std::vector<std::uint32_t> argb;
+        auto frame = [&] {
+            game.update(kFrameUs);
+            game.render(screen);
+            game.render_lit(screen, argb);
+        };
+        const auto threads = [&] {
+            std::vector<PuffState> out;
+            for (const PuffState& p : game.lighting()->puffs_shown())
+                if (p.feature == kThread) out.push_back(p);
+            return out;
+        };
+        // In guard, facing the direction: a real shot there.
+        settle(game);
+        if (run.dir >= 0) w.npc_record(1)[npc::kDirection] = static_cast<std::uint8_t>(run.dir);
+        const int before = game.shots_fired();
+        game.key(0x39, false, true, 0, ' ');
+        for (int f = 0; f < 300 && game.shots_fired() == before; ++f) game.update(kFrameUs);
+        game.key(0x39, false, false, 0, 0);
+        settle(game);
+        const int dir = w.npc_direction(1) & 0xF;
+        CHECK(run.dir < 0 || dir == run.dir);
+        frame();  // the lighting is made at the first lit frame
+        // The first run is drawn all along; the others (lit frames are slow)
+        // only the last half second before the check.
+        bool while_firing = false;
+        for (int shot = 0; shot < run.shots; ++shot) {
+            fire_from_muzzle(game, 1, dir, run.fire_type, false);
+            for (int f = 0; f < 10; ++f) {
+                if (!first) {
+                    game.update(kFrameUs);
+                    continue;
+                }
+                frame();
+                while_firing = while_firing || !threads().empty();
+            }
+        }
+        // Stopped: 3 seconds on, the thread from the muzzle as drawn.
+        for (int f = 0; f < 60 * 3; ++f) {
+            if (first || f >= 60 * 3 - 30) frame();
+            else game.update(kFrameUs);
+        }
+        const auto stopped = threads();
+        const auto& tip = game.gun_tip();
+        float miss = -1, top = 0;
+        const GameState& s = w.state;
+        const PuffState* youngest = nullptr;
+        for (const PuffState& p : stopped) {
+            if (!youngest || p.time < youngest->time) youngest = &p;
+            if (tip) top = std::max(top, (p.centre.z - tip->at.z * kLightZScale) / kLightZScale);
+        }
+        if (youngest && tip) {
+            const float sx = (youngest->centre.x - youngest->centre.y) * 0.25f - s.view_left;
+            const float sy = (youngest->centre.x + youngest->centre.y) * 0.125f - youngest->centre.z / kLightZScale -
+                             s.view_top;
+            miss = std::hypot(sx - tip->sx, sy - tip->sy);
+        }
+        if (const char* out = std::getenv("TRAIL_SHOTS")) {
+            std::vector<std::uint8_t> rgb(argb.size() * 3);
+            for (std::size_t i = 0; i < argb.size(); ++i) {
+                rgb[i * 3] = std::uint8_t(argb[i] >> 16), rgb[i * 3 + 1] = std::uint8_t(argb[i] >> 8);
+                rgb[i * 3 + 2] = std::uint8_t(argb[i]);
+            }
+            write_png_rgb(std::filesystem::path(out) / ("hot-barrel-" + std::to_string(run.fire_type) + "-" +
+                                                        std::to_string(run.shots) + "-dir" + std::to_string(dir) +
+                                                        ".png"),
+                          screen.width, screen.height, rgb.data());
+        }
+        std::printf("hot barrel: fire type %d, %d shots, direction %d: smoke while firing %d; stopped: %zu puffs, "
+                    "youngest %.1f px from the muzzle drawn at %d,%d, up to %.0f above\n",
+                    run.fire_type, run.shots, dir, while_firing, stopped.size(), miss, tip ? tip->sx : -1,
+                    tip ? tip->sy : -1, top);
+        CHECK(!while_firing && tip.has_value());
+        if (run.smokes) CHECK(!stopped.empty() && miss >= 0 && miss < 3 && (!first || top > 10));
+        else CHECK(stopped.empty());
+        if (first) {
+            // Cooled down, long after.
+            for (int f = 0; f < 60 * 12; ++f) game.update(kFrameUs);
+            for (int f = 0; f < 10; ++f) frame();
+            std::printf("hot barrel: %zu puffs 12 s later\n", threads().size());
+            CHECK(threads().empty());
+            first = false;
+        }
+    }
+}
+
 void test_shot_kills(const std::filesystem::path& data) {
     Game game(data, test_saves(data));
     game.load_save(13);
@@ -8733,6 +8844,10 @@ int run_tests(int argc, char** argv) {
         test_camera_smoke(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--hot-barrel") {
+        test_hot_barrel_smoke(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--held-use-key-movie") {
         test_movie_ignores_held_use_key(data);
         return failures ? 1 : 0;
@@ -8988,6 +9103,7 @@ int run_tests(int argc, char** argv) {
     test_movie_ignores_held_use_key(data);
     test_transformers_broken_together(data);
     test_camera_smoke(data);
+    test_hot_barrel_smoke(data);
     test_original_view(data);
     test_mission2_final_scene(data);
     test_mission2_npc_teleport(data);

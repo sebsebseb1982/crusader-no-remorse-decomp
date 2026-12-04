@@ -200,6 +200,14 @@ public:
     void set_lighting_gpu(LightingGpu* gpu);
     // The 3D lighting (null until first switched on), for the tests.
     const WorldLighting* lighting() const { return lighting_.get(); }
+    // Port addition (smoke): the muzzle of the player's weapon as the last
+    // render drew it (WPNOVLAY.DAT), on the screen (view pixels) and in the
+    // world (usecode units); none when no weapon is drawn.
+    struct GunTip {
+        int sx, sy;
+        World::Point at;
+    };
+    const std::optional<GunTip>& gun_tip() const { return gun_tip_; }
     const BarrelLeaks& barrel_leaks() const { return barrel_leaks_; }
     const GlassDebris& glass_debris() const { return glass_debris_; }
     // Where the 640 x 480 area starts in the last rendered screen; the mouse
@@ -472,6 +480,8 @@ private:
     // laser sight shows: the beam goes under them.
     std::vector<std::uint8_t> laser_world_layer_;
     std::uint32_t fire_smoke_tick_ = 0;  // the fires' smoke is made up to this tick
+    std::optional<GunTip> gun_tip_;      // port addition (smoke), gun_tip()
+    std::optional<GunTip> drawn_gun_tip(const ShapeFrame& weapon, int x, int y) const;
     // Port addition (GameConfig::lighting), made when first switched on.
     std::unique_ptr<WorldLighting> lighting_;
     LightingGpu* lighting_gpu_ = nullptr;
