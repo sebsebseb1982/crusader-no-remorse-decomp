@@ -78,6 +78,9 @@ public:
     // takes the whole screen (more scenery around the camera) instead of the
     // original 640 x 480.
     bool native_resolution = true;
+    // Port addition (Android), written only when set: "widescreen169", original
+    // 480p vertical height in strict 16:9 widescreen (854 x 480).
+    bool widescreen_16_9 = false;
     // Port addition, written when switched off: "autosave", the game saves
     // itself (slot Game::kAutoSave) at the key moments of a mission.
     bool autosave = true;

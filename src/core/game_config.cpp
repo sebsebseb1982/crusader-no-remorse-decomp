@@ -51,9 +51,10 @@ Entry entry_of(std::string_view line) {
 // recommended settings (set_fresh_install_defaults).
 constexpr std::string_view kEnhancementKeys[] = {
     "followplayer", "directionalmove", "viewzoom", "smoothscaling", "lighting", "volumetricsmoke", "flashlight",
-    "ceilinglights", "ambientlight", "nativeresolution", "autosave", "directionalaim", "drawonaim", "preciseaim",
-    "togglerun", "impactmarks", "bloodmarks", "goremode", "casings", "barrelleaks", "glassdebris", "lasersight", "lasercolor", "remainsloot",
-    "language", "fixoriginalbugs", "vibration", "vibrationintensity", "frontroll", "crouchedsteps", "lightingquality"
+    "ceilinglights", "ambientlight", "nativeresolution", "widescreen169", "autosave", "directionalaim",
+    "drawonaim", "preciseaim", "togglerun", "impactmarks", "bloodmarks", "goremode", "casings",
+    "barrelleaks", "glassdebris", "lasersight", "lasercolor", "remainsloot", "language", "fixoriginalbugs",
+    "vibration", "vibrationintensity", "frontroll", "crouchedsteps", "lightingquality"
 };
 
 // "lightingquality": low, medium, high (GameConfig::lighting_quality).
@@ -141,6 +142,7 @@ GameConfig GameConfig::parse(std::string_view text) {
         else if (key == "ceilinglights") c.ceiling_lights = value != "false";
         else if (key == "ambientlight") c.ambient_light = std::clamp(number(value), 0, 100);
         else if (key == "nativeresolution") c.native_resolution = value != "false";
+        else if (key == "widescreen169") c.widescreen_16_9 = value == "true";
         else if (key == "autosave") c.autosave = value != "false";
         else if (key == "directionalaim") c.directional_aim = value == "true";
         else if (key == "drawonaim") c.draw_on_aim = value != "false";
@@ -231,6 +233,11 @@ void GameConfig::set_fresh_install_defaults() {
     fix_original_bugs = true;
     flashlight = false;
     view_zoom_pct = 200;
+#ifdef __ANDROID__
+    native_resolution = false;
+    widescreen_16_9 = true;
+    lighting_quality = 0;  // Low: half-res shadows and simple liquid glow on mobile GPUs
+#endif
 }
 
 // @orig 1020:0C7F
@@ -258,6 +265,8 @@ std::string GameConfig::text() const {
     out.set("smoothscaling", smooth_scaling ? "true" : "false");
     if (!native_resolution) out.set("nativeresolution", "false");
     else out.erase("nativeresolution");
+    if (widescreen_16_9) out.set("widescreen169", "true");
+    else out.erase("widescreen169");
     if (!autosave) out.set("autosave", "false");
     else out.erase("autosave");
     out.set("directionalaim", directional_aim ? "true" : "false");

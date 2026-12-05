@@ -141,6 +141,9 @@ public:
     const GamepadScreen* gamepad() const { return pad_.get(); }
     const KeyboardScreen* keyboard() const { return keys_.get(); }
     Rect row_rect(int row) const;
+    // Offers the third 16:9 (854 x 480) state on Native Resolution (Android).
+    static void set_widescreen_option(bool on);
+    static bool widescreen_option();
 
 private:
     void activate(int row);
@@ -157,6 +160,7 @@ private:
     std::unique_ptr<GamepadScreen> pad_;
     int keys_focus_ = 0;
     std::unique_ptr<KeyboardScreen> keys_;
+    static bool widescreen_option_;
 };
 
 }  // namespace crusader

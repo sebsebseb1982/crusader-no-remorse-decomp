@@ -505,6 +505,7 @@ LightingQualityParams lighting_quality_params(LightingQuality quality) {
         q.smoke_steps = 4;
         q.smoke_octaves = 2;
         q.half_res_shadows = true;
+        q.simple_liquid_glow = true;
         break;
     case LightingQuality::kMedium: break;
     case LightingQuality::kHigh:
@@ -532,9 +533,15 @@ float smoke_noise(const Vec3& p, float seed, float t, float feature, int octaves
 }
 
 // @orig none: port lighting (liquids)
-float liquid_glow(const Vec3& p, float t) {
-    const float x = p.x / 170.0f + t * 0.06f, y = p.y / 170.0f - t * 0.04f, z = t * 0.12f;
-    const float n = 0.65f * value_noise(x, y, z) + 0.35f * value_noise(x * 2.1f + 5.2f, y * 2.1f + 1.3f, z * 1.7f);
+float liquid_glow(const Vec3& p, float t, bool simple) {
+    float n;
+    if (simple) {
+        n = 0.5f + 0.25f * std::sin(p.x * 0.035f + t * 0.9f) * std::cos(p.y * 0.035f - t * 0.7f) +
+            0.25f * std::sin((p.x + p.y) * 0.025f + t * 1.3f);
+    } else {
+        const float x = p.x / 170.0f + t * 0.06f, y = p.y / 170.0f - t * 0.04f, z = t * 0.12f;
+        n = 0.65f * value_noise(x, y, z) + 0.35f * value_noise(x * 2.1f + 5.2f, y * 2.1f + 1.3f, z * 1.7f);
+    }
     return (0.35f + 0.9f * smoothstep(0.3f, 0.75f, n)) * (0.85f + 0.15f * std::sin(t * 1.1f));
 }
 
@@ -1850,7 +1857,8 @@ Vec3 WorldLighting::shade_point(int c, const Vec3& p, const Vec3& n, ObjId self,
     }
     Vec3 col = mul(lin_[c], light);
     if (glowing(c)) col = col + lin_[c];
-    if (liquid) col = col + mul(lin_[c], kLiquidTint) * (kLiquidGlow * liquid_glow(p, ticks_ / 60.0f));
+    if (liquid)
+        col = col + mul(lin_[c], kLiquidTint) * (kLiquidGlow * liquid_glow(p, ticks_ / 60.0f, quality_.simple_liquid_glow));
     return col;
 }
 

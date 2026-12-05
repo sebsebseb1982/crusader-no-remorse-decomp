@@ -119,6 +119,21 @@ void check_config() {
                   !GameConfig::parse(smooth.text()).smooth_scaling,
               "config smoothscaling off written");
     }
+    // "widescreen169" (port addition, Android): off by default and not written,
+    // written when set, erased when cleared.
+    {
+        GameConfig wide = GameConfig::parse("irq=7\r\n");
+        check(!wide.widescreen_16_9 && wide.text().find("widescreen169") == std::string::npos,
+              "config widescreen169 default off, not written");
+        wide.widescreen_16_9 = true;
+        check(wide.text().find("widescreen169=true") != std::string::npos &&
+                  GameConfig::parse(wide.text()).widescreen_16_9,
+              "config widescreen169 on round trip");
+        wide.widescreen_16_9 = false;
+        check(wide.text().find("widescreen169") == std::string::npos &&
+                  !GameConfig::parse(wide.text()).widescreen_16_9,
+              "config widescreen169 off erased");
+    }
     // "volumetricsmoke" (port addition): on by default, written only when off.
     {
         GameConfig smoke = GameConfig::parse("irq=7\r\n");

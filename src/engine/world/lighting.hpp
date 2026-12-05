@@ -106,6 +106,8 @@ struct LightingQualityParams {
     // GPU: the shadows found at one pixel of each 2 x 2 block, then spread to
     // the others of the same surface (the lighting itself stays per pixel).
     bool half_res_shadows = false;
+    // Faster trig approximation for liquid glow instead of 3D value noise (liquid_glow).
+    bool simple_liquid_glow = false;
 };
 LightingQualityParams lighting_quality_params(LightingQuality quality);
 
@@ -464,7 +466,8 @@ float smoke_noise(const Vec3& p, float seed, float t, float feature, int octaves
 
 // How much a liquid glows (about 0.3..1.3) at lighting-space point p at time
 // t (seconds), shared with the shaders: slow patches that drift and breathe.
-float liquid_glow(const Vec3& p, float t);
+// With `simple`, a cheaper trig formula (LightingQuality::kLow).
+float liquid_glow(const Vec3& p, float t, bool simple = false);
 
 // How much the liquid lights `ids` (all of `lights` when null) lower the
 // ambient light at lighting-space point p: the factor (kLiquidDim..1) on it.

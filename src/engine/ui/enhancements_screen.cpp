@@ -131,6 +131,12 @@ Page page_of(Entry entry) {
 
 }  // namespace
 
+bool EnhancementsScreen::widescreen_option_ = false;
+
+void EnhancementsScreen::set_widescreen_option(bool on) { widescreen_option_ = on; }
+
+bool EnhancementsScreen::widescreen_option() { return widescreen_option_; }
+
 EnhancementsScreen::EnhancementsScreen(const FontSet& fonts, GameConfig& config, int& pad_focus,
                                        std::function<void()> vibration_preview)
     : fonts_(&fonts), config_(&config), pad_focus_(&pad_focus), vibration_preview_(std::move(vibration_preview)) {}
@@ -152,11 +158,13 @@ std::span<const EnhancementsScreen::Entry> EnhancementsScreen::entries() const {
 // @orig none: port-only enhancements window
 bool EnhancementsScreen::inactive(Entry entry) const {
     // The 3D lighting's own options: without it, nothing of them is drawn.
-    return (entry == Entry::LightingQuality || entry == Entry::Smoke || entry == Entry::Flashlight ||
-            entry == Entry::CeilingLights || entry == Entry::Ambient) &&
-               !config_->lighting ||
+    return ((entry == Entry::LightingQuality || entry == Entry::Smoke || entry == Entry::Flashlight ||
+             entry == Entry::CeilingLights || entry == Entry::Ambient) &&
+            !config_->lighting) ||
            // The laser sight's colour, without it.
-           (entry == Entry::LaserColour && !config_->laser_sight);
+           (entry == Entry::LaserColour && !config_->laser_sight) ||
+           // Zoom only applies to full native resolution (not 4:3 640x480 or Android's 16:9 854x480).
+           (entry == Entry::Zoom && (!config_->native_resolution || (widescreen_option_ && config_->widescreen_16_9)));
 }
 
 // @orig none: port-only enhancements window
@@ -249,7 +257,8 @@ void EnhancementsScreen::draw(Surface8& screen) const {
             break;
         case Entry::Native:
             name = tr("NATIVE RESOLUTION");
-            on = config_->native_resolution;
+            if (widescreen_option_ && config_->widescreen_16_9) value = "16:9";
+            else on = config_->native_resolution;
             break;
         case Entry::Zoom: {
             name = tr("ZOOM");
@@ -420,7 +429,22 @@ void EnhancementsScreen::activate(int row) {
         config_->vibration_intensity = (config_->vibration_intensity + 10) % 110;
         if (vibration_preview_) vibration_preview_();
         break;
-    case Entry::Native: config_->native_resolution = !config_->native_resolution; break;
+    case Entry::Native:
+        if (widescreen_option_) {
+            // Off (640x480), 16:9 (854x480), on (native screen), off.
+            if (!config_->native_resolution && !config_->widescreen_16_9) {
+                config_->widescreen_16_9 = true;
+            } else if (config_->widescreen_16_9) {
+                config_->widescreen_16_9 = false;
+                config_->native_resolution = true;
+            } else {
+                config_->native_resolution = false;
+                config_->widescreen_16_9 = false;
+            }
+        } else {
+            config_->native_resolution = !config_->native_resolution;
+        }
+        break;
     case Entry::Zoom:
         config_->view_zoom_pct = GameConfig::next_view_zoom(config_->view_zoom_pct, config_->view_zoom_limit_pct);
         break;
@@ -482,6 +506,7 @@ void EnhancementsScreen::key(std::uint16_t code) {
         return;
     }
     if (closed_) return;
+    const bool on_native = widescreen_option_ && row_of(Entry::Native) == focus_;
     const bool on_intensity = row_of(Entry::VibrationIntensity) == focus_;
     const bool on_ambient = row_of(Entry::Ambient) == focus_ && !inactive(Entry::Ambient);
     const bool on_quality = row_of(Entry::LightingQuality) == focus_ && !inactive(Entry::LightingQuality);
@@ -498,6 +523,15 @@ void EnhancementsScreen::key(std::uint16_t code) {
         if (on_ambient) config_->ambient_light = std::max(config_->ambient_light - 5, 0);
         if (on_quality) config_->lighting_quality = std::clamp(config_->lighting_quality - 1, 0, 2);
         if (on_laser_colour) config_->laser_colour = 0;
+        if (on_native) {
+            if (config_->widescreen_16_9) {
+                config_->widescreen_16_9 = false;
+                config_->native_resolution = false;
+            } else if (config_->native_resolution) {
+                config_->native_resolution = false;
+                config_->widescreen_16_9 = true;
+            }
+        }
         break;
     case gump_key::kRight:
     case '6':
@@ -508,6 +542,14 @@ void EnhancementsScreen::key(std::uint16_t code) {
         if (on_ambient) config_->ambient_light = std::min(config_->ambient_light + 5, 100);
         if (on_quality) config_->lighting_quality = std::clamp(config_->lighting_quality + 1, 0, 2);
         if (on_laser_colour) config_->laser_colour = 1;
+        if (on_native) {
+            if (!config_->native_resolution && !config_->widescreen_16_9) {
+                config_->widescreen_16_9 = true;
+            } else if (config_->widescreen_16_9) {
+                config_->widescreen_16_9 = false;
+                config_->native_resolution = true;
+            }
+        }
         break;
     case gump_key::kUp:
     case '8': focus_ = std::max(focus_ - 1, 0); break;

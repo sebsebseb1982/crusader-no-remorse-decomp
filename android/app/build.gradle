@@ -1,0 +1,75 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'org.crusader.noremorse'
+    compileSdk 34
+    ndkVersion '26.3.11579264'
+
+    defaultConfig {
+        applicationId 'org.crusader.noremorse'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0-android'
+
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_shared',
+                          '-DCMAKE_CXX_STANDARD=20',
+                          '-DBUILD_TESTING=OFF'
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            // Debug-signed optimized test APK (not for release distribution).
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('../../CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs += ['../../third_party/SDL2/android-project/app/src/main/java']
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.register('syncRepoAssets', Copy) {
+    from('../../') {
+        include 'languages/**'
+        include 'assets/**'
+        include 'ceiling_lights/**'
+    }
+    into "$projectDir/src/main/assets/runtime"
+}
+
+tasks.register('syncAppIcon', Copy) {
+    from('../../icon.png')
+    into "$projectDir/src/main/res/mipmap-xxxhdpi"
+    rename { 'ic_launcher.png' }
+}
+
+preBuild.dependsOn(syncRepoAssets, syncAppIcon)
