@@ -93,8 +93,10 @@ std::string quality_label(int quality) {
 constexpr Entry kEffectsEntries[] = {Entry::Impact,      Entry::Blood,       Entry::Casings,
                                      Entry::BarrelLeaks, Entry::GlassDebris, Entry::LaserSight,
                                      Entry::LaserColour,                                     Entry::Back};
-constexpr Entry kGameEntries[] = {Entry::Autosave, Entry::FixBugs, Entry::Language, Entry::Online,
-                                  Entry::Christmas, Entry::Back};
+constexpr Entry kGameEntries[] = {Entry::Autosave, Entry::FixBugs, Entry::Language, Entry::Online, Entry::Back};
+// From 24 to 31 December (EnhancementsScreen::set_christmas_option).
+constexpr Entry kGameEntriesChristmas[] = {Entry::Autosave, Entry::FixBugs, Entry::Language, Entry::Online,
+                                           Entry::Christmas, Entry::Back};
 constexpr Entry kCheatsEntries[] = {Entry::RemainsLoot, Entry::Back};
 constexpr Entry kNoRegretEntries[] = {Entry::FrontRoll, Entry::CrouchedSteps, Entry::Back};
 
@@ -138,6 +140,12 @@ void EnhancementsScreen::set_widescreen_option(bool on) { widescreen_option_ = o
 
 bool EnhancementsScreen::widescreen_option() { return widescreen_option_; }
 
+bool EnhancementsScreen::christmas_option_ = false;
+
+void EnhancementsScreen::set_christmas_option(bool on) { christmas_option_ = on; }
+
+bool EnhancementsScreen::christmas_option() { return christmas_option_; }
+
 EnhancementsScreen::EnhancementsScreen(const FontSet& fonts, GameConfig& config, int& pad_focus,
                                        std::function<void()> vibration_preview)
     : fonts_(&fonts), config_(&config), pad_focus_(&pad_focus), vibration_preview_(std::move(vibration_preview)) {}
@@ -149,7 +157,7 @@ std::span<const EnhancementsScreen::Entry> EnhancementsScreen::entries() const {
     case Page::Controls: return kControlsEntries;
     case Page::Display: return kDisplayEntries;
     case Page::Effects: return kEffectsEntries;
-    case Page::Game: return kGameEntries;
+    case Page::Game: return christmas_option_ ? std::span<const Entry>(kGameEntriesChristmas) : std::span<const Entry>(kGameEntries);
     case Page::Cheats: return kCheatsEntries;
     default:
         return no_regret_available() ? std::span<const Entry>(kMainEntriesNoRegret) : std::span<const Entry>(kMainEntries);

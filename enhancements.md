@@ -120,7 +120,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | ORIGINAL BUG FIXES / CORRECTIFS ORIGINAL | Corrects bugs of the original game that can block a mission | `fixoriginalbugs` |
 | LANGUAGE / LANGUE | Cycles the language: AUTO → each folder of `languages` → AUTO; a language's game files need a restart (section 8b) | `language` |
 | ONLINE NEWS / NOUVEAUTES EN LIGNE | The update notice and the news of the main menu (section 12c) | `checkupdates` |
-| CHRISTMAS MODE / MODE NOEL | From 24 to 31 December: the menu's Christmas hat, the rockets as baubles bursting into fireworks (section 12b); OFF: those days are like any other | `christmas` |
+| CHRISTMAS MODE / MODE NOEL | Shown only from 24 to 31 December (or with `--christmas`): the menu's Christmas hat, the rockets as baubles bursting into fireworks (section 12b); OFF: those days are like any other | `christmas` |
 
 *CHEATS / TRICHE*
 
@@ -830,7 +830,7 @@ Two small lines are centred at the bottom of the main menu, in the dimmed colour
 
 ### 12b. Christmas hat and Christmas rockets
 
-**Option:** CHRISTMAS MODE / MODE NOEL (`christmas`), GAME page, on by default; written in `CRUSADER.CFG` only when off
+**Option:** CHRISTMAS MODE / MODE NOEL (`christmas`), GAME page, shown only from 24 to 31 December (or with `--christmas`), on by default; written in `CRUSADER.CFG` only when off
 **Files:** `src/engine/ui/christmas_hat.*`, `src/engine/world/christmas_rockets.*`, `src/engine/audio/xmas_bells*` (made from `assets/sounds/xmas-bells.mp3` by `scripts/gen_xmas_bells.py`)
 
 The original No Remorse has no Christmas mode; No Regret plays Christmas music from 24 to 31 December. The port borrows those dates:

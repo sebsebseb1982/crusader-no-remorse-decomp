@@ -38,7 +38,8 @@
 //   (language.hpp), in turn, and "nouveautes en ligne" (GameConfig::
 //   check_updates): the update notice and news of the main menu
 //   (news_screen.hpp), and "mode noel" (GameConfig::christmas): the
-//   Christmas mode of 24 to 31 December (christmas_hat.hpp);
+//   Christmas mode of 24 to 31 December (christmas_hat.hpp), offered only
+//   then (set_christmas_option);
 // - "no regret": the Crusader: No Regret moves (GitHub issue #25), offered
 //   only when the player's No Regret data is found (core/no_regret.hpp): the
 //   front roll and the crouched steps (GameConfig::front_roll and
@@ -145,6 +146,10 @@ public:
     // Offers the third 16:9 (854 x 480) state on Native Resolution (Android).
     static void set_widescreen_option(bool on);
     static bool widescreen_option();
+    // Offers CHRISTMAS MODE on the GAME page: only from 24 to 31 December
+    // (is_christmas) or with --christmas, when it changes something.
+    static void set_christmas_option(bool on);
+    static bool christmas_option();
 
 private:
     void activate(int row);
@@ -162,6 +167,7 @@ private:
     int keys_focus_ = 0;
     std::unique_ptr<KeyboardScreen> keys_;
     static bool widescreen_option_;
+    static bool christmas_option_;
 };
 
 }  // namespace crusader

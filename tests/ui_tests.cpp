@@ -272,12 +272,17 @@ void test_enhancements_pages() {
     // Language (the repository's files, French data): auto, German, English,
     // French, auto.
     choose(screen, Entry::Game);
-    // The Christmas mode: on by default, the last row before "retour".
+    // The Christmas mode: offered only from 24 to 31 December; then on by
+    // default, the last row before "retour".
+    CHECK(screen.row_of(Entry::Christmas) < 0);
+    EnhancementsScreen::set_christmas_option(true);
     CHECK(config.christmas && screen.row_of(Entry::Christmas) == static_cast<int>(screen.entries().size()) - 2);
     choose(screen, Entry::Christmas);
     CHECK(!config.christmas);
     choose(screen, Entry::Christmas);
     CHECK(config.christmas);
+    EnhancementsScreen::set_christmas_option(false);
+    CHECK(screen.row_of(Entry::Christmas) < 0);
     CHECK(std::string(tr("BACK")) == "RETOUR");
     choose(screen, Entry::Language);
     CHECK(config.language == "de" && selected_language().name == "DEUTSCH" && std::string(tr("BACK")) == "ZURUECK");

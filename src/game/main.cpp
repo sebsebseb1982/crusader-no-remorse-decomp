@@ -650,7 +650,9 @@ int main(int argc, char** argv) {
 #else
             const bool known = localtime_r(&now, &date) != nullptr;
 #endif
-            game.set_christmas(christmas || (known && is_christmas(date)));
+            const bool december = christmas || (known && is_christmas(date));
+            game.set_christmas(december);
+            EnhancementsScreen::set_christmas_option(december);
         }
         if (start_map > 0) game.set_start(start_map, static_cast<std::uint16_t>(start_egg));
         if (laurie) game.enable_cheats();
