@@ -120,6 +120,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | ORIGINAL BUG FIXES / CORRECTIFS ORIGINAL | Corrects bugs of the original game that can block a mission | `fixoriginalbugs` |
 | LANGUAGE / LANGUE | Cycles the language: AUTO → each folder of `languages` → AUTO; a language's game files need a restart (section 8b) | `language` |
 | ONLINE NEWS / NOUVEAUTES EN LIGNE | The update notice and the news of the main menu (section 12c) | `checkupdates` |
+| CHRISTMAS MODE / MODE NOEL | From 24 to 31 December: the menu's Christmas hat, the rockets as baubles bursting into fireworks (section 12b); OFF: those days are like any other | `christmas` |
 
 *CHEATS / TRICHE*
 
@@ -829,6 +830,7 @@ Two small lines are centred at the bottom of the main menu, in the dimmed colour
 
 ### 12b. Christmas hat and Christmas rockets
 
+**Option:** CHRISTMAS MODE / MODE NOEL (`christmas`), GAME page, on by default; written in `CRUSADER.CFG` only when off
 **Files:** `src/engine/ui/christmas_hat.*`, `src/engine/world/christmas_rockets.*`, `src/engine/audio/xmas_bells*` (made from `assets/sounds/xmas-bells.mp3` by `scripts/gen_xmas_bells.py`)
 
 The original No Remorse has no Christmas mode; No Regret plays Christmas music from 24 to 31 December. The port borrows those dates:
@@ -837,8 +839,9 @@ The original No Remorse has no Christmas mode; No Regret plays Christmas music f
 - Where a rocket lands, a firework bursts over its explosion: a shell of sparks of one or two colours that fly out, slow down, fall, twinkle and burn out, with the characteristic crackle: each pop you hear shows as a glittering flash among the sparks. The sparks are drawn in true colour over the scene, lit or not, and with the 3D lighting the burst lights the room in its colours.
 - Nothing changes in the game: the rockets fly, hit and blow up as before, with the same explosion, damage and sound.
 - **Ctrl+M** (next music track) turns the Christmas mode off until the game is quit: the hat is gone the next time the menu opens, and rockets are rockets again.
-- `--christmas` on the command line turns the Christmas mode on whatever the date.
-- There is no option: outside these dates the menu and the rockets are the original's.
+- **CHRISTMAS MODE / MODE NOEL** (GAME page of the enhancements window) turns it off for good: those days are then like any other. Turned off in the menu, the hat goes at once; in a mission, the baubles are rockets again and the bells stop.
+- `--christmas` on the command line makes it Christmas whatever the date (the option still applies).
+- Outside these dates the menu and the rockets are the original's.
 
 ### 12c. Update notice and news
 

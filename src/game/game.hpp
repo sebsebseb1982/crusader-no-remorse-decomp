@@ -363,9 +363,13 @@ public:
     // program from the clock: the main menu's Silencer wears a Christmas hat
     // until Ctrl+M turns the Christmas mode off (christmas_hat.hpp).
     void set_christmas(bool on) { christmas_ = on; }
-    // The Christmas mode is on: the date (set_christmas) and not turned off by
-    // Ctrl+M. The rockets are then Christmas baubles (christmas_rockets.hpp).
-    bool christmas_on() const { return christmas_ && (!audio_ || audio_->music.christmas_allowed()); }
+    // The Christmas mode is on: the date (set_christmas), the option on
+    // (GameConfig::christmas, the enhancements window's CHRISTMAS MODE) and
+    // not turned off by Ctrl+M. The rockets are then Christmas baubles
+    // (christmas_rockets.hpp).
+    bool christmas_on() const {
+        return christmas_ && config_.christmas && (!audio_ || audio_->music.christmas_allowed());
+    }
     // Port addition (core/news.hpp, engine/ui/news_screen.hpp, GitHub issue
     // #36): the game may go online. `fetch` gets the body at a URL
     // (http_get), on a thread of the game's unless `synchronous` (tools);

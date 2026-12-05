@@ -268,6 +268,16 @@ void check_config() {
     laser.laser_colour = 0;
     check(GameConfig::parse(laser.text()).laser_colour == 0 && laser.text().find("lasercolor") == std::string::npos,
           "config lasercolor red not written");
+    // "christmas" (port addition): the Christmas mode, on by default, written
+    // only when off.
+    check(laser.christmas && laser.text().find("christmas") == std::string::npos,
+          "config christmas default on, not written");
+    laser.christmas = false;
+    check(!GameConfig::parse(laser.text()).christmas && laser.text().find("christmas=false") != std::string::npos,
+          "config christmas off round trip");
+    laser.christmas = true;
+    check(GameConfig::parse(laser.text()).christmas && laser.text().find("christmas") == std::string::npos,
+          "config christmas on erased");
 
     // "remainsloot" (port addition, a cheat): on for a fresh install, off in a
     // file the port wrote without it, written either way.

@@ -170,6 +170,11 @@ public:
     // online for a newer version of the port and for its news (news.hpp).
     // -1 (no key) asks the player on the main menu, then 1 or 0.
     int check_updates = -1;
+    // Port addition, written only when off: "christmas", the Christmas mode
+    // from 24 to 31 December (christmas_hat.hpp: the main menu's hat;
+    // christmas_rockets.hpp: the rockets as baubles bursting into fireworks;
+    // No Regret's Christmas music). Off, those days are like any other.
+    bool christmas = true;
     // Port addition, written when not 0: "newsread", the old way to tell the
     // news read, the date of the newest one (UTC seconds); the ones before it
     // are read. Not written any more by the game: it hid a second news of the

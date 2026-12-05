@@ -131,7 +131,8 @@ public:
         // Port addition: the save screen's proposed name (LoadScreen::set_auto_name),
         // empty for the original's.
         std::function<std::string()> auto_save_name;
-        // Port addition: the Christmas hat on the background.
+        // Port addition: the Christmas hat on the background, while the
+        // Christmas mode's option is on (GameConfig::christmas).
         bool christmas_hat = false;
         // Port addition: the "CRUSADER / NO LIMIT" button.
         bool no_limit = false;

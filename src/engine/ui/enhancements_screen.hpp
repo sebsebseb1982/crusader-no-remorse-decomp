@@ -37,7 +37,8 @@
 //   language of the port's texts, auto (the data's), then the others offered
 //   (language.hpp), in turn, and "nouveautes en ligne" (GameConfig::
 //   check_updates): the update notice and news of the main menu
-//   (news_screen.hpp);
+//   (news_screen.hpp), and "mode noel" (GameConfig::christmas): the
+//   Christmas mode of 24 to 31 December (christmas_hat.hpp);
 // - "no regret": the Crusader: No Regret moves (GitHub issue #25), offered
 //   only when the player's No Regret data is found (core/no_regret.hpp): the
 //   front roll and the crouched steps (GameConfig::front_roll and
@@ -95,7 +96,7 @@ public:
         // Effects.
         Impact, Blood, Casings, BarrelLeaks, GlassDebris, LaserSight, LaserColour,
         // Game.
-        Autosave, FixBugs, Language, Online,
+        Autosave, FixBugs, Language, Online, Christmas,
         // Cheats.
         RemainsLoot,
         // No Regret (only offered when No Regret's data is found).

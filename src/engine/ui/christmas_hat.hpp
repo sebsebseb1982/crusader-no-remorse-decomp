@@ -1,8 +1,9 @@
 #pragma once
 // Port addition (@orig none): a Christmas hat on the Silencer of the main
 // menu, from 24 to 31 December, the dates of No Regret's Christmas music
-// (STDINT 1210:0000), until Ctrl+M turns the Christmas mode off for the
-// session (Music::allow_christmas). The original No Remorse has no Christmas
+// (STDINT 1210:0000), unless the enhancements window's CHRISTMAS MODE is off
+// (GameConfig::christmas) and until Ctrl+M turns the Christmas mode off for
+// the session (Music::allow_christmas). The original No Remorse has no Christmas
 // mode; No Regret announces Ctrl+M at start-up as the way to "disable Xmas
 // mode".
 //

@@ -8591,6 +8591,7 @@ void test_christmas_rockets(const std::filesystem::path& data) {
         for (int dir = 0; dir < 16 && !done; dir += 2) {
             Game game(data, test_saves(data));
             game.set_christmas(true);
+            game.config().christmas = true;  // the user's CRUSADER.CFG may turn it off
             game.config().lighting = lit;
             game.load_save(13);
             settle(game);
@@ -8663,18 +8664,24 @@ void test_christmas_rockets(const std::filesystem::path& data) {
             CHECK(burnt_out);
             CHECK(game.machine().faults().empty());
             if (lit) continue;
-            // Without the Christmas mode, no firework.
-            Game plain(data, test_saves(data));
-            plain.load_save(13);
-            settle(plain);
-            fire_from_muzzle(plain, 1, dir, 3, false);
-            bool any = false;
-            for (int f = 0; f < 200; ++f) {
-                plain.update(kFrameUs);
-                plain.render(screen);
-                any = any || plain.christmas_rockets().active() || plain.christmas_rockets().ringing();
+            // Without the Christmas mode, no firework: not the date, or the
+            // date with the option off (GameConfig::christmas).
+            for (const bool date : {false, true}) {
+                Game plain(data, test_saves(data));
+                plain.set_christmas(date);
+                plain.config().christmas = !date;
+                plain.load_save(13);
+                settle(plain);
+                CHECK(!plain.christmas_on());
+                fire_from_muzzle(plain, 1, dir, 3, false);
+                bool any = false;
+                for (int f = 0; f < 200; ++f) {
+                    plain.update(kFrameUs);
+                    plain.render(screen);
+                    any = any || plain.christmas_rockets().active() || plain.christmas_rockets().ringing();
+                }
+                CHECK(!any);
             }
-            CHECK(!any);
         }
         CHECK(done);
     }

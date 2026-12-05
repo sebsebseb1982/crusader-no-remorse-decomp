@@ -1,6 +1,7 @@
 #pragma once
 // Christmas rockets (port addition, the Christmas mode: 24 to 31 December,
-// christmas_hat.hpp, until Ctrl+M turns it off for the session).
+// christmas_hat.hpp, unless the CHRISTMAS MODE option is off and until Ctrl+M
+// turns it off for the session: Game::christmas_on).
 //
 // The original has nothing like it. While the Christmas mode is on:
 //  - a rocket in flight (fire types 3, 9 and 10: the projectile's frames
