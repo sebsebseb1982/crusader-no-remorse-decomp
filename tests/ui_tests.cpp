@@ -243,6 +243,16 @@ void test_enhancements_pages() {
     CHECK(config.glass_debris && !config.barrel_leaks);
     choose(screen, Entry::GlassDebris);
     CHECK(!config.glass_debris);
+    // Laser sight, and the colour that cycles red, green, blue.
+    choose(screen, Entry::LaserSight);
+    CHECK(config.laser_sight);
+    CHECK(config.laser_colour == 0);
+    choose(screen, Entry::LaserColour);
+    CHECK(config.laser_colour == 1);
+    choose(screen, Entry::LaserColour);
+    CHECK(config.laser_colour == 2);
+    choose(screen, Entry::LaserColour);
+    CHECK(config.laser_colour == 0);
     // Escape goes back to the first page on the page's row, then closes.
     screen.key(gump_key::kEscape);
     CHECK(screen.page() == Page::Main && screen.focus() == screen.row_of(Entry::Effects) && !screen.closed());

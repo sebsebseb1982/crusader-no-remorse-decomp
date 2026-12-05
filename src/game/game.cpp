@@ -55,6 +55,29 @@ namespace crusader {
 
 namespace {
 
+// The laser sight's colour from GameConfig::laser_colour (0 red, 1 green, 2
+// blue); anything else reads as red.
+// @orig none: port addition (laser sight)
+LaserColour laser_colour(int value) {
+    switch (value) {
+    case 1: return LaserColour::kGreen;
+    case 2: return LaserColour::kBlue;
+    default: return LaserColour::kRed;
+    }
+}
+
+// The light the beam's dot casts on what it meets, in the lighting's own units
+// (the beam and its halo take laser_rgb).
+// @orig none: port addition (laser sight)
+RGB laser_point_rgb(LaserColour colour) {
+    switch (colour) {
+    case LaserColour::kBlue: return RGB{10, 35, 200};
+    case LaserColour::kGreen: return RGB{10, 200, 6};
+    case LaserColour::kRed: break;
+    }
+    return RGB{200, 10, 6};
+}
+
 // 1468:2869: Escape, Space and Enter held stop a movie.
 constexpr std::array<std::uint8_t, 3> kMovieStopKeys = {0x01, 0x39, 0x1C};
 
@@ -1202,7 +1225,7 @@ void Game::update(std::uint32_t elapsed_us) {
         std::optional<LaserAim> laser;
         if (config_.laser_sight && !original_view_ && world_ && !modal() && !movie_ && !sprites_suspended_)
             laser = laser_aim(*world_, anims_);
-        laser_sight_.set_green(config_.laser_colour == 1);
+        laser_sight_.set_colour(laser_colour(config_.laser_colour));
         laser_sight_.update(laser, elapsed_us / 1e6);
     }
     if (movie_) {
@@ -2320,7 +2343,9 @@ bool Game::render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb) 
             l.pos = {static_cast<float>(dot->x * 2), static_cast<float>(dot->y * 2),
                      static_cast<float>(dot->z * kLightZScale)};
             const auto k = static_cast<float>(dot->strength);
-            l.color = laser_sight_.green() ? Vec3{0.10f * k, 2.0f * k, 0.06f * k} : Vec3{2.0f * k, 0.10f * k, 0.06f * k};
+            // The dot lights what is round it in its own colour.
+            const RGB tint = laser_point_rgb(laser_sight_.colour());
+            l.color = Vec3{float(tint.r) * k / 100, float(tint.g) * k / 100, float(tint.b) * k / 100};
             l.radius = 150;
             l.owner = dot->on;
             extra.push_back(l);

@@ -1,7 +1,7 @@
 #pragma once
 // Laser sight (port addition; Enhancements screen, GameConfig::laser_sight).
 //
-// In the aiming mode, a red beam leaves the muzzle of the controlled NPC and
+// In the aiming mode, a beam leaves the muzzle of the controlled NPC and
 // shows where its next shot goes:
 //  - on the target the shot would take (find_target in the NPC's direction,
 //    as Item::I_fireWeapon does: with precise aim, only one it can reach),
@@ -10,16 +10,16 @@
 //    along the beam, its dot on the target;
 //  - without a target, towards the crosshair at the muzzle's height, as the
 //    shot flies, up to the first thing in the way (a sweep with the shot's
-//    shape), where a red dot shows; nothing in the way within 0x400: the
+//    shape), where a dot shows; nothing in the way within 0x400: the
 //    beam fades out.
 // As a real one, the beam shows by what it lights in the air: in clear air
-// only a faint red line, as through a little haze; where it crosses the
-// volumetric smoke (3D lighting) it shines in it, as bright as the smoke is
+// only a faint line of its colour, as through a little haze; where it crosses
+// the volumetric smoke (3D lighting) it shines in it, as bright as the smoke is
 // thick there, its glow spread by the smoke. Its dot shows on what it meets.
 // It is drawn over the lit or unlit picture in true colour
 // (LaserSight::draw), under the status bar, the windows and the cursor. With
-// the 3D lighting its dot lights what is around it. Red, or green
-// (GameConfig::laser_colour: the red and green of every colour swapped).
+// the 3D lighting its dot lights what is around it. Red (the default), green or
+// blue (GameConfig::laser_colour, LaserSight::set_colour).
 // Nothing changes in the game: the shots go where they went.
 
 #include "core/anim_dat.hpp"
@@ -30,6 +30,14 @@
 #include <optional>
 
 namespace crusader {
+
+// A colour, 0..255 per channel.
+struct RGB {
+    double r, g, b;
+};
+
+// The laser sight's colour (GameConfig::laser_colour): the beam and its dot.
+enum class LaserColour { kRed = 0, kGreen = 1, kBlue = 2 };
 
 struct LaserAim {
     World::Point from{};   // the muzzle (usecode units)
@@ -54,8 +62,8 @@ public:
     // `dt` in seconds. Without `aim` the beam fades out.
     void update(const std::optional<LaserAim>& aim, double dt);
     bool visible() const { return alpha_ > 0.0; }
-    void set_green(bool green) { green_ = green; }
-    bool green() const { return green_; }
+    void set_colour(LaserColour colour) { colour_ = colour; }
+    LaserColour colour() const { return colour_; }
 
     // Adds the beam to `argb` (width x height, 0x00RRGGBB), the view's top
     // left at (view_left, view_top) in screen units. Where `final_layer`
@@ -86,7 +94,7 @@ private:
     ObjId target_ = 0;
     bool stopped_ = false;
     bool started_ = false;
-    bool green_ = false;
+    LaserColour colour_ = LaserColour::kRed;
 };
 
 }  // namespace crusader

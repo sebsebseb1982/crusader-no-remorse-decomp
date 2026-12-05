@@ -108,12 +108,12 @@ public:
     // debris fly the way the shot that broke it went, and blasts blow them
     // away (glass_debris.hpp).
     bool glass_debris = false;
-    // Port addition, written only when set: "lasersight", a red beam from the
+    // Port addition, written only when set: "lasersight", a beam from the
     // muzzle shows where the next shot goes in the aiming mode, locking on
     // the target it would take (laser_sight.hpp).
     bool laser_sight = false;
-    // Port addition, written only when green: "lasercolor", the laser
-    // sight's colour, red (0) or green (1).
+    // Port addition, written only when not red: "lasercolor", the laser
+    // sight's colour: red (0, the default), green (1) or blue (2).
     int laser_colour = 0;
     // Port addition, a cheat written only when set: "remainsloot", an enemy
     // burnt, melted, electrocuted or blown apart drops beside its remains the

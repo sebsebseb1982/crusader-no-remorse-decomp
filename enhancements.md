@@ -110,7 +110,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | LEAKING BARRELS / FUITES DES BARILS | Explosive barrels take more bullets; each pierces them, their fuel makes a pool that catches fire when they blow up and burns whoever stands in it; a barrel left in the fire blows up (section 7e) | `barrelleaks` |
 | GLASS DEBRIS / ECLATS DE VERRE | A glass wall shatters into pieces that fly the way the shot went, bounce and scatter on the floor; blasts blow them about (section 7f) | `glassdebris` |
 | LASER SIGHT / VISEUR LASER | In the aiming mode, a beam from the muzzle shows where the next shot goes and locks on its target; faint in clear air, it shines in the smoke; it replaces the crosshair (section 7g) | `lasersight` |
-| LASER COLOUR / COULEUR LASER | RED / ROUGE or GREEN / VERT (left / right too); greyed without the laser sight | `lasercolor` |
+| LASER COLOUR / COULEUR LASER | RED / ROUGE, GREEN / VERT or BLUE / BLEU (left / right too); greyed without the laser sight | `lasercolor` |
 
 *GAME / JEU*
 
@@ -655,7 +655,7 @@ The glass walls and dividers (classes GLASS_EW 0x27B, GLASS_NS 0x2F3, GLDIV_EW 0
 
 ## 7g. Laser sight
 
-**Option:** LASER SIGHT / VISEUR LASER (`lasersight`), EFFECTS page, off by default; LASER COLOUR / COULEUR LASER (`lasercolor`, `red` or `green`, red by default)
+**Option:** LASER SIGHT / VISEUR LASER (`lasersight`), EFFECTS page, off by default; LASER COLOUR / COULEUR LASER (`lasercolor`, `red`, `green` or `blue`, red by default)
 **Files:** `src/engine/world/laser_sight.*`, `src/game/game.cpp` (`render_laser`)
 
 The original shows only the crosshair and, with target designation, a marker. With this option a laser beam leaves the weapon and shows where the next shot goes. Nothing changes in the game: the shots go where they went.
@@ -670,10 +670,10 @@ The original shows only the crosshair and, with target designation, a marker. Wi
 - Clear air: only a faint line, about an eighth of its full strength, as through a little haze.
 - Volumetric smoke (3D lighting with VOLUMETRIC SMOKE): along the beam, the smoke's density is taken as the lighting draws it (each puff's shape times its noise); the beam shines there as much as the smoke is thick (1 − e^(−400 σ)), its core white-hot, its glow wider, and it dyes the smoke round it its colour. Motes twinkle in it.
 - The dot on what it meets; with the 3D lighting it lights round it.
-- Green: the same, with red and green swapped.
+- Colour (RED, GREEN or BLUE, `lasercolor`): the same, the beam, its dot and the light it casts taking that colour.
 - It is drawn in true colour over the scene (lit or not), under the status bar, the windows and the cursor; scenery in front of the beam does not hide it.
 - It replaces the crosshair and the target designation marker (the red circle on the target): they are not drawn while the beam shows (issue #46). They stay placed: a shot without a target still flies towards the crosshair.
-- Command line, with `--png`: `--laser` / `--laser-green` switch it on, `--turn N` holds an arrow for the last |N| frames, `--load FILE` loads a saved game file.
+- Command line, with `--png`: `--laser` switches it on, `--laser-red` / `--laser-green` / `--laser-blue` pick its colour, `--turn N` holds an arrow for the last |N| frames, `--load FILE` loads a saved game file.
 
 ---
 

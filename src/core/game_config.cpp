@@ -155,7 +155,7 @@ GameConfig GameConfig::parse(std::string_view text) {
         else if (key == "barrelleaks") c.barrel_leaks = value == "true";
         else if (key == "glassdebris") c.glass_debris = value == "true";
         else if (key == "lasersight") c.laser_sight = value == "true";
-        else if (key == "lasercolor") c.laser_colour = value == "green" ? 1 : 0;
+        else if (key == "lasercolor") c.laser_colour = value == "green" ? 1 : value == "blue" ? 2 : 0;
         else if (key == "remainsloot") c.remains_loot = value == "true";
         else if (key == "language") c.language = value;
         else if (key == "checkupdates") c.check_updates = value == "false" ? 0 : value == "true" ? 1 : -1;
@@ -284,7 +284,10 @@ std::string GameConfig::text() const {
     out.set("glassdebris", glass_debris ? "true" : "false");
     if (laser_sight) out.set("lasersight", "true");
     else out.erase("lasersight");
+    // "lasercolor" (port addition): red by default, written only when another
+    // colour is picked.
     if (laser_colour == 1) out.set("lasercolor", "green");
+    else if (laser_colour == 2) out.set("lasercolor", "blue");
     else out.erase("lasercolor");
     out.set("lighting", lighting ? "true" : "false");
     if (lighting_quality != 1) out.set("lightingquality", std::string(kLightingQualities[std::clamp(lighting_quality, 0, 2)]));

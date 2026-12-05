@@ -1,7 +1,7 @@
 // crusader: runs the game from a saved game (milestone 1: the world runs, the
 // camera moves with the arrow keys).
 //
-//   crusader [data | game.iso | GAME.GOG] [--mod DIR] [--save N | --new-game | --map N [--egg E]] [-laurie] [--fullscreen] [--auto-save-names]  (neither: the start-up movies, then the menu) [--movie NAME | --movie-overlay NAME] [--frames N [--scroll DX DY] [--walk] [--fire] [--laser | --laser-green [--turn N]] [--load FILE] [--use ID] [--hit ID] [--menu | --menu-load | --menu-credits | --menu-options | --menu-gamepad | --menu-display | --menu-new | --menu-no-limit] --png out.png [--wav out.wav] [--save-to FILE]]
+//   crusader [data | game.iso | GAME.GOG] [--mod DIR] [--save N | --new-game | --map N [--egg E]] [-laurie] [--fullscreen] [--auto-save-names]  (neither: the start-up movies, then the menu) [--movie NAME | --movie-overlay NAME] [--frames N [--scroll DX DY] [--walk] [--fire] [--laser | --laser-red | --laser-green | --laser-blue [--turn N]] [--load FILE] [--use ID] [--hit ID] [--menu | --menu-load | --menu-credits | --menu-options | --menu-gamepad | --menu-display | --menu-new | --menu-no-limit] --png out.png [--wav out.wav] [--save-to FILE]]
 //
 // With --png, runs N frames of 1/60 s without a window, moving the camera by
 // (DX, DY) usecode units per frame or making the player walk, and writes the
@@ -19,8 +19,8 @@
 // and DIR/news.json instead of the network, as if the player agreed
 // (--online-ask: as if not asked yet); --menu-news, with --png, opens the
 // news from the menu.
-// --laser switches the laser sight on (laser_sight.hpp, --laser-green: a green
-// one) and draws it on the
+// --laser switches the laser sight on (laser_sight.hpp, --laser-red,
+// --laser-green or --laser-blue pick its colour) and draws it on the
 // picture; --turn N then holds the right arrow (N > 0) or the left (N < 0)
 // for the last |N| frames, turning the aim. --load FILE loads that saved game
 // instead of a slot.
@@ -386,6 +386,7 @@ struct VirtualPadEvent {
 std::mutex g_virtual_pad_mutex;
 std::vector<VirtualPadEvent> g_virtual_pad_queue;
 
+// @orig none: the Android port tells its activity whether the touch overlay shows
 void notify_android_ui_state(bool in_play, bool physical_pad) {
     JNIEnv* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
     jobject activity = static_cast<jobject>(SDL_AndroidGetActivity());
@@ -441,7 +442,7 @@ int main(int argc, char** argv) {
     bool laurie = false;
     double gamma = 1.0;
     std::int32_t scroll_x = 0, scroll_y = 0;
-    bool laser = false, laser_green = false;
+    bool laser = false, laser_red = false, laser_green = false, laser_blue = false;
     int turn = 0;
     std::string load_file;
     bool walk = false, fire = false, menu = false, menu_load = false, menu_credits = false, menu_options = false, menu_gamepad = false, menu_display = false,
@@ -486,7 +487,9 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--walk") == 0) walk = true;
         else if (std::strcmp(argv[i], "--fire") == 0) fire = true;
         else if (std::strcmp(argv[i], "--laser") == 0) laser = true;
+        else if (std::strcmp(argv[i], "--laser-red") == 0) laser = laser_red = true;
         else if (std::strcmp(argv[i], "--laser-green") == 0) laser = laser_green = true;
+        else if (std::strcmp(argv[i], "--laser-blue") == 0) laser = laser_blue = true;
         else if (std::strcmp(argv[i], "--turn") == 0 && i + 1 < argc) turn = std::stoi(argv[++i]);
         else if (std::strcmp(argv[i], "--load") == 0 && i + 1 < argc) load_file = argv[++i], save_given = true;
         else if (std::strcmp(argv[i], "--lighting") == 0) lighting = true;
@@ -656,7 +659,9 @@ int main(int argc, char** argv) {
         else if (!load_file.empty()) game.load_save_file(load_file);
         else game.load_save(save);
         if (laser) game.config().laser_sight = true;
+        if (laser_red) game.config().laser_colour = 0;
         if (laser_green) game.config().laser_colour = 1;
+        if (laser_blue) game.config().laser_colour = 2;
         if (original_view) game.toggle_original_view();
         if (!movie.empty()) game.play_movie(movie, movie_kind);
         Surface8 screen(png_width, png_height);

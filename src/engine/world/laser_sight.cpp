@@ -33,6 +33,18 @@ double hash01(int i, long long n) {
     return (h & 0xFFFF) / 65535.0;
 }
 
+// The beam's colour, the beam and its dot taking it: the core's colour in
+// clear air, the glow's and the haze's further out.
+// @orig none: port addition (laser sight)
+RGB laser_rgb(LaserColour colour) {
+    switch (colour) {
+    case LaserColour::kBlue: return RGB{50, 110, 255};
+    case LaserColour::kGreen: return RGB{25, 255, 55};
+    case LaserColour::kRed: break;
+    }
+    return RGB{255, 40, 30};
+}
+
 // The picture the beam is added to: pixels of the status bar, the windows and
 // the cursor (where the final 8-bit picture differs from the world's) are
 // left alone.
@@ -41,12 +53,11 @@ struct Canvas {
     int w, h;
     const std::uint8_t* world_layer;
     const std::uint8_t* final_layer;
-    bool green;  // red and green swapped: a green laser
+    LaserColour colour = LaserColour::kRed;
 
     // @orig none: port addition (laser sight)
     void add(int x, int y, double r, double g, double b) const {
         if (x < 0 || y < 0 || x >= w || y >= h) return;
-        if (green) std::swap(r, g);
         const std::size_t i = static_cast<std::size_t>(y) * w + x;
         if (world_layer && final_layer && world_layer[i] != final_layer[i]) return;
         const std::uint32_t c = argb[i];
@@ -58,18 +69,22 @@ struct Canvas {
     }
 };
 
-// A glowing point: a white-hot centre in a red halo, `size` 1 for the dot.
+// A glowing point: a white-hot centre in a halo of the beam's colour, `size`
+// 1 for the dot.
 // @orig none: port addition (laser sight)
 void glow_dot(const Canvas& c, double cx, double cy, double size, double alpha) {
     if (alpha <= 0.004) return;
     const double reach = 6 * size;
-    const double core = 1.0 * size * size, halo = 8.0 * size * size;
+    const double core = 1.0 * size * size, halo_radius = 8.0 * size * size;
+    // What the halo carries besides the white centre: the beam's colour.
+    const RGB halo = laser_rgb(c.colour);
     for (int y = static_cast<int>(std::floor(cy - reach)); y <= static_cast<int>(std::ceil(cy + reach)); ++y) {
         for (int x = static_cast<int>(std::floor(cx - reach)); x <= static_cast<int>(std::ceil(cx + reach)); ++x) {
             const double dx = x + 0.5 - cx, dy = y + 0.5 - cy, d2 = dx * dx + dy * dy;
             if (d2 > reach * reach) continue;
-            const double k = std::exp(-d2 / core), g = std::exp(-d2 / halo);
-            c.add(x, y, alpha * (k * 255 + g * 220), alpha * (k * 225 + g * 40), alpha * (k * 215 + g * 35));
+            const double k = std::exp(-d2 / core), ring = std::exp(-d2 / halo_radius);
+            c.add(x, y, alpha * (k * 255 + ring * halo.r), alpha * (k * 225 + ring * halo.g),
+                  alpha * (k * 215 + ring * halo.b));
         }
     }
 }
@@ -90,10 +105,10 @@ double smoke_along(const std::vector<double>& smoke, double u) {
     return smoke[i] * (1 - f) + smoke[i + 1] * f;
 }
 
-// The beam from a to b (screen pixels): a hot core in a red glow, faint in
-// clear air, shining where it crosses smoke (`smoke`, 0..1 evenly from a to
-// b), its glow spread there and pulses running in it. `fade_end`: it fades
-// out towards b.
+// The beam from a to b (screen pixels): a hot core in a glow of the beam's
+// colour, faint in clear air, shining where it crosses smoke (`smoke`, 0..1
+// evenly from a to b), its glow spread there and pulses running in it.
+// `fade_end`: it fades out towards b.
 // @orig none: port addition (laser sight)
 void beam(const Canvas& c, double ax, double ay, double bx, double by, double time, double alpha, double boost,
           bool fade_end, const std::vector<double>& smoke) {
@@ -126,16 +141,18 @@ void beam(const Canvas& c, double ax, double ay, double bx, double by, double ti
             const double pulse = 1 - thick * (0.22 - 0.22 * std::sin(s * 0.21 - time * 16.0));
             const double core = std::exp(-d2 / 0.45) * boost * shows;
             const double glow = std::exp(-d2 / 5.0) * pulse * shows * (0.5 + 1.4 * thick);
-            // In smoke, the light it spreads round it: the smoke turns red
-            // there (its green and blue dimmed, not only red added, or white
-            // smoke would only turn pink).
+            // In smoke, the light it spreads round it.
             const double haze = std::exp(-d2 / 20.0) * thick;
-            const double tint = (std::exp(-d2 / 5.0) * 0.6 + haze) * thick;
             const double a = alpha * along;
-            // The core: red in clear air, white-hot where smoke lights it.
-            const double hot = 50 + 160 * thick;
-            c.add(px, py, a * (core * 255 + glow * 230 + haze * 90), a * (core * hot + glow * 34 - tint * 110),
-                  a * (core * hot + glow * 30 - tint * 110));
+            // The core: the beam's own colour in clear air, white-hot where the
+            // smoke lights it; the glow and the haze carry the colour further
+            // out. Every channel is added, never taken off: dimming the two
+            // others to tint the beam left it white, the same for the three.
+            const RGB tint = laser_rgb(c.colour);
+            const auto lit = [&](double channel) {
+                return core * (channel + (255 - channel) * thick) + (glow + haze * 0.4) * channel;
+            };
+            c.add(px, py, a * lit(tint.r), a * lit(tint.g), a * lit(tint.b));
         }
     }
 }
@@ -241,7 +258,7 @@ std::optional<LaserSight::Dot> LaserSight::dot() const {
 void LaserSight::draw(std::uint32_t* argb, int width, int height, int view_left, int view_top,
                       const std::uint8_t* world_layer, const std::uint8_t* final_layer, const SmokeAt& smoke) const {
     if (alpha_ <= 0 || !argb) return;
-    const Canvas c{argb, width, height, world_layer, final_layer, green_};
+    const Canvas c{argb, width, height, world_layer, final_layer, colour_};
     // render.hpp: sx = (x - y) / 2, sy = (x + y) / 4 - z, usecode units.
     const auto sx = [&](const V3& p) { return (p.x - p.y) / 2 - view_left; };
     const auto sy = [&](const V3& p) { return (p.x + p.y) / 4 - p.z - view_top; };

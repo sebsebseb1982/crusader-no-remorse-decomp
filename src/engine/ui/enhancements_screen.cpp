@@ -326,7 +326,11 @@ void EnhancementsScreen::draw(Surface8& screen) const {
             break;
         case Entry::LaserColour:
             name = tr("LASER COLOUR");
-            value = config_->laser_colour == 1 ? tr("GREEN") : tr("RED");
+            switch (config_->laser_colour) {
+            case 1: value = tr("GREEN"); break;
+            case 2: value = tr("BLUE"); break;
+            default: value = tr("RED"); break;
+            }
             break;
         case Entry::Autosave:
             name = tr("AUTOSAVE");
@@ -473,7 +477,7 @@ void EnhancementsScreen::activate(int row) {
     case Entry::BarrelLeaks: config_->barrel_leaks = !config_->barrel_leaks; break;
     case Entry::GlassDebris: config_->glass_debris = !config_->glass_debris; break;
     case Entry::LaserSight: config_->laser_sight = !config_->laser_sight; break;
-    case Entry::LaserColour: config_->laser_colour = config_->laser_colour == 1 ? 0 : 1; break;
+    case Entry::LaserColour: config_->laser_colour = (config_->laser_colour + 1) % 3; break;
     case Entry::Autosave: config_->autosave = !config_->autosave; break;
     case Entry::RemainsLoot: config_->remains_loot = !config_->remains_loot; break;
     case Entry::FrontRoll: config_->front_roll = !config_->front_roll; break;
@@ -522,7 +526,7 @@ void EnhancementsScreen::key(std::uint16_t code) {
         }
         if (on_ambient) config_->ambient_light = std::max(config_->ambient_light - 5, 0);
         if (on_quality) config_->lighting_quality = std::clamp(config_->lighting_quality - 1, 0, 2);
-        if (on_laser_colour) config_->laser_colour = 0;
+        if (on_laser_colour) config_->laser_colour = (config_->laser_colour + 2) % 3;
         if (on_native) {
             if (config_->widescreen_16_9) {
                 config_->widescreen_16_9 = false;
@@ -541,7 +545,7 @@ void EnhancementsScreen::key(std::uint16_t code) {
         }
         if (on_ambient) config_->ambient_light = std::min(config_->ambient_light + 5, 100);
         if (on_quality) config_->lighting_quality = std::clamp(config_->lighting_quality + 1, 0, 2);
-        if (on_laser_colour) config_->laser_colour = 1;
+        if (on_laser_colour) config_->laser_colour = (config_->laser_colour + 1) % 3;
         if (on_native) {
             if (!config_->native_resolution && !config_->widescreen_16_9) {
                 config_->widescreen_16_9 = true;

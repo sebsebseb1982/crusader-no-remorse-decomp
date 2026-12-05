@@ -255,12 +255,19 @@ void check_config() {
     GameConfig laser_off = GameConfig::parse(laser.text());
     laser_off.laser_sight = false;
     check(laser_off.text().find("lasersight") == std::string::npos, "config lasersight off erased");
-    // "lasercolor" (port addition): red by default, written only when green.
+    // "lasercolor" (port addition): red by default, written only when another
+    // colour is picked.
     check(laser.laser_colour == 0 && laser.text().find("lasercolor") == std::string::npos,
           "config lasercolor default red, not written");
     laser.laser_colour = 1;
     check(GameConfig::parse(laser.text()).laser_colour == 1 && laser.text().find("lasercolor=green") != std::string::npos,
           "config lasercolor green round trip");
+    laser.laser_colour = 2;
+    check(GameConfig::parse(laser.text()).laser_colour == 2 && laser.text().find("lasercolor=blue") != std::string::npos,
+          "config lasercolor blue round trip");
+    laser.laser_colour = 0;
+    check(GameConfig::parse(laser.text()).laser_colour == 0 && laser.text().find("lasercolor") == std::string::npos,
+          "config lasercolor red not written");
 
     // "remainsloot" (port addition, a cheat): on for a fresh install, off in a
     // file the port wrote without it, written either way.
