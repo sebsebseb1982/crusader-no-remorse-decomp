@@ -17,6 +17,7 @@
       "assets": [
         { "path": "dist/*.zip" },
         { "path": "dist/*.tar.gz" },
+        { "path": "dist/*.apk" },
         { "path": "dist/SHA256SUMS" }
       ]
     }]

@@ -73,6 +73,7 @@ Download the latest release from the [Releases](https://github.com/sebsebseb1982
 - Windows: `crusader-no-remorse-X.Y.Z-windows-x64.zip` (SDL2 is built into the executable)
 - Linux: `crusader-no-remorse-X.Y.Z-linux-x64.tar.gz` — requires SDL2: `sudo apt install libsdl2-2.0-0` (or your distribution's equivalent)
 - aarch64 handhelds (PortMaster: muOS, Knulli, ROCKNIX, ArkOS…): `crusader-no-remorse-X.Y.Z-portmaster-aarch64.zip` — see [`tools/portmaster/README.md`](tools/portmaster/README.md)
+- Android (arm64, Android 7.0+): `crusader-no-remorse-X.Y.Z-android-arm64.apk` — install it (allow installs from unknown sources), launch it once, then put the game data in `Android/data/org.crusader.noremorse/files/data/` on the device's storage
 
 Checksums are in `SHA256SUMS`.
 
