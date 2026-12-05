@@ -2,6 +2,11 @@
 
 #include <SDL.h>
 
+#ifdef __ANDROID__
+#include <EGL/egl.h>
+#include <dlfcn.h>
+#endif
+
 #include <algorithm>
 #include <cstring>
 #include <vector>
@@ -39,6 +44,30 @@ constexpr GLenum kRgba32ui = 0x8D70, kRgbaInteger = 0x8D99, kUnsignedInt = 0x140
 
 // The data textures are 1024 texels wide.
 constexpr int kDataWidth = 1024;
+
+#ifdef __ANDROID__
+// Saves and restores SDL_Renderer's active EGL context around offscreen ES 3.0 shading.
+struct EglGuard {
+    EGLDisplay prev_display = eglGetCurrentDisplay();
+    EGLSurface prev_draw = eglGetCurrentSurface(EGL_DRAW);
+    EGLSurface prev_read = eglGetCurrentSurface(EGL_READ);
+    EGLContext prev_context = eglGetCurrentContext();
+    EGLDisplay active_display = EGL_NO_DISPLAY;
+
+    bool bind(EGLDisplay display, EGLSurface surface, EGLContext context) {
+        active_display = display;
+        return eglMakeCurrent(display, surface, surface, context) == EGL_TRUE;
+    }
+
+    ~EglGuard() {
+        if (prev_display != EGL_NO_DISPLAY && prev_context != EGL_NO_CONTEXT) {
+            eglMakeCurrent(prev_display, prev_draw, prev_read, prev_context);
+        } else if (active_display != EGL_NO_DISPLAY) {
+            eglMakeCurrent(active_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        }
+    }
+};
+#endif
 
 const char* const kVertexShaderSource = R"(
 void main() {
@@ -300,8 +329,13 @@ float smokeNoise(vec3 p, float seed, float time, float feature) {
 
 // How much a liquid glows (liquid_glow in lighting.cpp).
 float liquidGlow(vec3 p, float t) {
+#if SIMPLE_LIQUID_GLOW
+    float n = 0.5 + 0.25 * sin(p.x * 0.035 + t * 0.9) * cos(p.y * 0.035 - t * 0.7)
+                  + 0.25 * sin((p.x + p.y) * 0.025 + t * 1.3);
+#else
     vec3 v = vec3(p.x / 170.0 + t * 0.06, p.y / 170.0 - t * 0.04, t * 0.12);
     float n = 0.65 * valueNoise(v) + 0.35 * valueNoise(vec3(v.x * 2.1 + 5.2, v.y * 2.1 + 1.3, v.z * 1.7));
+#endif
     return (0.35 + 0.9 * smoothstep(0.3, 0.75, n)) * (0.85 + 0.15 * sin(t * 1.1));
 }
 
@@ -627,8 +661,16 @@ void main() {
 }  // namespace
 
 struct GlLighting::Impl {
+#ifdef __ANDROID__
+    EGLDisplay egl_display = EGL_NO_DISPLAY;
+    EGLSurface egl_surface = EGL_NO_SURFACE;
+    EGLContext egl_context = EGL_NO_CONTEXT;
+    bool egl_initialized = false;
+    void* gles_lib = nullptr;
+#else
     SDL_Window* window = nullptr;
     SDL_GLContext context = nullptr;
+#endif
     bool es = false;
 
 #define CRU_GL_FUNCTIONS(X)                                                                                        \
@@ -702,12 +744,29 @@ struct GlLighting::Impl {
     // @orig none: port lighting (GPU)
     bool load(std::string* error) {
         bool ok = true;
+#ifdef __ANDROID__
+        if (!gles_lib) gles_lib = dlopen("libGLESv3.so", RTLD_NOW | RTLD_LOCAL);
+#define CRU_GL_LOAD(ret, name, args)                                                                               \
+    do {                                                                                                           \
+        void* sym = gles_lib ? dlsym(gles_lib, "gl" #name) : nullptr;                                              \
+        if (sym) {                                                                                                 \
+            std::memcpy(&name, &sym, sizeof(name));                                                                \
+        } else {                                                                                                   \
+            name = reinterpret_cast<ret(CRU_GLAPI*) args>(eglGetProcAddress("gl" #name));                          \
+        }                                                                                                          \
+        if (!name) {                                                                                               \
+            ok = false;                                                                                            \
+            if (error) *error = "missing gl" #name;                                                                \
+        }                                                                                                          \
+    } while (false);
+#else
 #define CRU_GL_LOAD(ret, name, args)                                                                               \
     name = reinterpret_cast<ret(CRU_GLAPI*) args>(SDL_GL_GetProcAddress("gl" #name));                             \
     if (!name) {                                                                                                   \
         ok = false;                                                                                                \
         if (error) *error = "missing gl" #name;                                                                    \
     }
+#endif
         CRU_GL_FUNCTIONS(CRU_GL_LOAD)
 #undef CRU_GL_LOAD
         return ok;
@@ -746,9 +805,11 @@ struct GlLighting::Impl {
         char text[256];
         std::snprintf(text, sizeof text,
                       "#define PASS %d\n#define AREA_SAMPLES %d\n#define AREA_FIRST %d\n#define SMOKE_STEPS %d\n"
-                      "#define SMOKE_OCTAVES %d\n#define STEAM_PER_STEP %d\n",
-                      v == kLowShadows ? 1 : v == kLowPicture ? 2 : 0, samples, std::clamp(q.area_first, 1, samples),
-                      std::max(q.smoke_steps, 2), std::clamp(q.smoke_octaves, 2, 4), q.steam_lit_per_step ? 1 : 0);
+                      "#define SMOKE_OCTAVES %d\n#define STEAM_PER_STEP %d\n#define SIMPLE_LIQUID_GLOW %d\n",
+                      v == kLowShadows ? 1 : v == kLowPicture ? 2 : 0, samples,
+                      std::clamp(q.area_first, 1, samples), std::max(q.smoke_steps, 2),
+                      std::clamp(q.smoke_octaves, 2, 4), q.steam_lit_per_step ? 1 : 0,
+                      q.simple_liquid_glow ? 1 : 0);
         return text;
     }
 
@@ -877,30 +938,121 @@ struct GlLighting::Impl {
         upload(unit, kR32i, kRedInteger, kInt, kDataWidth, alloc, scratch_int.data());
     }
 
+    void delete_gl_objects() {
+        for (Program& p : programs)
+            if (p.id && DeleteProgram) DeleteProgram(p.id);
+        if (vertex_shader && DeleteShader) DeleteShader(vertex_shader);
+        if (vao && DeleteVertexArrays) DeleteVertexArrays(1, &vao);
+        if (fbo && DeleteFramebuffers) DeleteFramebuffers(1, &fbo);
+        if (shadow_fbo && DeleteFramebuffers) DeleteFramebuffers(1, &shadow_fbo);
+        if (DeleteTextures) {
+            DeleteTextures(kUnits, tex);
+            if (target) DeleteTextures(1, &target);
+        }
+    }
+
     // @orig none: port lighting (GPU)
     void release() {
+#ifdef __ANDROID__
+        if (egl_display != EGL_NO_DISPLAY && egl_context != EGL_NO_CONTEXT) {
+            {
+                EglGuard guard;
+                if (guard.bind(egl_display, egl_surface, egl_context)) {
+                    delete_gl_objects();
+                }
+            }
+            eglDestroyContext(egl_display, egl_context);
+            egl_context = EGL_NO_CONTEXT;
+        }
+        if (egl_display != EGL_NO_DISPLAY && egl_surface != EGL_NO_SURFACE) {
+            eglDestroySurface(egl_display, egl_surface);
+            egl_surface = EGL_NO_SURFACE;
+        }
+        if (egl_initialized && egl_display != EGL_NO_DISPLAY) {
+            eglTerminate(egl_display);
+            egl_initialized = false;
+            egl_display = EGL_NO_DISPLAY;
+        }
+        if (gles_lib) {
+            dlclose(gles_lib);
+            gles_lib = nullptr;
+        }
+#else
         if (!context) return;
         SDL_GL_MakeCurrent(window, context);
-        for (Program& p : programs)
-            if (p.id) DeleteProgram(p.id);
-        if (vertex_shader) DeleteShader(vertex_shader);
-        if (vao) DeleteVertexArrays(1, &vao);
-        if (fbo) DeleteFramebuffers(1, &fbo);
-        if (shadow_fbo) DeleteFramebuffers(1, &shadow_fbo);
-        DeleteTextures(kUnits, tex);
-        if (target) DeleteTextures(1, &target);
+        delete_gl_objects();
         SDL_GL_DeleteContext(context);
         context = nullptr;
+#endif
     }
 };
 
 // @orig none: port lighting (GPU)
 std::unique_ptr<GlLighting> GlLighting::create(std::string* error) {
+    auto impl = std::make_unique<Impl>();
+#ifdef __ANDROID__
+    impl->es = true;
+    impl->egl_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (impl->egl_display == EGL_NO_DISPLAY || !eglInitialize(impl->egl_display, nullptr, nullptr)) {
+        if (error) *error = "eglInitialize failed";
+        return nullptr;
+    }
+    impl->egl_initialized = true;
+    const EGLint config_attrs[] = {
+        EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+        EGL_RENDERABLE_TYPE, 0x0040,  // EGL_OPENGL_ES3_BIT
+        EGL_RED_SIZE, 8,
+        EGL_GREEN_SIZE, 8,
+        EGL_BLUE_SIZE, 8,
+        EGL_ALPHA_SIZE, 8,
+        EGL_NONE
+    };
+    EGLConfig config = nullptr;
+    EGLint num_configs = 0;
+    if (!eglChooseConfig(impl->egl_display, config_attrs, &config, 1, &num_configs) || num_configs < 1) {
+        if (error) *error = "no OpenGL ES 3.0 EGL pbuffer config";
+        impl->release();
+        return nullptr;
+    }
+    const EGLint pbuffer_attrs[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
+    impl->egl_surface = eglCreatePbufferSurface(impl->egl_display, config, pbuffer_attrs);
+    if (impl->egl_surface == EGL_NO_SURFACE) {
+        if (error) *error = "eglCreatePbufferSurface failed";
+        impl->release();
+        return nullptr;
+    }
+    const EGLint context_attrs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
+    impl->egl_context = eglCreateContext(impl->egl_display, config, EGL_NO_CONTEXT, context_attrs);
+    if (impl->egl_context == EGL_NO_CONTEXT) {
+        if (error) *error = "eglCreateContext (ES 3.0) failed";
+        impl->release();
+        return nullptr;
+    }
+    std::string description;
+    bool ok = false;
+    {
+        EglGuard guard;
+        ok = guard.bind(impl->egl_display, impl->egl_surface, impl->egl_context) && impl->load(error) &&
+             impl->build(error);
+        if (ok) {
+            const GLubyte* version = impl->GetString(kVersion);
+            const GLubyte* renderer = impl->GetString(kRenderer);
+            description = std::string(version ? reinterpret_cast<const char*>(version) : "?") + " / " +
+                          (renderer ? reinterpret_cast<const char*>(renderer) : "?");
+        }
+    }
+    if (!ok) {
+        impl->release();
+        return nullptr;
+    }
+    std::unique_ptr<GlLighting> gl(new GlLighting(std::move(impl)));
+    gl->description_ = std::move(description);
+    return gl;
+#else
     if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) {
         if (error) *error = SDL_GetError();
         return nullptr;
     }
-    auto impl = std::make_unique<Impl>();
     // OpenGL 3.3 core, else OpenGL ES 3.0 (handhelds).
     for (const bool es : {false, true}) {
         SDL_GL_ResetAttributes();
@@ -936,6 +1088,7 @@ std::unique_ptr<GlLighting> GlLighting::create(std::string* error) {
     gl->description_ = std::string(version ? reinterpret_cast<const char*>(version) : "?") + " / " +
                        (renderer ? reinterpret_cast<const char*>(renderer) : "?");
     return gl;
+#endif
 }
 
 GlLighting::GlLighting(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
@@ -943,8 +1096,10 @@ GlLighting::GlLighting(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 GlLighting::~GlLighting() {
     if (!impl_) return;
     impl_->release();
+#ifndef __ANDROID__
     if (impl_->window) SDL_DestroyWindow(impl_->window);
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
+#endif
 }
 
 // @orig none: port lighting (GPU)
@@ -957,7 +1112,12 @@ bool GlLighting::shade(const LitFrame& f, std::uint32_t* argb) {
     const double freq = double(SDL_GetPerformanceFrequency());
     const auto ms = [freq](std::uint64_t from, std::uint64_t to) { return 1000.0 * double(to - from) / freq; };
     const std::uint64_t t0 = SDL_GetPerformanceCounter();
+#ifdef __ANDROID__
+    EglGuard guard;
+    if (!guard.bind(g.egl_display, g.egl_surface, g.egl_context)) return false;
+#else
     if (SDL_GL_MakeCurrent(g.window, g.context) != 0) return false;
+#endif
     g.GetError();  // clear
     g.PixelStorei(kUnpackAlignment, 1);
     g.PixelStorei(kPackAlignment, 4);
@@ -1028,16 +1188,23 @@ bool GlLighting::shade(const LitFrame& f, std::uint32_t* argb) {
     g.Viewport(0, 0, f.width, f.height);
     const std::uint64_t t1 = SDL_GetPerformanceCounter();
     g.DrawArrays(kTriangles, 0, 3);
+#ifndef __ANDROID__
     // Waited for here, so that the reading back that follows is timed alone
     // (it would wait for the shaders anyway).
     g.Finish();
     const std::uint64_t t2 = SDL_GetPerformanceCounter();
+#endif
     // Rows come back from the bottom of the framebuffer, which is the top of
     // the picture (the shader takes gl_FragCoord.y as the row).
     g.ReadPixels(0, 0, f.width, f.height, kRgba, kUnsignedByte, argb);
     g.BindFramebuffer(kFramebuffer, 0);
     const std::uint64_t t3 = SDL_GetPerformanceCounter();
+#ifdef __ANDROID__
+    // Without Finish(), ReadPixels syncs the shaders too: time draw + readback together.
+    g.times = {ms(t0, t1), ms(t1, t3), 0.0};
+#else
     g.times = {ms(t0, t1), ms(t1, t2), ms(t2, t3)};
+#endif
     return g.GetError() == 0;
 }
 

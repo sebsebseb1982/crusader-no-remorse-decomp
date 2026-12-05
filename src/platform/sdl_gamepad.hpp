@@ -63,6 +63,9 @@ public:
     // Feeds one SDL event (device hot-plug, buttons, axes). Returns true when
     // the event belonged to the controller.
     bool feed(const SDL_Event& ev);
+    // Virtual controller inputs (Android touch overlay), independent of physical devices.
+    void inject_button(int sdl_button, bool pressed) { button(sdl_button, pressed); }
+    void inject_axis(int sdl_axis, int value) { axis(sdl_axis, value); }
     // Applies the stick moves fed since the last call, once the events of a
     // frame are all in. A stick's two axes come as separate events: read one
     // at a time, a released stick pairs its new X with its old Y, and that

@@ -11,26 +11,34 @@ else()
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-# SDL2: use the system package when available (Linux distros), otherwise build it.
-find_package(SDL2 CONFIG QUIET)
-if(NOT SDL2_FOUND)
-  include(FetchContent)
-  set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-  set(SDL_STATIC ON CACHE BOOL "" FORCE)
+# SDL2: shared build from third_party/SDL2 on Android; system package or FetchContent elsewhere.
+if(ANDROID)
+  set(SDL_SHARED ON CACHE BOOL "" FORCE)
+  set(SDL_STATIC OFF CACHE BOOL "" FORCE)
   set(SDL_TEST OFF CACHE BOOL "" FORCE)
-  # Two mirrors of the same tarball: GitHub's release CDN sometimes fails (HTTP 618),
-  # and the hash makes sure both serve identical bytes.
-  FetchContent_Declare(SDL2
-    URL https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz
-        https://www.libsdl.org/release/SDL2-2.32.10.tar.gz
-    URL_HASH SHA256=5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-  FetchContent_MakeAvailable(SDL2)
-endif()
-if(TARGET SDL2::SDL2-static)
-  set(SDL2_TARGET SDL2::SDL2-static)
-else()
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL2" "${CMAKE_BINARY_DIR}/SDL2")
   set(SDL2_TARGET SDL2::SDL2)
+else()
+  find_package(SDL2 CONFIG QUIET)
+  if(NOT SDL2_FOUND)
+    include(FetchContent)
+    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+    set(SDL_STATIC ON CACHE BOOL "" FORCE)
+    set(SDL_TEST OFF CACHE BOOL "" FORCE)
+    # Two mirrors of the same tarball: GitHub's release CDN sometimes fails (HTTP 618),
+    # and the hash makes sure both serve identical bytes.
+    FetchContent_Declare(SDL2
+      URL https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz
+          https://www.libsdl.org/release/SDL2-2.32.10.tar.gz
+      URL_HASH SHA256=5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
+      DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(SDL2)
+  endif()
+  if(TARGET SDL2::SDL2-static)
+    set(SDL2_TARGET SDL2::SDL2-static)
+  else()
+    set(SDL2_TARGET SDL2::SDL2)
+  endif()
 endif()
 
 # Game data formats, no platform dependency.
@@ -153,6 +161,21 @@ add_library(crusader_engine
 find_package(Threads REQUIRED)
 target_link_libraries(crusader_engine PUBLIC crusader_core Threads::Threads)
 
+# Level editor: the model (FIXED.DAT, GLOB.FLX, egg parameters), testable
+# without a window, and the editor itself (Dear ImGui over SDL2).
+add_library(crusader_editor_core
+  src/editor/level.cpp
+  src/editor/item_semantics.cpp
+  src/editor/level_tools.cpp
+  src/editor/project.cpp
+  src/editor/generator/biome.cpp
+  src/editor/generator/generator.cpp
+  src/editor/generator/campaign.cpp
+  src/editor/generator/manifest.cpp
+  src/editor/generator/pieces.cpp
+  src/editor/generator/mission.cpp)
+target_link_libraries(crusader_editor_core PUBLIC crusader_core)
+
 # Platform layer (replaces SUPERVGA/VPORT/BASEPAL hardware access).
 add_library(crusader_platform
   src/platform/sdl_presenter.cpp
@@ -166,7 +189,9 @@ add_library(crusader_platform
   src/platform/process.cpp)
 target_link_libraries(crusader_platform PUBLIC crusader_engine ${SDL2_TARGET})
 # The online news (http_get.cpp): WinHTTP on Windows, libcurl loaded at run time elsewhere.
-if(WIN32)
+if(ANDROID)
+  target_link_libraries(crusader_platform PRIVATE GLESv3 EGL android log ${CMAKE_DL_LIBS})
+elseif(WIN32)
   target_link_libraries(crusader_platform PRIVATE winhttp)
 else()
   target_link_libraries(crusader_platform PRIVATE ${CMAKE_DL_LIBS})
@@ -175,6 +200,20 @@ endif()
 # The game without platform code (testable headless), and its executable.
 add_library(crusader_game src/game/game.cpp)
 target_link_libraries(crusader_game PUBLIC crusader_engine crusader_editor_core)
+
+# Set by the release pipeline (semantic version, without the leading "v").
+set(CRUSADER_VERSION "0.0.0-dev" CACHE STRING "Version reported by crusader --version")
+configure_file(src/game/version.hpp.in ${CMAKE_BINARY_DIR}/generated/crusader_version.hpp @ONLY)
+
+if(ANDROID)
+  add_library(main SHARED src/game/main.cpp)
+  target_link_libraries(main PRIVATE crusader_game crusader_platform android log)
+  if(TARGET SDL2::SDL2main)
+    target_link_libraries(main PRIVATE SDL2::SDL2main)
+  endif()
+  target_include_directories(main PRIVATE ${CMAKE_BINARY_DIR}/generated)
+  return()
+endif()
 
 if(WIN32)
   # Embed the application icon (Explorer, taskbar, window title bar).
@@ -185,9 +224,6 @@ endif()
 target_link_libraries(crusader PRIVATE crusader_game crusader_platform)
 # The released executable names the episode (the No Regret port ships crusader-no-regret).
 set_target_properties(crusader PROPERTIES OUTPUT_NAME crusader-no-remorse)
-# Set by the release pipeline (semantic version, without the leading "v").
-set(CRUSADER_VERSION "0.0.0-dev" CACHE STRING "Version reported by crusader --version")
-configure_file(src/game/version.hpp.in ${CMAKE_BINARY_DIR}/generated/crusader_version.hpp @ONLY)
 target_include_directories(crusader PRIVATE ${CMAKE_BINARY_DIR}/generated)
 # The language files (languages/), next to the executable.
 add_custom_command(TARGET crusader POST_BUILD
@@ -220,21 +256,6 @@ target_link_libraries(useprobe PRIVATE crusader_game)
 
 add_executable(shapedump src/tools/shapedump.cpp)
 target_link_libraries(shapedump PRIVATE crusader_core)
-
-# Level editor: the model (FIXED.DAT, GLOB.FLX, egg parameters), testable
-# without a window, and the editor itself (Dear ImGui over SDL2).
-add_library(crusader_editor_core
-  src/editor/level.cpp
-  src/editor/item_semantics.cpp
-  src/editor/level_tools.cpp
-  src/editor/project.cpp
-  src/editor/generator/biome.cpp
-  src/editor/generator/generator.cpp
-  src/editor/generator/campaign.cpp
-  src/editor/generator/manifest.cpp
-  src/editor/generator/pieces.cpp
-  src/editor/generator/mission.cpp)
-target_link_libraries(crusader_editor_core PUBLIC crusader_core)
 
 option(CRUSADER_BUILD_EDITOR "Build the level editor (fetches Dear ImGui)" ON)
 if(CRUSADER_BUILD_EDITOR)
