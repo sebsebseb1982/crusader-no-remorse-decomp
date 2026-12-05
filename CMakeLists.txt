@@ -96,6 +96,7 @@ add_library(crusader_engine
   src/engine/audio/asylum_music.cpp
   src/engine/audio/music.cpp
   src/engine/audio/sound_manager.cpp
+  src/engine/audio/xmas_bells_data.cpp
   src/engine/audio/sound_sources.cpp
   src/engine/world/world.cpp
   src/engine/world/item_search.cpp
@@ -109,6 +110,7 @@ add_library(crusader_engine
   src/engine/world/casings.cpp
   src/engine/world/barrel_leaks.cpp
   src/engine/world/glass_debris.cpp
+  src/engine/world/christmas_rockets.cpp
   src/engine/world/laser_sight.cpp
   src/engine/world/lighting.cpp
   src/engine/world/no_regret_moves.cpp

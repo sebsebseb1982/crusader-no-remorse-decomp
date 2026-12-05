@@ -129,6 +129,9 @@ struct LightingOptions {
     bool player_lamp = true;     // the Silencer's lamp (item 1): a beam in front of him
     bool smoke = true;           // explosions and shots leave smoke, broken electric things smoulder
     bool liquids = true;         // liquids glow green and steam (the steam with smoke)
+    // Port addition (christmas_rockets.hpp): the rockets in flight are
+    // Christmas baubles, without exhaust light nor trail of smoke.
+    bool christmas_rockets = false;
     LightingQuality quality = LightingQuality::kMedium;
     bool show_normals = false;
     // Turned camera (reproject).
@@ -398,6 +401,7 @@ private:
     std::vector<DrawItem> around_;        // the items just off screen (their lights only)
     int view_left_ = 0, view_top_ = 0, width_ = 0, height_ = 0;
     std::uint32_t ticks_ = 0;
+    bool christmas_rockets_ = false;      // LightingOptions::christmas_rockets of the capture
     std::vector<std::uint8_t> world_;     // the world picture
     std::vector<std::int32_t> owner_;     // index in list_, -1 none
     std::vector<std::uint8_t> actor_;     // per list_ item: a character (billboard)

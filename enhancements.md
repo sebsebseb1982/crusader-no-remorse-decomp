@@ -38,7 +38,7 @@ The changes fall into four groups:
    - [10b. Loot from remains (cheat)](#10b-loot-from-remains-cheat)
 11. [Window, fullscreen, mouse and picture](#11-window-fullscreen-mouse-and-picture)
 12. [Version lines on the main menu](#12-version-lines-on-the-main-menu)
-   - [12b. Christmas hat](#12b-christmas-hat)
+   - [12b. Christmas hat and Christmas rockets](#12b-christmas-hat-and-christmas-rockets)
    - [12c. Update notice and news](#12c-update-notice-and-news)
 13. [Game versions: French 1.08, US 1.23 and German 1.07](#13-game-versions-french-108-us-123-and-german-107)
 14. [Installing from a CD image, no CD needed](#14-installing-from-a-cd-image-no-cd-needed)
@@ -827,12 +827,18 @@ Two small lines are centred at the bottom of the main menu, in the dimmed colour
 1. `PORT V<version>` (French: `PORTAGE V<version>`). A leading `v` in the build version is dropped. The line is hidden if the version is empty.
 2. `GAME DATA V<x.yy> <FR|US>` (French: `DONNEES DU JEU …`). The version is read from `CRUSADER.EXE` (the string "CRUSADER: No Remorse Vx.yy"). If it is not found, the line shows UNKNOWN or UNKNOWN LANGUAGE.
 
-### 12b. Christmas hat
+### 12b. Christmas hat and Christmas rockets
+
+**Files:** `src/engine/ui/christmas_hat.*`, `src/engine/world/christmas_rockets.*`, `src/engine/audio/xmas_bells*` (made from `assets/sounds/xmas-bells.mp3` by `scripts/gen_xmas_bells.py`)
 
 The original No Remorse has no Christmas mode; No Regret plays Christmas music from 24 to 31 December. The port borrows those dates:
 - From **24 to 31 December** (the computer's local date at launch), the Silencer of the main menu wears a red Christmas hat with white fur. It is drawn over the menu's background, in its palette and with its scanlines.
-- **Ctrl+M** (next music track) turns the Christmas mode off until the game is quit: the hat is gone the next time the menu opens.
-- There is no option: outside these dates the menu is the original's.
+- In the game, every rocket in flight (rocket launchers, guided missiles: fire types 3, 9 and 10) is a Christmas bauble, red, gold, blue or green, shaded in the game's palette. Sleigh bells ring while baubles fly, as loud as the nearest one, and stop when the last one lands. The 3D lighting gives a bauble neither the rocket's exhaust light nor its smoke trail.
+- Where a rocket lands, a firework bursts over its explosion: a shell of sparks of one or two colours that fly out, slow down, fall, twinkle and burn out, with the characteristic crackle: each pop you hear shows as a glittering flash among the sparks. The sparks are drawn in true colour over the scene, lit or not, and with the 3D lighting the burst lights the room in its colours.
+- Nothing changes in the game: the rockets fly, hit and blow up as before, with the same explosion, damage and sound.
+- **Ctrl+M** (next music track) turns the Christmas mode off until the game is quit: the hat is gone the next time the menu opens, and rockets are rockets again.
+- `--christmas` on the command line turns the Christmas mode on whatever the date.
+- There is no option: outside these dates the menu and the rockets are the original's.
 
 ### 12c. Update notice and news
 

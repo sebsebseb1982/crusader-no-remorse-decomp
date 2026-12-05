@@ -848,6 +848,7 @@ void WorldLighting::capture(const World& world, const std::vector<DrawItem>& lis
     width_ = screen.width;
     height_ = screen.height;
     ticks_ = ticks;
+    christmas_rockets_ = opt.christmas_rockets;
     std::erase_if(flashes_, [&](const MuzzleFlash& f) { return ticks - f.born >= f.life; });
     const std::size_t n = static_cast<std::size_t>(width_) * height_;
     world_ = screen.pixels;
@@ -950,9 +951,10 @@ void WorldLighting::spawn_smoke(const World& world) {
         // Shots and impacts are points: the item's location.
         const Vec3 centre{float(d.x), float(d.y), d.z * kLightZScale};
         if (shape == kProjectileShape) {
-            // A trail behind rockets, and behind other bright shots.
+            // A trail behind rockets (not the Christmas baubles), and behind
+            // other bright shots.
             if (is_rocket(*d.item)) {
-                if (ticks_ % 3 == 0) add_puff(centre, SmokePuff::kTrail);
+                if (ticks_ % 3 == 0 && !christmas_rockets_) add_puff(centre, SmokePuff::kTrail);
                 continue;
             }
             if (ticks_ % 4 != 0) continue;
@@ -1531,6 +1533,7 @@ void WorldLighting::gather_lights(const World& world, const LightingOptions& opt
         if (d.item->sprite_only) {
             if (!opt.flash_lights) continue;
             if (is_rocket(*d.item)) {
+                if (opt.christmas_rockets) continue;  // a Christmas bauble: no exhaust
                 // A rocket's exhaust: an orange light that flickers, where it is.
                 const float flicker = 0.8f + 0.2f * std::sin(ticks_ * 1.9f + d.item->id * 0.7f) *
                                                  std::sin(ticks_ * 0.83f + d.item->id);

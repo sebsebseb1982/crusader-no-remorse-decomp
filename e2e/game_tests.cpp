@@ -23,6 +23,7 @@
 #include "engine/world/auto_firer.hpp"
 #include "engine/world/chargers.hpp"
 #include "engine/world/collision.hpp"
+#include "engine/world/christmas_rockets.hpp"
 #include "engine/world/glass_debris.hpp"
 #include "engine/world/item_damage.hpp"
 #include "engine/world/gravity.hpp"
@@ -8576,6 +8577,109 @@ void test_courier_keycard(const std::filesystem::path& data) {
 // way the shot went, and come to rest scattered there, the pile in their
 // middle; a blast beside them throws them away; an explosive shot throws
 // another wall's further. GLASS_SHOTS=<folder>: pictures.
+// The Christmas mode (christmas_rockets.hpp): a rocket (fire type 3) flies
+// as a bauble, the bells ringing while it flies; where it lands a firework
+// bursts, crackles in flashes and burns out, and the bells stop. Without the
+// Christmas mode, a rocket is a rocket. Save 13; the first direction the
+// rocket flies at least a sixth of a second in. CHRISTMAS_SHOTS: a folder
+// for pictures of the flight and the burst, unlit then lit.
+void test_christmas_rockets(const std::filesystem::path& data) {
+    const char* out = std::getenv("CHRISTMAS_SHOTS");
+    for (int pass = 0; pass < 2; ++pass) {
+        const bool lit = pass == 1;
+        bool done = false;
+        for (int dir = 0; dir < 16 && !done; dir += 2) {
+            Game game(data, test_saves(data));
+            game.set_christmas(true);
+            game.config().lighting = lit;
+            game.load_save(13);
+            settle(game);
+            World& w = game.world();
+            Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+            std::vector<std::uint32_t> argb;
+            const ChristmasRockets& xmas = game.christmas_rockets();
+            const auto shot = [&](const std::string& name) {
+                if (!out) return;
+                const bool ready = game.render_lit(screen, argb);
+                if (game.render_christmas(screen, argb, ready) || ready) {
+                    std::vector<std::uint8_t> rgb(argb.size() * 3);
+                    for (std::size_t i = 0; i < argb.size(); ++i) {
+                        rgb[i * 3] = static_cast<std::uint8_t>(argb[i] >> 16);
+                        rgb[i * 3 + 1] = static_cast<std::uint8_t>(argb[i] >> 8);
+                        rgb[i * 3 + 2] = static_cast<std::uint8_t>(argb[i]);
+                    }
+                    write_png_rgb(std::filesystem::path(out) / ((lit ? "lit-" : "") + name), screen.width,
+                                  screen.height, rgb.data());
+                } else {
+                    write_png(std::filesystem::path(out) / ((lit ? "lit-" : "") + name), screen, game.palette());
+                }
+            };
+            const auto rocket = [&] {
+                ObjId found = 0;
+                game.kernel().for_each_process([&](const Process& p) {
+                    if (p.type() != ProjectileProcess::kType) return;
+                    const ObjId sprite = static_cast<const ProjectileProcess&>(p).sprite();
+                    if (const Item* item = w.get(sprite); item && is_rocket_sprite(*item)) found = sprite;
+                });
+                return found;
+            };
+            fire_from_muzzle(game, 1, dir, 3, false);
+            int flying = 0, rang = 0, burst_at = -1;
+            std::size_t most_glitter = 0;
+            bool burnt_out = false;
+            for (int f = 0; f < 400; ++f) {
+                game.update(kFrameUs);
+                game.render(screen);
+                if (rocket()) {
+                    ++flying;
+                    rang += xmas.ringing();
+                    if (flying == 5) shot("xmas-1-bauble.png");
+                } else if (burst_at < 0 && !xmas.bursts().empty()) {
+                    burst_at = f;
+                }
+                most_glitter = std::max(most_glitter, xmas.glitter().size());
+                if (burst_at >= 0) {
+                    const int t = f - burst_at;
+                    if (t == 4) shot("xmas-2-burst.png");
+                    if (t == 30) shot("xmas-3-spread.png");
+                    if (t == 60) shot("xmas-4-crackle.png");
+                    if (t == 90) shot("xmas-5-falling.png");
+                    if (!xmas.active()) {
+                        burnt_out = true;
+                        break;
+                    }
+                }
+            }
+            if (flying < 10) continue;
+            done = true;
+            const bool sound = game.audio() != nullptr;
+            std::printf("christmas rockets%s: direction %d, flew %d frames (bells %d), burst %d frames after firing, "
+                        "%zu flashes at most, sound %d\n",
+                        lit ? " (lit)" : "", dir, flying, rang, burst_at, most_glitter, sound);
+            CHECK(burst_at > 0);
+            CHECK(!sound || rang >= flying - 1);
+            CHECK(!xmas.ringing());
+            CHECK(most_glitter >= 3);
+            CHECK(burnt_out);
+            CHECK(game.machine().faults().empty());
+            if (lit) continue;
+            // Without the Christmas mode, no firework.
+            Game plain(data, test_saves(data));
+            plain.load_save(13);
+            settle(plain);
+            fire_from_muzzle(plain, 1, dir, 3, false);
+            bool any = false;
+            for (int f = 0; f < 200; ++f) {
+                plain.update(kFrameUs);
+                plain.render(screen);
+                any = any || plain.christmas_rockets().active() || plain.christmas_rockets().ringing();
+            }
+            CHECK(!any);
+        }
+        CHECK(done);
+    }
+}
+
 void test_glass_debris(const std::filesystem::path& data) {
     constexpr ObjId kWall = 4261;
     Game game(data, test_saves(data));
@@ -8793,6 +8897,10 @@ int run_tests(int argc, char** argv) {
     }
     if (argc > 2 && std::string(argv[2]) == "--rolling-barrel") {
         test_rolling_barrel_trail(data);
+        return failures ? 1 : 0;
+    }
+    if (argc > 2 && std::string(argv[2]) == "--christmas-rockets") {
+        test_christmas_rockets(data);
         return failures ? 1 : 0;
     }
     if (argc > 2 && std::string(argv[2]) == "--glass-debris") {
@@ -9064,6 +9172,7 @@ int run_tests(int argc, char** argv) {
     test_rolling_barrel_trail(data);
     test_stacked_barrel_leak(data);
     test_glass_debris(data);
+    test_christmas_rockets(data);
     test_mines(data);
     test_shot_mine(data);
     test_station_pads(data);

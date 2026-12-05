@@ -1,0 +1,119 @@
+#pragma once
+// Christmas rockets (port addition, the Christmas mode: 24 to 31 December,
+// christmas_hat.hpp, until Ctrl+M turns it off for the session).
+//
+// The original has nothing like it. While the Christmas mode is on:
+//  - a rocket in flight (fire types 3, 9 and 10: the projectile's frames
+//    0x11..0x20) is drawn as a Christmas bauble, red, gold, blue or green by
+//    its item number, shaded in the game palette (dress); the 3D lighting
+//    gives it neither the rocket's exhaust light nor its trail of smoke;
+//  - sleigh bells ring while baubles fly (xmas_bells.hpp, a loop on a
+//    looping voice), as loud as the nearest of them by the rule of the
+//    sound sources (SoundSources::volume_for), and stop with the last;
+//  - where a rocket lands (WorldHooks::shot_landed), a firework bursts over
+//    its explosion: a shell of sparks of one or two colours that fly out,
+//    slow down, fall, fade and twinkle, then crackle in glittering flashes,
+//    each flash on a pop of the crackle heard with it (crackle_pops). The
+//    sparks are drawn in true colour over the scene, lit or not (draw), and
+//    with the 3D lighting the burst lights what is round it (lights).
+// Nothing changes in the game: the rockets fly, hit and blow up as they did;
+// the explosion and its sound stay. The sparks use their own numbers, never
+// the game's random generators.
+
+#include "core/palette.hpp"
+#include "core/shape.hpp"
+#include "core/sound_flex.hpp"
+#include "engine/world/lighting.hpp"
+#include "engine/world/render.hpp"
+#include "engine/world/world.hpp"
+
+#include <array>
+#include <cstdint>
+#include <vector>
+
+namespace crusader {
+
+class Audio;
+
+// A rocket in flight: the projectile's frames 0x11..0x20 (fire types 3, 9, 10).
+bool is_rocket_sprite(const Item& item);
+// A fire type that flies as a rocket.
+bool is_rocket_fire_type(int fire_type);
+
+// The crackle of a firework, mono, signed 8 bits at kCrackleRate (made once,
+// from crackle_pops), and the moments of its pops (seconds from the burst).
+constexpr int kCrackleRate = 22050;
+const std::vector<std::int8_t>& crackle_sound();
+const std::vector<double>& crackle_pops();
+
+class ChristmasRockets {
+public:
+    static constexpr int kBaubleColours = 4;
+    static constexpr int kSparks = 140;  // per burst
+    static constexpr std::size_t kMaxBursts = 12;
+    // Sound numbers of the port's voices (outside SOUND.FLX's 1..0x200).
+    static constexpr int kBellsTag = 0x7001;
+    static constexpr int kCrackleTag = 0x7002;
+
+    struct Spark {
+        double x, y, z;     // usecode units
+        double vx, vy, vz;  // usecode units a second
+        double life;        // seconds
+        int colour;         // index in Burst::colours
+    };
+    struct Burst {
+        double x, y, z;     // where the rocket landed
+        double age = 0;     // seconds
+        std::uint32_t seed = 0;
+        std::array<Vec3, 2> colours{};
+        std::vector<Spark> sparks;
+        std::size_t next_pop = 0;  // crackle_pops not yet shown
+    };
+    // A flash of the crackle.
+    struct Glitter {
+        double x, y, z;
+        double age = 0;
+    };
+
+    // The bauble drawn for the rocket `item` (by its number); the frames are
+    // made from `palette` at the first call.
+    const ShapeFrame& bauble(ObjId item, const Palette& palette);
+    // The rockets of `list` drawn as baubles.
+    void dress(std::vector<DrawItem>& list, const Palette& palette);
+
+    // The bells follow the rockets in flight (`rockets`: their sprites).
+    void ring(const World& world, Audio* audio, const std::vector<ObjId>& rockets);
+    // A firework where a rocket landed; its crackle plays with `audio`.
+    void burst(const World& world, Audio* audio, World::Point at);
+    // `dt` seconds of game time.
+    void advance(double dt);
+    void clear(Audio* audio);
+    bool active() const { return !bursts_.empty() || !glitter_.empty(); }
+    const std::vector<Burst>& bursts() const { return bursts_; }
+    const std::vector<Glitter>& glitter() const { return glitter_; }
+    bool ringing() const { return bells_ >= 0; }
+
+    // Adds the sparks to `argb` (width x height, 0x00RRGGBB), the view's top
+    // left at (view_left, view_top) in screen units. Where `final_layer`
+    // differs from `world_layer` (the status bar, windows, cursor) nothing
+    // is drawn.
+    void draw(std::uint32_t* argb, int width, int height, int view_left, int view_top,
+              const std::uint8_t* world_layer, const std::uint8_t* final_layer) const;
+    // The light of the bursts, for the 3D lighting.
+    std::vector<PointLight> lights() const;
+
+private:
+    void make_art(const Palette& palette);
+
+    std::array<ShapeFrame, kBaubleColours> frames_{};
+    std::array<std::vector<std::uint8_t>, kBaubleColours> data_{};
+    bool art_ = false;
+    std::vector<Burst> bursts_;
+    std::vector<Glitter> glitter_;
+    std::uint32_t seed_ = 0x24122026u;
+    std::int32_t bells_ = -1;  // SoundManager::Handle of the bells, -1 when silent
+    SoundSample bells_sample_{};
+    SoundSample crackle_sample_{};
+};
+
+}  // namespace crusader

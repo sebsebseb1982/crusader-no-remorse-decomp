@@ -548,6 +548,8 @@ void Game::reset_world() {
     casings_.clear();
     barrel_leaks_.clear();
     glass_debris_.clear();
+    christmas_rockets_.clear(audio_.get());
+    christmas_tick_ = kernel_->ticks();
     for (std::uint16_t pile : {std::uint16_t{0x27A}, std::uint16_t{0x349}}) {
         if (const Shape* s = shapes_.get(pile); s && !s->frames().empty())
             glass_debris_.add_pile_art(pile, s->frames()[0]);
@@ -558,6 +560,8 @@ void Game::reset_world() {
     hooks.shot_landed = [this](ObjId hit, std::int32_t x, std::int32_t y, std::int32_t z, int fire_type) {
         if (config_.impact_marks) damage_marks_.record(*world_, hit, {x, y, z}, fire_type);
         if (config_.barrel_leaks) barrel_leaks_.shot(*world_, hit, {x, y, z}, fire_type, kernel_->ticks());
+        // The Christmas mode: a firework where a rocket lands.
+        if (christmas_on() && is_rocket_fire_type(fire_type)) christmas_rockets_.burst(*world_, audio_.get(), {x, y, z});
     };
     hooks.item_exploding = [this](ObjId item) {
         if (config_.barrel_leaks) barrel_leaks_.exploded(*world_, item, kernel_->ticks());
@@ -1259,6 +1263,21 @@ void Game::update(std::uint32_t elapsed_us) {
     // Port addition: the glass debris fly and the piles follow them.
     if (config_.glass_debris) glass_debris_.advance(*world_, kernel_->ticks());
     else if (!glass_debris_.empty()) glass_debris_.clear();
+    // Port addition (the Christmas mode): the bells ring while baubles fly,
+    // the fireworks burn in the game's time.
+    if (christmas_on()) {
+        std::vector<ObjId> rockets;
+        kernel_->for_each_process([&](const Process& p) {
+            if (p.type() != ProjectileProcess::kType) return;
+            const ObjId sprite = static_cast<const ProjectileProcess&>(p).sprite();
+            if (const Item* item = world_->get(sprite); item && is_rocket_sprite(*item)) rockets.push_back(sprite);
+        });
+        christmas_rockets_.ring(*world_, audio_.get(), rockets);
+        christmas_rockets_.advance((kernel_->ticks() - christmas_tick_) / double(Kernel::kTicksPerSecond));
+    } else if (christmas_rockets_.active() || christmas_rockets_.ringing()) {
+        christmas_rockets_.clear(audio_.get());
+    }
+    christmas_tick_ = kernel_->ticks();
     if (autosave_lineage_) {
         bool running = false;
         kernel_->for_each_process([&](const Process& p) { running |= p.lineage() == autosave_lineage_; });
@@ -2333,7 +2352,13 @@ bool Game::render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb) 
     // Port addition: the fires of the leaking barrels' pools light the scene.
     std::vector<PointLight> extra;
     if (config_.barrel_leaks) extra = barrel_leaks_.lights(*world_);
-    const LightingOptions options = lighting_options(config_);
+    LightingOptions options = lighting_options(config_);
+    options.christmas_rockets = christmas_on();
+    // Port addition: the fireworks light what is round them.
+    if (christmas_rockets_.active()) {
+        const std::vector<PointLight> sparks = christmas_rockets_.lights();
+        extra.insert(extra.end(), sparks.begin(), sparks.end());
+    }
     // Port addition: lamps under the rooms' ceilings (GameConfig::ceiling_lights).
     if (config_.ceiling_lights) add_ceiling_lights(ceiling_lights(world_->current_map()), options.ambient, extra);
     // Port addition: the laser sight's dot lights what is round it.
@@ -2404,6 +2429,23 @@ bool Game::render_laser(const Surface8& screen, std::vector<std::uint32_t>& argb
     const GameState& s = world_->state;
     laser_sight_.draw(argb.data(), screen.width, screen.height, s.view_left, s.view_top, laser_world_layer_.data(),
                       screen.pixels.data(), smoke);
+    return true;
+}
+
+// @orig none: port addition (Christmas rockets)
+bool Game::render_christmas(const Surface8& screen, std::vector<std::uint32_t>& argb, bool ready) {
+    if (!world_ || !christmas_rockets_.active() || laser_world_layer_.size() != screen.pixels.size()) return false;
+    if (!ready) {
+        const Palette& pal = palette();
+        argb.resize(screen.pixels.size());
+        for (std::size_t i = 0; i < screen.pixels.size(); ++i) {
+            const Rgb& c = pal.colors[screen.pixels[i]];
+            argb[i] = 0xFF000000u | std::uint32_t{c.r} << 16 | std::uint32_t{c.g} << 8 | c.b;
+        }
+    }
+    const GameState& s = world_->state;
+    christmas_rockets_.draw(argb.data(), screen.width, screen.height, s.view_left, s.view_top,
+                            laser_world_layer_.data(), screen.pixels.data());
     return true;
 }
 
@@ -2513,8 +2555,10 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     // F3 (toggle_original_view): the display enhancements keep running, unseen.
     const bool enhanced = !original_view_;
     if (config_.glass_debris && enhanced) glass_debris_.extras(glass);
-    const auto list = build_display_list(*world_, shapes_, View{s.view_left, s.view_top}, screen.width, screen.height,
-                                         stats, &glass);
+    auto list = build_display_list(*world_, shapes_, View{s.view_left, s.view_top}, screen.width, screen.height, stats,
+                                   &glass);
+    // Port addition (the Christmas mode): the rockets in flight are baubles.
+    if (christmas_on()) christmas_rockets_.dress(list, world_->state.game_palette);
     // Port addition: the impact and blood marks and the casings on the
     // floor, over each item just drawn; the casings in flight after their
     // shooter.
@@ -2576,8 +2620,9 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
         }
         lighting_->set_gun_tips(gun_tip_ ? std::vector<std::pair<ObjId, World::Point>>{{1, gun_tip_->at}}
                                          : std::vector<std::pair<ObjId, World::Point>>{});
-        lighting_->capture(*world_, list, screen, s.view_left, s.view_top, palette(), lighting_options(config_),
-                           kernel_->ticks());
+        LightingOptions options = lighting_options(config_);
+        options.christmas_rockets = christmas_on();
+        lighting_->capture(*world_, list, screen, s.view_left, s.view_top, palette(), options, kernel_->ticks());
         if (leaks) {
             // The flames glow and smoke.
             lighting_->glow(barrel_leaks_.glowing());
@@ -2618,7 +2663,7 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
         }
     }
     // Port addition: the picture the laser sight goes over.
-    if (laser_only && !keep_view) laser_world_layer_ = screen.pixels;
+    if ((laser_only || christmas_rockets_.active()) && !keep_view) laser_world_layer_ = screen.pixels;
     // The status bar is laid out for 640 pixels: centred at the bottom.
     draw_window(screen, ui_x_, screen.height - kScreenHeight,
                 [this](Surface8& s) { status_bar_.draw(s, *world_); });

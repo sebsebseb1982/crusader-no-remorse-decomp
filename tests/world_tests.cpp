@@ -12,15 +12,18 @@
 #include "engine/world/attack.hpp"
 #include "engine/world/casings.hpp"
 #include "engine/world/ceiling_lights.hpp"
+#include "engine/world/christmas_rockets.hpp"
 #include "engine/world/collision.hpp"
 #include "engine/world/damage_marks.hpp"
 #include "engine/world/gravity.hpp"
 #include "engine/world/lighting.hpp"
 #include "engine/world/pathfind.hpp"
+#include "engine/world/projectile.hpp"
 #include "engine/world/render.hpp"
 #include "engine/world/world.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <iterator>
 #include <optional>
@@ -1291,6 +1294,114 @@ void test_random_range() {
 // loaded keeps its free lists: array 9 chains the never-used slots too.
 // Saves from before that fix, whose chains stop at the first never-used slot,
 // get those slots back in id order.
+// The Christmas mode (christmas_rockets.hpp): the rockets in flight are
+// baubles in the game palette, the bells ring with them, a firework bursts
+// where they land, its pops heard and seen at the same moments, and burns out.
+void test_christmas_rockets() {
+    Item rocket;
+    rocket.shape = kProjectileShape;
+    rocket.frame = 0x11;
+    CHECK(is_rocket_sprite(rocket));
+    rocket.frame = 0x20;
+    CHECK(is_rocket_sprite(rocket));
+    rocket.frame = 0x21;
+    CHECK(!is_rocket_sprite(rocket));
+    rocket.frame = 0;
+    CHECK(!is_rocket_sprite(rocket));
+    CHECK(is_rocket_fire_type(3) && is_rocket_fire_type(9) && is_rocket_fire_type(10));
+    CHECK(!is_rocket_fire_type(2) && !is_rocket_fire_type(4) && !is_rocket_fire_type(0xE));
+
+    // The pops: after the bang, before the end of the crackle, in order.
+    const std::vector<double>& pops = crackle_pops();
+    CHECK(pops.size() >= 40 && pops.size() <= 200);
+    CHECK(std::is_sorted(pops.begin(), pops.end()));
+    CHECK(pops.front() >= 0.3 && pops.back() < 2.0);
+    const std::vector<std::int8_t>& crackle = crackle_sound();
+    CHECK(crackle.size() == static_cast<std::size_t>(2.3 * kCrackleRate));
+    // Loud on a pop, nearly silent before the first.
+    const auto loudest = [&](double from, double to) {
+        int most = 0;
+        for (auto i = static_cast<std::size_t>(from * kCrackleRate); i < static_cast<std::size_t>(to * kCrackleRate); ++i)
+            most = std::max(most, std::abs(int{crackle[i]}));
+        return most;
+    };
+    CHECK(loudest(pops[0], pops[0] + 0.003) > 30);
+    CHECK(loudest(0.0, 0.2) < 12);
+
+    // A grey ramp for a palette: the baubles take its nearest colours, never
+    // the cycled entries 1..14 nor 255.
+    Palette pal;
+    for (int i = 0; i < 256; ++i) {
+        pal.colors[static_cast<std::size_t>(i)] = Rgb{static_cast<std::uint8_t>(i), static_cast<std::uint8_t>(i / 2),
+                                                     static_cast<std::uint8_t>(255 - i)};
+    }
+    ChristmasRockets xmas;
+    const ShapeFrame& red = xmas.bauble(4, pal);
+    CHECK(red.width == 11 && red.height == 14);
+    CHECK(red.runs_match_width());
+    int drawn = 0;
+    for (int y = 0; y < red.height; ++y)
+        for (int x = 0; x < red.width; ++x)
+            if (const int c = red.pixel(x, y); c >= 0) {
+                ++drawn;
+                CHECK(c >= 15 && c <= 254);
+            }
+    CHECK(drawn > 80);
+    CHECK(&xmas.bauble(8, pal) == &red && &xmas.bauble(5, pal) != &red);
+    // A display list: the rocket is dressed as a bauble, the rest is left alone.
+    Item other;
+    other.shape = 0x100;
+    rocket.id = 9;
+    rocket.frame = 0x13;
+    ShapeFrame plain;
+    std::vector<DrawItem> list(2);
+    list[0].item = &other;
+    list[0].frame = &plain;
+    list[1].item = &rocket;
+    list[1].frame = &plain;
+    list[1].sx = 100;
+    list[1].sy = 50;
+    list[1].mirrored = true;
+    xmas.dress(list, pal);
+    CHECK(list[0].frame == &plain);
+    CHECK(list[1].frame == &xmas.bauble(9, pal) && !list[1].mirrored);
+    CHECK(list[1].left == 95 && list[1].top == 42 && list[1].right == 106 && list[1].bottom == 56);
+
+    // A burst: its sparks fly out, the pops flash, it burns out.
+    World w;
+    CHECK(!xmas.active());
+    xmas.burst(w, nullptr, {1000, 1000, 40});
+    CHECK(xmas.active() && xmas.bursts().size() == 1);
+    CHECK(xmas.bursts()[0].sparks.size() == ChristmasRockets::kSparks);
+    CHECK(!xmas.lights().empty());
+    double widest = 0;
+    std::size_t flashes = 0, most_flashes = 0;
+    for (int f = 0; f < 60 * 3 && xmas.active(); ++f) {
+        xmas.advance(1.0 / 60);
+        for (const ChristmasRockets::Burst& b : xmas.bursts())
+            for (const ChristmasRockets::Spark& s : b.sparks) widest = std::max(widest, std::hypot(s.x - 1000, s.y - 1000));
+        most_flashes = std::max(most_flashes, xmas.glitter().size());
+        if (!xmas.bursts().empty()) flashes = xmas.bursts()[0].next_pop;
+    }
+    CHECK(!xmas.active());
+    CHECK(widest > 120 && widest < 260);
+    CHECK(flashes == pops.size() && most_flashes >= 2);
+    // Drawn: the sparks light the picture, never where the interface covers it.
+    xmas.burst(w, nullptr, {1000, 1000, 40});
+    xmas.advance(0.3);
+    const int width = 320, height = 240, left = (1000 - 1000) / 2 - width / 2, top = (1000 + 1000) / 4 - 80 - height / 2;
+    std::vector<std::uint32_t> argb(static_cast<std::size_t>(width) * height, 0xFF000000u);
+    std::vector<std::uint8_t> world_layer(argb.size(), 0), final_layer(argb.size(), 0);
+    for (int x = 0; x < width; ++x) final_layer[static_cast<std::size_t>(height / 2) * width + x] = 1;
+    xmas.draw(argb.data(), width, height, left, top, world_layer.data(), final_layer.data());
+    int lit = 0;
+    for (const std::uint32_t c : argb) lit += (c & 0xFFFFFF) != 0;
+    CHECK(lit > 200);
+    for (int x = 0; x < width; ++x) CHECK(argb[static_cast<std::size_t>(height / 2) * width + x] == 0xFF000000u);
+    xmas.clear(nullptr);
+    CHECK(!xmas.active() && xmas.lights().empty());
+}
+
 void test_save_fresh_slots() {
     World w;
     for (int i = 0; i < 3; ++i) {
@@ -1796,6 +1907,7 @@ int main() {
     test_gravity_step();
     test_random_range();
     test_save_fresh_slots();
+    test_christmas_rockets();
     std::printf(failures ? "%d failure(s)\n" : "all world checks passed\n", failures);
     return failures ? 1 : 0;
 }

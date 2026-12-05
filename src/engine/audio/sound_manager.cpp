@@ -54,6 +54,20 @@ SoundManager::Handle SoundManager::play(int sfx, int volume, int owner, bool loo
     return voice.handle;
 }
 
+// @orig none: port addition (Christmas rockets), SoundManager::play with a sample of the port
+SoundManager::Handle SoundManager::play_sample(const SoundSample& sample, int tag, int volume, int owner, bool loop) {
+    update();
+    const int v = allocate(loop);
+    Voice& voice = voices_[static_cast<std::size_t>(v)];
+    voice.sfx = tag;
+    voice.owner = owner;
+    voice.volume = volume;
+    voice.loop = loop;
+    voice.stopped = false;
+    mixer_.play(v, sample, volume, 0, loop);
+    return voice.handle;
+}
+
 // @orig 12F0:026A
 SoundManager::Handle SoundManager::retrigger(Handle handle, int sfx, int volume, int owner) {
     if (handle == kNoHandle) return kNoHandle;

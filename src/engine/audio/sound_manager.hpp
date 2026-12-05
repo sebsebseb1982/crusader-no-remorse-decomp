@@ -40,6 +40,10 @@ public:
     // 12F0:0136: plays `sfx` on a voice, kNoHandle when it cannot. `owner`
     // is 0xFF for the interface sounds, 0 for the sound sources.
     Handle play(int sfx, int volume, int owner, bool loop);
+    // Port addition: plays a sound of the port's own, not in SOUND.FLX
+    // (christmas_rockets.hpp), as play does, the voice taking `tag` (outside
+    // 1..0x200) as its sound number. `sample` must outlive the voice.
+    Handle play_sample(const SoundSample& sample, int tag, int volume, int owner, bool loop);
     // 12F0:026A: plays `sfx` again on the voice of `handle` (one-shot), or
     // on a new voice when the handle is stale.
     Handle retrigger(Handle handle, int sfx, int volume, int owner);

@@ -1,7 +1,7 @@
 // crusader: runs the game from a saved game (milestone 1: the world runs, the
 // camera moves with the arrow keys).
 //
-//   crusader [data | game.iso | GAME.GOG] [--mod DIR] [--save N | --new-game | --map N [--egg E]] [-laurie] [--fullscreen] [--auto-save-names]  (neither: the start-up movies, then the menu) [--movie NAME | --movie-overlay NAME] [--frames N [--scroll DX DY] [--walk] [--fire] [--laser | --laser-red | --laser-green | --laser-blue [--turn N]] [--load FILE] [--use ID] [--hit ID] [--menu | --menu-load | --menu-credits | --menu-options | --menu-gamepad | --menu-display | --menu-new | --menu-no-limit] --png out.png [--wav out.wav] [--save-to FILE]]
+//   crusader [data | game.iso | GAME.GOG] [--mod DIR] [--save N | --new-game | --map N [--egg E]] [-laurie] [--christmas] [--fullscreen] [--auto-save-names]  (neither: the start-up movies, then the menu) [--movie NAME | --movie-overlay NAME] [--frames N [--scroll DX DY] [--walk] [--fire] [--laser | --laser-red | --laser-green | --laser-blue [--turn N]] [--load FILE] [--use ID] [--hit ID] [--menu | --menu-load | --menu-credits | --menu-options | --menu-gamepad | --menu-display | --menu-new | --menu-no-limit] --png out.png [--wav out.wav] [--save-to FILE]]
 //
 // With --png, runs N frames of 1/60 s without a window, moving the camera by
 // (DX, DY) usecode units per frame or making the player walk, and writes the
@@ -24,6 +24,8 @@
 // picture; --turn N then holds the right arrow (N > 0) or the left (N < 0)
 // for the last |N| frames, turning the aim. --load FILE loads that saved game
 // instead of a slot.
+// --christmas turns the Christmas mode on whatever the date (christmas_hat.hpp,
+// christmas_rockets.hpp).
 // --perf shows the performance overlay from the start (F11 switches it in
 // play): where a frame's time goes, the 3D lighting's part step by step.
 // --original shows the original display (F3 switches it in play: the
@@ -443,6 +445,7 @@ int main(int argc, char** argv) {
     double gamma = 1.0;
     std::int32_t scroll_x = 0, scroll_y = 0;
     bool laser = false, laser_red = false, laser_green = false, laser_blue = false;
+    bool christmas = false;
     int turn = 0;
     std::string load_file;
     bool walk = false, fire = false, menu = false, menu_load = false, menu_credits = false, menu_options = false, menu_gamepad = false, menu_display = false,
@@ -490,6 +493,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--laser-red") == 0) laser = laser_red = true;
         else if (std::strcmp(argv[i], "--laser-green") == 0) laser = laser_green = true;
         else if (std::strcmp(argv[i], "--laser-blue") == 0) laser = laser_blue = true;
+        else if (std::strcmp(argv[i], "--christmas") == 0) christmas = true;
         else if (std::strcmp(argv[i], "--turn") == 0 && i + 1 < argc) turn = std::stoi(argv[++i]);
         else if (std::strcmp(argv[i], "--load") == 0 && i + 1 < argc) load_file = argv[++i], save_given = true;
         else if (std::strcmp(argv[i], "--lighting") == 0) lighting = true;
@@ -646,7 +650,7 @@ int main(int argc, char** argv) {
 #else
             const bool known = localtime_r(&now, &date) != nullptr;
 #endif
-            game.set_christmas(known && is_christmas(date));
+            game.set_christmas(christmas || (known && is_christmas(date)));
         }
         if (start_map > 0) game.set_start(start_map, static_cast<std::uint16_t>(start_egg));
         if (laurie) game.enable_cheats();
@@ -763,7 +767,9 @@ int main(int argc, char** argv) {
             }
             std::vector<std::uint32_t> lit;
             const bool lit_frame = game.render_lit(screen, lit);
-            if (game.render_laser(screen, lit, lit_frame) || lit_frame) {
+            bool argb_frame = game.render_laser(screen, lit, lit_frame) || lit_frame;
+            argb_frame = game.render_christmas(screen, lit, argb_frame) || argb_frame;
+            if (argb_frame) {
                 std::vector<std::uint8_t> rgb(lit.size() * 3);
                 for (std::size_t i = 0; i < lit.size(); ++i) {
                     rgb[i * 3] = static_cast<std::uint8_t>(lit[i] >> 16);
@@ -1030,7 +1036,9 @@ int main(int argc, char** argv) {
             const std::uint64_t t_light = SDL_GetPerformanceCounter();
             const bool lit_frame = game.render_lit(screen, lit);
             // Port addition: the laser sight, in true colour over either.
-            const bool argb_frame = game.render_laser(screen, lit, lit_frame) || lit_frame;
+            bool argb_frame = game.render_laser(screen, lit, lit_frame) || lit_frame;
+            // Port addition: the Christmas fireworks, in true colour over either.
+            argb_frame = game.render_christmas(screen, lit, argb_frame) || argb_frame;
             const std::uint64_t t_present = SDL_GetPerformanceCounter();
             if (argb_frame) presenter.present_argb(lit.data(), screen.width, screen.height);
             else presenter.present(screen, game.palette());
