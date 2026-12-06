@@ -8780,6 +8780,147 @@ void test_christmas_candy_canes(const std::filesystem::path& data) {
     }
 }
 
+// The Christmas mode (christmas_trees.hpp): little Christmas trees stand on
+// desks and furniture in view, one piece in two, on the top, clear of what
+// is on it; they are seen where they stand, stay where they are, twinkle,
+// and light up with the 3D lighting; without the Christmas mode, none.
+// The test saves; CHRISTMAS_SHOTS: a folder for pictures, unlit then lit.
+void test_christmas_trees(const std::filesystem::path& data) {
+    const char* out = std::getenv("CHRISTMAS_SHOTS");
+    const std::vector<std::string> saves = {"SAVEGAME.1", "SAVEGAME.5", "SAVEGAME.6", "SAVEGAME.7",
+                                            "mission10-chimiste-vivant.sav", "mission6-murs-de-verre.sav",
+                                            "issue45-salle-generateurs-murs-mission13.sav"};
+    const auto to_rgb = [](const std::vector<std::uint32_t>& argb) {
+        std::vector<std::uint8_t> rgb(argb.size() * 3);
+        for (std::size_t i = 0; i < argb.size(); ++i) {
+            rgb[i * 3] = static_cast<std::uint8_t>(argb[i] >> 16);
+            rgb[i * 3 + 1] = static_cast<std::uint8_t>(argb[i] >> 8);
+            rgb[i * 3 + 2] = static_cast<std::uint8_t>(argb[i]);
+        }
+        return rgb;
+    };
+    int saves_with_trees = 0, furniture_total = 0, trees_total = 0;
+    double best_seen = 0;
+    for (const std::string& save : saves) {
+        if (!std::filesystem::exists(test_saves(data) / save)) continue;
+        Game game(data, test_saves(data));
+        game.set_christmas(true);
+        game.config().christmas = true;  // the user's CRUSADER.CFG may turn it off
+        game.config().lighting = false;
+        game.load_save_file(test_saves(data) / save);
+        settle(game);
+        World& w = game.world();
+        Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+        // The piece of furniture with the most others round it.
+        std::vector<const Item*> pieces;
+        w.for_each([&](const Item& item) {
+            if (!item.parent && !item.off_map && ChristmasTrees::is_furniture(item.shape, item.frame))
+                pieces.push_back(&item);
+        });
+        const Item* busiest = nullptr;
+        std::size_t most = 0;
+        for (const Item* a : pieces) {
+            const std::size_t n = static_cast<std::size_t>(std::count_if(pieces.begin(), pieces.end(), [&](const Item* b) {
+                return std::abs(a->x - b->x) + std::abs(a->y - b->y) < 400 && std::abs(a->z - b->z) < 8;
+            }));
+            if (n > most) most = n, busiest = a;
+        }
+        // The camera on it.
+        const auto look = [&] {
+            if (busiest) w.set_camera(busiest->x, busiest->y, busiest->z);
+        };
+        look();
+        game.render(screen);
+        const ChristmasTrees& trees = game.christmas_trees();
+        const std::vector<ChristmasTrees::Tree> first = trees.trees();
+        // The furniture in view, and the trees on it.
+        int furniture = 0;
+        w.for_each([&](const Item& item) {
+            if (item.parent || item.off_map || !ChristmasTrees::is_furniture(item.shape, item.frame)) return;
+            const int sx = (item.x - item.y) / 2 - w.state.view_left, sy = (item.x + item.y) / 4 - item.z - w.state.view_top;
+            if (sx >= 0 && sy >= 0 && sx < screen.width && sy < screen.height) ++furniture;
+        });
+        ChristmasTrees art;
+        double seen = 0;
+        for (const ChristmasTrees::Tree& t : first) {
+            const Item* host = w.get(t.host);
+            CHECK(host && ChristmasTrees::is_furniture(host->shape, host->frame) &&
+                  ChristmasTrees::chosen(*host, w.current_map()));
+            if (!host) continue;
+            // On the top, within it.
+            const ShapeInfo* info = w.shape_info(host->shape);
+            const bool mirrored = host->flags & kItemFlipped;
+            const int fx = (mirrored ? info->footpad_y : info->footpad_x) * kFootpadXY;
+            const int fy = (mirrored ? info->footpad_x : info->footpad_y) * kFootpadXY;
+            CHECK(t.z == host->z + info->footpad_z * kFootpadZ);
+            CHECK(t.x <= host->x * 2 && t.x - ChristmasTrees::kSide >= host->x * 2 - fx);
+            CHECK(t.y <= host->y * 2 && t.y - ChristmasTrees::kSide >= host->y * 2 - fy);
+            // How much of it shows where it stands.
+            const ShapeFrame& f = art.frame(t.variant, ChristmasTrees::twinkle(t, game.kernel().ticks()), w.state.game_palette);
+            const int sx = ((t.x - t.y) >> 2) - w.state.view_left, sy = ((t.x + t.y) >> 3) - t.z - w.state.view_top;
+            int opaque = 0, same = 0;
+            for (int y = 0; y < f.height; ++y) {
+                for (int x = 0; x < f.width; ++x) {
+                    const int c = f.pixel(x, y), px = sx - f.xoff + x, py = sy - f.yoff + y;
+                    if (c < 0 || px < 0 || py < 0 || px >= screen.width || py >= screen.height) continue;
+                    ++opaque;
+                    same += screen.pixels[static_cast<std::size_t>(py) * screen.width + px] == c;
+                }
+            }
+            if (opaque > f.width * f.height / 3) seen = std::max(seen, double(same) / opaque);
+        }
+        // They stay where they are, and twinkle.
+        std::set<int> twinkles;
+        for (int i = 0; i < 60; ++i) {
+            game.update(kFrameUs);
+            look();
+            game.render(screen);
+            for (const ChristmasTrees::Tree& t : trees.trees()) twinkles.insert(ChristmasTrees::twinkle(t, game.kernel().ticks()));
+        }
+        bool same_place = true;
+        for (const ChristmasTrees::Tree& t : first) {
+            const bool still = std::any_of(trees.trees().begin(), trees.trees().end(), [&](const ChristmasTrees::Tree& u) {
+                return u.host == t.host && u.x == t.x && u.y == t.y && u.z == t.z && u.variant == t.variant;
+            });
+            same_place = same_place && still;
+        }
+        CHECK(same_place);
+        CHECK(first.empty() || twinkles.size() >= 2);
+        std::printf("christmas trees: %s map %d, %d pieces of furniture in view (%zu near), %zu trees, seen %.0f%%\n", save.c_str(),
+                    w.current_map(), furniture, most, first.size(), seen * 100);
+        furniture_total += furniture;
+        trees_total += static_cast<int>(first.size());
+        saves_with_trees += !first.empty();
+        best_seen = std::max(best_seen, seen);
+        if (out && !first.empty()) {
+            write_png(std::filesystem::path(out) / ("trees-" + save + ".png"), screen, game.palette());
+            game.config().lighting = true;
+            look();
+            game.render(screen);
+            std::vector<std::uint32_t> argb;
+            if (game.render_lit(screen, argb)) {
+                const std::vector<std::uint8_t> rgb = to_rgb(argb);
+                write_png_rgb(std::filesystem::path(out) / ("lit-trees-" + save + ".png"), screen.width, screen.height,
+                              rgb.data());
+            }
+        }
+        CHECK(game.machine().faults().empty());
+        // Without the Christmas mode, none.
+        Game plain(data, test_saves(data));
+        plain.set_christmas(false);
+        plain.config().christmas = true;
+        plain.load_save_file(test_saves(data) / save);
+        settle(plain);
+        plain.render(screen);
+        CHECK(plain.christmas_trees().trees().empty());
+    }
+    std::printf("christmas trees: %d trees on %d pieces of furniture in view, in %d saves, best seen %.0f%%\n",
+                trees_total, furniture_total, saves_with_trees, best_seen * 100);
+    CHECK(saves_with_trees >= 2);
+    CHECK(trees_total * 100 >= furniture_total * 20 && trees_total * 100 <= furniture_total * 80);
+    CHECK(best_seen > 0.9);
+}
+
 void test_glass_debris(const std::filesystem::path& data) {
     constexpr ObjId kWall = 4261;
     Game game(data, test_saves(data));
@@ -9445,6 +9586,10 @@ int run_tests(int argc, char** argv) {
         test_christmas_candy_canes(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--christmas-trees") {
+        test_christmas_trees(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--glass-debris") {
         test_glass_debris(data);
         return failures ? 1 : 0;
@@ -9731,6 +9876,7 @@ int run_tests(int argc, char** argv) {
     test_debris_sink_in_acid(data);
     test_christmas_rockets(data);
     test_christmas_candy_canes(data);
+    test_christmas_trees(data);
     test_mines(data);
     test_shot_mine(data);
     test_station_pads(data);

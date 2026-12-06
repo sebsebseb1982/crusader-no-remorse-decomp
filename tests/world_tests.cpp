@@ -13,6 +13,7 @@
 #include "engine/world/casings.hpp"
 #include "engine/world/ceiling_lights.hpp"
 #include "engine/world/christmas_rockets.hpp"
+#include "engine/world/christmas_trees.hpp"
 #include "engine/world/collision.hpp"
 #include "engine/world/damage_marks.hpp"
 #include "engine/world/gravity.hpp"
@@ -1294,6 +1295,107 @@ void test_random_range() {
 // loaded keeps its free lists: array 9 chains the never-used slots too.
 // Saves from before that fix, whose chains stop at the first never-used slot,
 // get those slots back in id order.
+// The Christmas mode (christmas_trees.hpp): little trees on the desks and
+// furniture, one piece in two by place, on a free spot of the top; not on
+// broken furniture nor away from the screen; the pictures twinkle.
+void test_christmas_trees() {
+    CHECK(ChristmasTrees::is_furniture(0x1DC, 0) && ChristmasTrees::is_furniture(0x1DC, 1));
+    CHECK(!ChristmasTrees::is_furniture(0x1DC, 2) && !ChristmasTrees::is_furniture(0x1DC, 3));  // broken
+    CHECK(ChristmasTrees::is_furniture(0x4F2, 5) && ChristmasTrees::is_furniture(0x1EF, 3));
+    CHECK(!ChristmasTrees::is_furniture(0x1EF, 4) && !ChristmasTrees::is_furniture(0x165, 0));
+    // The pictures: the tree in the palette, the lights changing.
+    Palette pal;
+    for (int i = 0; i < 256; ++i)
+        pal.colors[static_cast<std::size_t>(i)] = Rgb{static_cast<std::uint8_t>(i), static_cast<std::uint8_t>(i * 7),
+                                                     static_cast<std::uint8_t>(i * 13)};
+    ChristmasTrees art;
+    const ShapeFrame& f = art.frame(0, 0, pal);
+    CHECK(f.width == ChristmasTrees::kWidth && f.height == ChristmasTrees::kHeight && f.runs_match_width());
+    CHECK(f.xoff == 7 && f.yoff == ChristmasTrees::kHeight - 1 + ChristmasTrees::kSide / 8);
+    CHECK(&art.frame(ChristmasTrees::kVariants, ChristmasTrees::kTwinkles, pal) == &f);
+    int pixels = 0;
+    for (int y = 0; y < f.height; ++y)
+        for (int x = 0; x < f.width; ++x) {
+            const int c = f.pixel(x, y);
+            pixels += c >= 0;
+            CHECK(c < 0 || (c >= 15 && c <= 254));
+        }
+    CHECK(pixels > 180);
+    for (int v = 0; v < ChristmasTrees::kVariants; ++v) {
+        for (int k = 0; k < ChristmasTrees::kTwinkles; ++k) {
+            const ShapeFrame& g = art.frame(v, k, pal);
+            const auto& lit = art.glowing_pixels(v, k, pal);
+            CHECK(lit.size() >= 12);  // the star, the lights on
+            for (const auto& [x, y] : lit) CHECK(g.pixel(x, y) >= 0);
+            if (k > 0) {
+                const ShapeFrame& before = art.frame(v, k - 1, pal);
+                CHECK(!std::equal(before.rle.begin(), before.rle.end(), g.rle.begin(), g.rle.end()));
+            }
+        }
+    }
+    ChristmasTrees::Tree t;
+    t.phase = 1;
+    CHECK(ChristmasTrees::twinkle(t, 0) == 1 && ChristmasTrees::twinkle(t, ChristmasTrees::kTwinkleTicks) == 2 &&
+          ChristmasTrees::twinkle(t, ChristmasTrees::kTwinkleTicks - 1) == 1);
+
+    // A desk (MDESKNS, 7 x 5 x 5) in view: one place with a tree, one without.
+    std::vector<ShapeInfo> tf(0x200);
+    tf[0x1DC].flags = ShapeInfo::kSolid | ShapeInfo::kLand;
+    tf[0x1DC].footpad_x = 7;
+    tf[0x1DC].footpad_y = 5;
+    tf[0x1DC].footpad_z = 5;
+    tf[0x100].footpad_x = 7;
+    tf[0x100].footpad_y = 5;
+    tf[0x100].footpad_z = 2;
+    Item desk;
+    desk.shape = 0x1DC;
+    desk.z = 16;
+    std::int32_t with = -1, without = -1;
+    for (std::int32_t x = 1000; x < 1400 && (with < 0 || without < 0); x += 8) {
+        desk.x = x;
+        desk.y = 1000;
+        (ChristmasTrees::chosen(desk, -1) ? with : without) = x;
+    }
+    CHECK(with >= 0 && without >= 0);
+    const auto trees_on = [&](std::int32_t x, std::uint16_t frame, bool covered, int view_shift) {
+        World w(tf);
+        Item d = desk;
+        d.x = x;
+        d.frame = frame;
+        const ObjId id = w.add(d).id;
+        if (covered) {
+            Item lid;
+            lid.shape = 0x100;
+            lid.x = x;
+            lid.y = desk.y;
+            lid.z = desk.z + 40;
+            w.add(lid);
+        }
+        // The view centred on the desk.
+        const View view{(x * 2 - desk.y * 2) / 4 - 320 + view_shift, (x * 2 + desk.y * 2) / 8 - desk.z - 240};
+        ChristmasTrees trees;
+        DisplayExtras extras;
+        trees.extras(w, view, 640, 480, 0, extras);
+        CHECK(extras.sprites.size() == trees.trees().size());
+        for (const ChristmasTrees::Tree& tree : trees.trees()) {
+            CHECK(tree.host == id && tree.z == desk.z + 40);
+            CHECK(tree.x <= x * 2 && tree.x - ChristmasTrees::kSide >= x * 2 - 7 * 32);
+            CHECK(tree.y <= desk.y * 2 && tree.y - ChristmasTrees::kSide >= desk.y * 2 - 5 * 32);
+            CHECK(extras.sprites[0].z_top == tree.z + ChristmasTrees::kTall);
+            DrawItem di{};
+            di.item = extras.sprites[0].proxy;
+            CHECK(trees.tree_of(di) == &trees.trees()[0]);
+        }
+        return trees.trees().size();
+    };
+    CHECK(trees_on(with, 0, false, 0) == 1);
+    CHECK(trees_on(with, 1, false, 0) == 1);
+    CHECK(trees_on(without, 0, false, 0) == 0);
+    CHECK(trees_on(with, 2, false, 0) == 0);      // broken
+    CHECK(trees_on(with, 0, true, 0) == 0);       // no room left on the top
+    CHECK(trees_on(with, 0, false, 2000) == 0);   // away from the screen
+}
+
 // The Christmas mode (christmas_rockets.hpp): the rockets in flight are
 // baubles in the game palette, the bells ring with them, a firework bursts
 // where they land, its pops heard and seen at the same moments, and burns out.
@@ -1978,6 +2080,7 @@ int main() {
     test_random_range();
     test_save_fresh_slots();
     test_christmas_rockets();
+    test_christmas_trees();
     std::printf(failures ? "%d failure(s)\n" : "all world checks passed\n", failures);
     return failures ? 1 : 0;
 }

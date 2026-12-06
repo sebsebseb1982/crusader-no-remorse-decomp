@@ -40,6 +40,15 @@ namespace crusader {
 
 class Audio;
 
+// The Christmas mode's art (the baubles, the candy canes, the trees of
+// christmas_trees.hpp): the nearest colour of the game palette to (r, g, b)
+// (0..255), not one of the cycled entries 1..14 nor 255; a frame of
+// `width` x `height` colours (-1 transparent) as uncompressed runs kept in
+// `data`, its anchor at (xoff, yoff).
+int christmas_nearest_colour(const Palette& palette, double r, double g, double b);
+void christmas_encode_frame(const std::vector<int>& grid, int width, int height, int xoff, int yoff,
+                            std::vector<std::uint8_t>& data, ShapeFrame& f);
+
 // A rocket in flight: the projectile's frames 0x11..0x20 (fire types 3, 9, 10).
 bool is_rocket_sprite(const Item& item);
 // A fire type that flies as a rocket.

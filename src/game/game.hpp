@@ -42,6 +42,7 @@
 #include "engine/world/glass_debris.hpp"
 #include "engine/world/scenery_debris.hpp"
 #include "engine/world/christmas_rockets.hpp"
+#include "engine/world/christmas_trees.hpp"
 #include "engine/world/laser_sight.hpp"
 #include "engine/world/casings.hpp"
 #include "engine/world/damage_marks.hpp"
@@ -219,6 +220,7 @@ public:
     const SceneryDebris& scenery_debris() const { return scenery_debris_; }
     DamageMarks& damage_marks() { return damage_marks_; }
     const ChristmasRockets& christmas_rockets() const { return christmas_rockets_; }
+    const ChristmasTrees& christmas_trees() const { return christmas_trees_; }
     // Where the 640 x 480 area starts in the last rendered screen; the mouse
     // coordinates the game takes are relative to it.
     int ui_x() const { return ui_x_; }
@@ -494,6 +496,7 @@ private:
     SceneryDebris scenery_debris_;  // port addition (GameConfig::scenery_debris)
     LaserSight laser_sight_;    // port addition (GameConfig::laser_sight)
     ChristmasRockets christmas_rockets_;  // port addition (christmas_on)
+    ChristmasTrees christmas_trees_;      // port addition (christmas_on)
     std::uint32_t christmas_tick_ = 0;    // the kernel's tick christmas_rockets_ last advanced to
     // The view's picture before the status bar, windows and cursor, while the
     // laser sight shows: the beam goes under them.

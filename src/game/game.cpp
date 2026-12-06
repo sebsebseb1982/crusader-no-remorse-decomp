@@ -551,6 +551,7 @@ void Game::reset_world() {
     scenery_debris_.clear();
     if (scenery_debris_.art_count(SceneryDebris::Bit::Can) == 0) scenery_debris_.set_palette(palette_);
     christmas_rockets_.clear(audio_.get());
+    christmas_trees_.clear();
     christmas_tick_ = kernel_->ticks();
     for (std::uint16_t pile : {std::uint16_t{0x27A}, std::uint16_t{0x349}}) {
         if (const Shape* s = shapes_.get(pile); s && !s->frames().empty())
@@ -2395,6 +2396,11 @@ bool Game::render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb) 
         const std::vector<PointLight> sparks = christmas_rockets_.lights();
         extra.insert(extra.end(), sparks.begin(), sparks.end());
     }
+    // Port addition: the Christmas trees light what is round them.
+    if (christmas_on()) {
+        const std::vector<PointLight> trees = christmas_trees_.lights(kernel_->ticks());
+        extra.insert(extra.end(), trees.begin(), trees.end());
+    }
     // Port addition: lamps under the rooms' ceilings (GameConfig::ceiling_lights).
     if (config_.ceiling_lights) add_ceiling_lights(ceiling_lights(world_->current_map()), options.ambient, extra);
     // Port addition: the laser sight's dot lights what is round it.
@@ -2593,6 +2599,11 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     const bool enhanced = !original_view_;
     if (config_.glass_debris && enhanced) glass_debris_.extras(glass);
     if ((config_.scenery_debris || config_.casings) && enhanced) scenery_debris_.extras(glass);
+    // Port addition (the Christmas mode): little Christmas trees on the
+    // desks and the furniture.
+    const bool trees = christmas_on();
+    if (trees) christmas_trees_.extras(*world_, View{s.view_left, s.view_top}, screen.width, screen.height,
+                                       kernel_->ticks(), glass);
     auto list = build_display_list(*world_, shapes_, View{s.view_left, s.view_top}, screen.width, screen.height, stats,
                                    &glass);
     // Port addition (the Christmas mode): the rockets in flight are baubles,
@@ -2672,6 +2683,8 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
                     lighting_->add_puff(at, SmokePuff::kFire, 0.8f);
             }
         }
+        // The Christmas trees' lights and stars glow.
+        if (trees) lighting_->glow(christmas_trees_.glowing(list, screen.width, screen.height));
         // The burning debris glow, smoke, then smoulder.
         if (fires) {
             lighting_->glow(scenery_debris_.glowing());

@@ -9,6 +9,54 @@
 
 namespace crusader {
 
+// The nearest colour of the game palette, not one of the cycled entries
+// 1..14 nor 255.
+// @orig none: port addition (Christmas mode)
+int christmas_nearest_colour(const Palette& palette, double r, double g, double b) {
+    int best = 15;
+    double best_d = 1e18;
+    for (int i = 15; i < 255; ++i) {
+        const Rgb& c = palette.colors[static_cast<std::size_t>(i)];
+        const double dr = c.r - r, dg = c.g - g, db = c.b - b;
+        const double d = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+        if (d < best_d) best_d = d, best = i;
+    }
+    return best;
+}
+
+// A frame of `width` x `height` colours (-1 transparent) as uncompressed
+// runs, (transparent, length, colours...) per line, kept in `data`.
+// @orig none: port addition (Christmas mode)
+void christmas_encode_frame(const std::vector<int>& grid, int width, int height, int xoff, int yoff,
+                  std::vector<std::uint8_t>& data, ShapeFrame& f) {
+    data.clear();
+    std::vector<std::uint32_t> lines;
+    for (int y = 0; y < height; ++y) {
+        lines.push_back(static_cast<std::uint32_t>(data.size()));
+        int x = 0;
+        while (x < width) {
+            int skip = 0;
+            while (x + skip < width && grid[static_cast<std::size_t>(y) * width + x + skip] < 0) ++skip;
+            data.push_back(static_cast<std::uint8_t>(skip));
+            x += skip;
+            if (x >= width) break;
+            int len = 0;
+            while (x + len < width && grid[static_cast<std::size_t>(y) * width + x + len] >= 0) ++len;
+            data.push_back(static_cast<std::uint8_t>(len));
+            for (int k = 0; k < len; ++k)
+                data.push_back(static_cast<std::uint8_t>(grid[static_cast<std::size_t>(y) * width + x + k]));
+            x += len;
+        }
+    }
+    f.width = width;
+    f.height = height;
+    f.xoff = xoff;
+    f.yoff = yoff;
+    f.compressed = false;
+    f.rle = std::span<const std::uint8_t>(data);
+    f.lines = std::move(lines);
+}
+
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;
@@ -48,54 +96,6 @@ constexpr std::array<std::array<double, 3>, ChristmasRockets::kBaubleColours> kB
 // The candy cane's colours (0..255): red stripes on white.
 constexpr std::array<double, 3> kCaneRed = {206, 22, 34};
 constexpr std::array<double, 3> kCaneWhite = {244, 242, 236};
-
-// The nearest colour of the game palette, not one of the cycled entries
-// 1..14 nor 255.
-// @orig none: port addition (Christmas rockets)
-int nearest_colour(const Palette& palette, double r, double g, double b) {
-    int best = 15;
-    double best_d = 1e18;
-    for (int i = 15; i < 255; ++i) {
-        const Rgb& c = palette.colors[static_cast<std::size_t>(i)];
-        const double dr = c.r - r, dg = c.g - g, db = c.b - b;
-        const double d = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
-        if (d < best_d) best_d = d, best = i;
-    }
-    return best;
-}
-
-// A frame of `width` x `height` colours (-1 transparent) as uncompressed
-// runs, (transparent, length, colours...) per line, kept in `data`.
-// @orig none: port addition (Christmas rockets)
-void encode_frame(const std::vector<int>& grid, int width, int height, int xoff, int yoff,
-                  std::vector<std::uint8_t>& data, ShapeFrame& f) {
-    data.clear();
-    std::vector<std::uint32_t> lines;
-    for (int y = 0; y < height; ++y) {
-        lines.push_back(static_cast<std::uint32_t>(data.size()));
-        int x = 0;
-        while (x < width) {
-            int skip = 0;
-            while (x + skip < width && grid[static_cast<std::size_t>(y) * width + x + skip] < 0) ++skip;
-            data.push_back(static_cast<std::uint8_t>(skip));
-            x += skip;
-            if (x >= width) break;
-            int len = 0;
-            while (x + len < width && grid[static_cast<std::size_t>(y) * width + x + len] >= 0) ++len;
-            data.push_back(static_cast<std::uint8_t>(len));
-            for (int k = 0; k < len; ++k)
-                data.push_back(static_cast<std::uint8_t>(grid[static_cast<std::size_t>(y) * width + x + k]));
-            x += len;
-        }
-    }
-    f.width = width;
-    f.height = height;
-    f.xoff = xoff;
-    f.yoff = yoff;
-    f.compressed = false;
-    f.rle = std::span<const std::uint8_t>(data);
-    f.lines = std::move(lines);
-}
 
 // The crackle's length (seconds).
 constexpr double kCrackleLength = 2.3;
@@ -245,7 +245,7 @@ void ChristmasRockets::make_art(const Palette& palette) {
     constexpr int kDiameter = 11, kCapRows = 3;
     constexpr int kWidth = kDiameter, kHeight = kDiameter + kCapRows;
     const double radius = kDiameter / 2.0, centre = kDiameter / 2.0;
-    const auto nearest = [&palette](double r, double g, double b) { return nearest_colour(palette, r, g, b); };
+    const auto nearest = [&palette](double r, double g, double b) { return christmas_nearest_colour(palette, r, g, b); };
     // The light: from the top left, towards the viewer.
     const double lx = -0.45, ly = -0.6, lz = 0.66;
     const double ln = std::sqrt(lx * lx + ly * ly + lz * lz);
@@ -277,7 +277,7 @@ void ChristmasRockets::make_art(const Palette& palette) {
             }
         }
         grid[static_cast<std::size_t>(mid)] = nearest(120, 120, 128);
-        encode_frame(grid, kWidth, kHeight, mid, kCapRows + mid, data_[static_cast<std::size_t>(c)],
+        christmas_encode_frame(grid, kWidth, kHeight, mid, kCapRows + mid, data_[static_cast<std::size_t>(c)],
                      frames_[static_cast<std::size_t>(c)]);
     }
     art_ = true;
@@ -352,11 +352,11 @@ void ChristmasRockets::make_canes(const Palette& palette) {
                 const double spec = std::pow(std::max(0.0, (nx * hx + ny * hy + nz * hz) / hn), 20);
                 const double k = 0.3 + 0.8 * lambert;
                 grid[static_cast<std::size_t>(y) * kCaneSize + x] =
-                    nearest_colour(palette, std::min(255.0, base[0] * k + 200 * spec),
+                    christmas_nearest_colour(palette, std::min(255.0, base[0] * k + 200 * spec),
                                    std::min(255.0, base[1] * k + 200 * spec), std::min(255.0, base[2] * k + 200 * spec));
             }
         }
-        encode_frame(grid, kCaneSize, kCaneSize, kMid, kMid, cane_data_[static_cast<std::size_t>(turn)],
+        christmas_encode_frame(grid, kCaneSize, kCaneSize, kMid, kMid, cane_data_[static_cast<std::size_t>(turn)],
                      cane_frames_[static_cast<std::size_t>(turn)]);
     }
     canes_ = true;

@@ -122,7 +122,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | ORIGINAL BUG FIXES / CORRECTIFS ORIGINAL | Corrects bugs of the original game that can block a mission | `fixoriginalbugs` |
 | LANGUAGE / LANGUE | Cycles the language: AUTO → each folder of `languages` → AUTO; a language's game files need a restart (section 8b) | `language` |
 | ONLINE NEWS / NOUVEAUTES EN LIGNE | The update notice and the news of the main menu (section 12c) | `checkupdates` |
-| CHRISTMAS MODE / MODE NOEL | Shown only from 24 to 31 December (or with `--christmas`): the menu's Christmas hat, the rockets as baubles bursting into fireworks, the energy shots as candy canes (section 12b); OFF: those days are like any other | `christmas` |
+| CHRISTMAS MODE / MODE NOEL | Shown only from 24 to 31 December (or with `--christmas`): the menu's Christmas hat, the rockets as baubles bursting into fireworks, the energy shots as candy canes, little Christmas trees on the desks (section 12b); OFF: those days are like any other | `christmas` |
 
 *CHEATS / TRICHE*
 
@@ -905,18 +905,19 @@ Two small lines are centred at the bottom of the main menu, in the dimmed colour
 ### 12b. Christmas hat and Christmas rockets
 
 **Option:** CHRISTMAS MODE / MODE NOEL (`christmas`), GAME page, shown only from 24 to 31 December (or with `--christmas`), on by default; written in `CRUSADER.CFG` only when off
-**Files:** `src/engine/ui/christmas_hat.*`, `src/engine/world/christmas_rockets.*`, `src/engine/audio/xmas_bells*` (made from `assets/sounds/xmas-bells.mp3` by `scripts/gen_xmas_bells.py`)
+**Files:** `src/engine/ui/christmas_hat.*`, `src/engine/world/christmas_rockets.*`, `src/engine/world/christmas_trees.*`, `src/engine/audio/xmas_bells*` (made from `assets/sounds/xmas-bells.mp3` by `scripts/gen_xmas_bells.py`)
 
 The original No Remorse has no Christmas mode; No Regret plays Christmas music from 24 to 31 December. The port borrows those dates:
 - From **24 to 31 December** (the computer's local date at launch), the Silencer of the main menu wears a red Christmas hat with white fur. It is drawn over the menu's background, in its palette and with its scanlines.
 - In the game, every rocket in flight (rocket launchers, guided missiles: fire types 3, 9 and 10) is a Christmas bauble, red, gold, blue or green, shaded in the game's palette. Sleigh bells ring while baubles fly, as loud as the nearest one, and stop when the last one lands. The 3D lighting gives a bauble neither the rocket's exhaust light nor its smoke trail.
 - Every shot of an energy weapon in flight (PA-21 and PA-31 lasers, PL-1 plasma, UV-9, EM-4: fire types 5, 6, 0xE and 0xF, the player's and the enemies') is a red and white candy cane that spins as it flies, shaded in the game's palette. The 3D lighting gives a candy cane neither the shot's glow nor its trail. Where it lands, the original impact stays.
 - Where a rocket lands, a firework bursts over its explosion: a shell of sparks of one or two colours that fly out, slow down, fall, twinkle and burn out, with the characteristic crackle: each pop you hear shows as a glittering flash among the sparks. The sparks are drawn in true colour over the scene, lit or not, and with the 3D lighting the burst lights the room in its colours.
-- Nothing changes in the game: the rockets and the energy shots fly, hit and blow up as before, with the same explosion, damage and sound.
+- Little **Christmas trees** stand here and there on the desks and the furniture (desks, tables, metal cabinets): one piece in two, chosen by its place in the map, so the same desks have theirs at every visit and every load. Each stands at a free spot of the top, clear of what is already there (monitors, keyboards, lamps, papers, weapons); a top with no room left has none. A tree has three tiers of branches, a star, a garland, baubles and strings of lights that twinkle, in a pot, in four colour schemes, drawn in the game's palette. With the 3D lighting, the lights and the star glow and each tree lights what is round it, softly. A desk that breaks loses its tree.
+- Nothing changes in the game: the rockets and the energy shots fly, hit and blow up as before, with the same explosion, damage and sound; the trees are only drawn, nothing can touch or pick them up.
 - **Ctrl+M** (next music track) turns the Christmas mode off until the game is quit: the hat is gone the next time the menu opens, and rockets are rockets again, energy shots energy shots.
-- **CHRISTMAS MODE / MODE NOEL** (GAME page of the enhancements window) turns it off for good: those days are then like any other. Turned off in the menu, the hat goes at once; in a mission, the baubles are rockets again, the candy canes energy shots, and the bells stop.
+- **CHRISTMAS MODE / MODE NOEL** (GAME page of the enhancements window) turns it off for good: those days are then like any other. Turned off in the menu, the hat goes at once; in a mission, the baubles are rockets again, the candy canes energy shots, the trees go, and the bells stop.
 - `--christmas` on the command line makes it Christmas whatever the date (the option still applies).
-- Outside these dates the menu and the rockets are the original's.
+- Outside these dates the menu, the rockets and the desks are the original's.
 
 ### 12c. Update notice and news
 
