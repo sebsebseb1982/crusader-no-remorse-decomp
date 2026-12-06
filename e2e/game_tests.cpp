@@ -9260,10 +9260,11 @@ void test_scenery_debris(const std::filesystem::path& data) {
     CHECK(cans == 8 && glass == 3 && machine_bits >= 3);
     CHECK(debris.moving() == 0 && machine_far > 20);
 
-    // How many pieces a blast at `at` threw, and how many of them lie further
-    // from it after: nearly all.
+    // How many pieces a blast at `at` threw (`blown`, its own pieces
+    // included; `moved`, those that lay there before it), and how many of
+    // the latter lie further from it after: nearly all.
     const auto blown_away = [&](const World::Point& at, const std::function<void()>& blast, const char* picture,
-                                std::size_t& blown) {
+                                std::size_t& blown, std::size_t& moved) {
         std::vector<double> before;
         for (const Piece& p : debris.pieces()) before.push_back(std::hypot(p.x - at.x, p.y - at.y));
         blast();
@@ -9274,28 +9275,36 @@ void test_scenery_debris(const std::filesystem::path& data) {
         shot(picture);
         run(400);
         std::size_t away = 0, k = 0;
+        moved = 0;
         for (const Piece& p : debris.pieces()) {
-            if (k < thrown.size() && thrown[k]) away += std::hypot(p.x - at.x, p.y - at.y) > before[k] + 4;
+            // Pieces the blast made itself (past `before`) have no former place.
+            if (k < before.size() && k < thrown.size() && thrown[k]) {
+                ++moved;
+                away += std::hypot(p.x - at.x, p.y - at.y) > before[k] + 4;
+            }
             ++k;
         }
         return away;
     };
     // A blast (fire type 4) between the machine and the wall.
     const World::Point blast{static_cast<std::int32_t>(cx), static_cast<std::int32_t>(cy) - 16, machine->z & 0xFF};
-    std::size_t blown = 0;
+    std::size_t blown = 0, moved = 0;
     const std::size_t away = blown_away(
         blast, [&] { splash_damage(game.kernel(), w, game.animations(), blast, 10, 40, 4, 0, 0); },
-        "scenery-5-blast.png", blown);
-    std::printf("scenery debris: blast: %zu pieces blown, %zu of them further from it\n", blown, away);
-    CHECK(blown >= 20 && away * 10 >= blown * 6 && debris.moving() == 0);
+        "scenery-5-blast.png", blown, moved);
+    std::printf("scenery debris: blast: %zu pieces blown, %zu lying there before, %zu of them further from it\n",
+                blown, moved, away);
+    CHECK(blown >= 20 && moved >= 10 && away * 10 >= moved * 6 && debris.moving() == 0);
     // An explosion without splash damage, by the wall.
     const World::Point quiet{static_cast<std::int32_t>(cx) - 30, static_cast<std::int32_t>(cy) - 8, machine->z & 0xFF};
-    std::size_t blown2 = 0;
-    const std::size_t away2 = blown_away(
-        quiet, [&] { w.hooks().quiet_explosion(quiet.x, quiet.y, quiet.z, 1); }, "scenery-6-quiet-blast.png", blown2);
-    std::printf("scenery debris: explosion without splash: %zu pieces blown, %zu of them further from it\n", blown2,
-                away2);
-    CHECK(blown2 >= 3 && away2 * 10 >= blown2 * 6 && debris.moving() == 0);
+    std::size_t blown2 = 0, moved2 = 0;
+    const std::size_t away2 =
+        blown_away(quiet, [&] { w.hooks().quiet_explosion(quiet.x, quiet.y, quiet.z, 1); }, "scenery-6-quiet-blast.png",
+                   blown2, moved2);
+    std::printf("scenery debris: explosion without splash: %zu pieces blown, %zu lying there before, %zu of them "
+                "further from it\n",
+                blown2, moved2, away2);
+    CHECK(blown2 >= 3 && moved2 >= 3 && away2 * 10 >= moved2 * 6 && debris.moving() == 0);
     // A bullet that lands by a piece kicks it.
     const Piece* can = nullptr;
     for (const Piece& p : debris.pieces())
