@@ -109,7 +109,9 @@ add_library(crusader_engine
   src/engine/world/damage_marks.cpp
   src/engine/world/casings.cpp
   src/engine/world/barrel_leaks.cpp
+  src/engine/world/debris_physics.cpp
   src/engine/world/glass_debris.cpp
+  src/engine/world/scenery_debris.cpp
   src/engine/world/christmas_rockets.cpp
   src/engine/world/laser_sight.cpp
   src/engine/world/lighting.cpp

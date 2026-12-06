@@ -548,23 +548,47 @@ void Game::reset_world() {
     casings_.clear();
     barrel_leaks_.clear();
     glass_debris_.clear();
+    scenery_debris_.clear();
+    if (scenery_debris_.art_count(SceneryDebris::Bit::Can) == 0) scenery_debris_.set_palette(palette_);
     christmas_rockets_.clear(audio_.get());
     christmas_tick_ = kernel_->ticks();
     for (std::uint16_t pile : {std::uint16_t{0x27A}, std::uint16_t{0x349}}) {
         if (const Shape* s = shapes_.get(pile); s && !s->frames().empty())
             glass_debris_.add_pile_art(pile, s->frames()[0]);
     }
-    hooks.item_hit = [this](const ItemHit& hit) {
+    // A blast takes the casings it reaches off the floor: they fly as debris.
+    const auto lift_casings = [this](const World::Point& at, double reach) {
+        if (!config_.casings) return;
+        for (const DamageMarks::Lifted& c : damage_marks_.lift_casings(at, reach))
+            scenery_debris_.add_casing(*world_, c.at, c.shell);
+    };
+    hooks.item_hit = [this, lift_casings](const ItemHit& hit) {
         if (config_.glass_debris) glass_debris_.hit(*world_, hit, kernel_->ticks());
+        if (hit.blast) lift_casings({hit.from_x, hit.from_y, hit.from_z}, SceneryDebris::blast_reach(hit.fire_type));
+        if (config_.scenery_debris || config_.casings) scenery_debris_.hit(*world_, hit, kernel_->ticks());
+    };
+    hooks.item_breaking = [this](ObjId item) {
+        if (config_.scenery_debris) scenery_debris_.breaking(*world_, shapes_, item, kernel_->ticks());
+    };
+    // An explosion without splash damage blows the debris about all the same.
+    hooks.quiet_explosion = [this, lift_casings](std::int32_t x, std::int32_t y, std::int32_t z, int size) {
+        const double reach = 64 + 32 * size;
+        if (config_.glass_debris) glass_debris_.blast(*world_, {x, y, z}, reach, kernel_->ticks());
+        lift_casings({x, y, z}, reach);
+        if (config_.scenery_debris || config_.casings) scenery_debris_.blast({x, y, z}, reach, kernel_->ticks());
     };
     hooks.shot_landed = [this](ObjId hit, std::int32_t x, std::int32_t y, std::int32_t z, int fire_type) {
         if (config_.impact_marks) damage_marks_.record(*world_, hit, {x, y, z}, fire_type);
         if (config_.barrel_leaks) barrel_leaks_.shot(*world_, hit, {x, y, z}, fire_type, kernel_->ticks());
+        if (config_.scenery_debris || config_.casings) scenery_debris_.shot_landed({x, y, z}, fire_type);
         // The Christmas mode: a firework where a rocket lands.
         if (christmas_on() && is_rocket_fire_type(fire_type)) christmas_rockets_.burst(*world_, audio_.get(), {x, y, z});
     };
     hooks.item_exploding = [this](ObjId item) {
         if (config_.barrel_leaks) barrel_leaks_.exploded(*world_, item, kernel_->ticks());
+        // Scenery that the usecode blows up (once: damage_item told it
+        // already), and robots.
+        if (config_.scenery_debris) scenery_debris_.breaking(*world_, shapes_, item, kernel_->ticks());
     };
     hooks.item_damage = [this](ObjId item, int damage, int fire_type) {
         const Item* hit = world_->get(item);
@@ -575,6 +599,9 @@ void Game::reset_world() {
     };
     hooks.npc_wounded = [this](const Wound& wound) {
         if (config_.blood_marks) damage_marks_.bleed(*world_, wound, config_.gore_mode);
+        // A robot that dies bursts into metal (SceneryDebris::breaking skips the others).
+        if (config_.scenery_debris && wound.killed && !wound.bleeds)
+            scenery_debris_.breaking(*world_, shapes_, wound.npc, kernel_->ticks());
     };
     world_->set_hooks(hooks);
     menu_.reset();
@@ -1263,6 +1290,9 @@ void Game::update(std::uint32_t elapsed_us) {
     // Port addition: the glass debris fly and the piles follow them.
     if (config_.glass_debris) glass_debris_.advance(*world_, kernel_->ticks());
     else if (!glass_debris_.empty()) glass_debris_.clear();
+    // Port addition: the scenery's debris and the casings blasts threw fly.
+    scenery_debris_.keep(config_.scenery_debris, config_.casings);
+    if (config_.scenery_debris || config_.casings) scenery_debris_.advance(*world_, kernel_->ticks());
     // Port addition (the Christmas mode): the bells ring while baubles fly,
     // the fireworks burn in the game's time.
     if (christmas_on()) {
@@ -2550,11 +2580,13 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     screen.clear(0);
     world_->set_view_size(screen.width, screen.height);
     const GameState& s = world_->state;
-    // Port addition: the pieces of the glass piles, drawn among the items.
+    // Port addition: the pieces of the glass piles and of the scenery,
+    // drawn among the items.
     DisplayExtras glass;
     // F3 (toggle_original_view): the display enhancements keep running, unseen.
     const bool enhanced = !original_view_;
     if (config_.glass_debris && enhanced) glass_debris_.extras(glass);
+    if ((config_.scenery_debris || config_.casings) && enhanced) scenery_debris_.extras(glass);
     auto list = build_display_list(*world_, shapes_, View{s.view_left, s.view_top}, screen.width, screen.height, stats,
                                    &glass);
     // Port addition (the Christmas mode): the rockets in flight are baubles.

@@ -42,6 +42,12 @@ bool damage_item(Kernel& kernel, World& world, const AnimDat& anims, ObjId id, i
     }
     item->flags |= kItemDamaged;
     world.set_broken(*item);
+    // Port addition (scenery debris): it bursts into pieces.
+    if (world.hooks().item_breaking) {
+        world.hooks().item_breaking(id);
+        item = world.get(id);
+        if (!item) return true;
+    }
     if (const int size = (record[0] >> 1) & 3) explode(kernel, world, anims, id, size - 1, record[0] & 0x20, record[0] & 0x08);
     // record[1]: its sound, at the item (I_playSFXCru).
     if (record[1] != 0) {
@@ -142,6 +148,8 @@ void explode(Kernel& kernel, World& world, const AnimDat& anims, ObjId id, int s
         if (audio) audio->sources.play(world, sfx, world.state.controlled_npc);
     };
     if (!splash) {
+        // Port addition (debris): the blast blows them away all the same.
+        if (world.hooks().quiet_explosion) world.hooks().quiet_explosion(centre.x, centre.y, centre.z, size);
         if (destroy) world.destroy(id);
         boom();
         return;

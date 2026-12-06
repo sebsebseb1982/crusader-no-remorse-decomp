@@ -399,6 +399,14 @@ struct WorldHooks {
     // Port addition (leaking barrels): `item` blows up (SPRITE_1150_0891,
     // once per item), still in the world. Must not change the world.
     std::function<void(ObjId item)> item_exploding;
+    // Port addition (scenery debris, scenery_debris.hpp): `item`, not an NPC,
+    // breaks (damage_item), still as it was: neither its frame nor its shape
+    // changed yet. Must not change the world.
+    std::function<void(ObjId item)> item_breaking;
+    // Port addition (debris): an explosion at (x, y, z) that deals no splash
+    // damage (SPRITE_1150_0891 without it), `size` 0..2. Those that splash
+    // reach the debris through item_hit. Must not change the world.
+    std::function<void(std::int32_t x, std::int32_t y, std::int32_t z, int size)> quiet_explosion;
     // Port addition (loot from remains, death_loot.hpp): function `event` of
     // the usecode class named `class_name` runs on `item` with `args`, at once
     // until it first yields. False when the class has no such function.

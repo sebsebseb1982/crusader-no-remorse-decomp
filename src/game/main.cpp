@@ -447,6 +447,7 @@ int main(int argc, char** argv) {
     bool laser = false, laser_red = false, laser_green = false, laser_blue = false;
     bool christmas = false;
     int turn = 0;
+    int fire_hold = 0;  // --fire-hold N: the fire key held for the first N frames, then released
     std::string load_file;
     bool walk = false, fire = false, menu = false, menu_load = false, menu_credits = false, menu_options = false, menu_gamepad = false, menu_display = false,
          menu_new = false, menu_no_limit = false, menu_news = false;
@@ -489,6 +490,7 @@ int main(int argc, char** argv) {
         }
         else if (std::strcmp(argv[i], "--walk") == 0) walk = true;
         else if (std::strcmp(argv[i], "--fire") == 0) fire = true;
+        else if (std::strcmp(argv[i], "--fire-hold") == 0 && i + 1 < argc) fire_hold = std::stoi(argv[++i]);
         else if (std::strcmp(argv[i], "--laser") == 0) laser = true;
         else if (std::strcmp(argv[i], "--laser-red") == 0) laser = laser_red = true;
         else if (std::strcmp(argv[i], "--laser-green") == 0) laser = laser_green = true;
@@ -686,11 +688,19 @@ int main(int argc, char** argv) {
                     game.key(0x39, false, true, 0, ' ');
                     game.key(0x39, false, false, 0);
                 }
+                // --fire-hold: space held for the first N frames.
+                if (fire_hold > 0 && i == 0) game.key(0x39, false, true, 0, ' ');
+                if (fire_hold > 0 && i == fire_hold) game.key(0x39, false, false, 0);
                 // --turn: an arrow held for the last |N| frames.
                 if (turn != 0 && i == frames - std::abs(turn)) game.key(turn > 0 ? 0x4D : 0x4B, true, true, 0);
                 game.update(kFrameUs);
-                // The lighting's smoke starts from what each frame shows, as in play.
-                if (lighting) game.render(screen, &stats);
+                // The lighting's smoke starts from what each frame shows, and
+                // each frame is lit, as in play.
+                if (lighting) {
+                    game.render(screen, &stats);
+                    std::vector<std::uint32_t> lit_now;
+                    game.render_lit(screen, lit_now);
+                }
             }
             if (!wav.empty()) write_wav(wav, game.captured_sound(), AsylumMixer::kMixRate);
             if (!save_to.empty()) {

@@ -108,6 +108,10 @@ public:
     // debris fly the way the shot that broke it went, and blasts blow them
     // away (glass_debris.hpp).
     bool glass_debris = false;
+    // Port addition: "scenerydebris", the scenery that breaks bursts into
+    // pieces of what it was made of and held, which blasts blow about
+    // (scenery_debris.hpp).
+    bool scenery_debris = false;
     // Port addition, written only when set: "lasersight", a beam from the
     // muzzle shows where the next shot goes in the aiming mode, locking on
     // the target it would take (laser_sight.hpp).

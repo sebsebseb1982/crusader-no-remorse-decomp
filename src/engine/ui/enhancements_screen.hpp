@@ -29,7 +29,10 @@
 //   that catches fire when they blow up and burns whoever stands in it
 //   (barrel_leaks.hpp), and "eclats de verre" (GameConfig::glass_debris): a
 //   glass wall's debris fly the way the shot that broke it went, and blasts
-//   blow them away (glass_debris.hpp);
+//   blow them away (glass_debris.hpp), and "debris de decor"
+//   (GameConfig::scenery_debris): the scenery that breaks bursts into pieces
+//   of what it was made of and held, which blasts blow about
+//   (scenery_debris.hpp);
 // - "jeu": "sauvegarde auto" (GameConfig::autosave): the game saves itself at
 //   the key moments of a mission, "correctifs original"
 //   (GameConfig::fix_original_bugs): bugs of the original game's scripts are
@@ -95,7 +98,7 @@ public:
         // Display.
         Native, Zoom, Smooth, Follow, Lighting, LightingQuality, Smoke, Flashlight, CeilingLights, Ambient,
         // Effects.
-        Impact, Blood, Casings, BarrelLeaks, GlassDebris, LaserSight, LaserColour,
+        Impact, Blood, Casings, BarrelLeaks, GlassDebris, SceneryDebris, LaserSight, LaserColour,
         // Game.
         Autosave, FixBugs, Language, Online, Christmas,
         // Cheats.

@@ -1,91 +1,19 @@
 #include "engine/world/glass_debris.hpp"
 
 #include "core/dtable.hpp"
-#include "engine/world/collision.hpp"
-#include "engine/world/projectile.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 
 namespace crusader {
 
+using debris::footprint;
+using debris::Footprint;
+using debris::mix;
+
 namespace {
-
-constexpr double kGravity = 0.34;     // units a tick, a tick
-constexpr double kDrag = 0.992;       // of the speed kept each tick in the air
-constexpr double kBounce = 0.32;      // of the speed down kept up
-constexpr double kSlideBrake = 0.16;  // units a tick taken off a sliding piece each tick
-constexpr double kSlideDrag = 0.88;   // of the speed kept each tick on the floor
-constexpr double kMaxSpeed = 9.0;     // units a tick along the floor
 constexpr int kChunkW = 7, kChunkH = 5;  // pixels a piece covers, about
-constexpr int kMaxCatchUp = 240;          // ticks moved at most in one advance
-constexpr int kMaxFlight = 600;           // a piece still moving after that is laid down
-
-// splitmix32, as the marks': never the game's generators.
-// @orig none: port-only glass debris
-std::uint32_t mix(std::uint32_t v) {
-    v += 0x9E3779B9u;
-    v = (v ^ (v >> 16)) * 0x85EBCA6Bu;
-    v = (v ^ (v >> 13)) * 0xC2B2AE35u;
-    return v ^ (v >> 16);
-}
-
-struct Footprint {
-    int w = 0, d = 0, h = 0;
-};
-
-// @orig none: port-only glass debris
-Footprint footprint(const World& world, const Item& item) {
-    const ShapeInfo* info = world.shape_info(item.shape);
-    if (!info) return {};
-    Footprint f{info->footpad_x * 16, info->footpad_y * 16, info->footpad_z * 8};
-    if (item.flags & kItemFlipped) std::swap(f.w, f.d);
-    return f;
-}
-
-// Scenery a piece may lie on: drawn, on the map, not an NPC, a shot, a pile
-// of glass or a see-through shape.
-// @orig none: port-only glass debris
-bool can_bear(const World& world, const Item& item) {
-    if (is_npc_id(item.id) || item.parent != 0 || item.off_map || item.sprite_only) return false;
-    if (item.flags & (kItemInvisible | kItemContained | kItemEthereal)) return false;
-    if (item.shape == kProjectileShape || is_glass_pile(item.shape)) return false;
-    const ShapeInfo* info = world.shape_info(item.shape);
-    return info && !info->is(ShapeInfo::kEditor) && !info->is(ShapeInfo::kTranslucent) &&
-           !info->is(ShapeInfo::kNpc);
-}
-
-// The floor under (x, y): the highest scenery whose box holds the point and
-// whose top lies between z - `below` and z + 4; its top in `top`.
-// @orig none: port-only glass debris
-const Item* floor_under(const World& world, double x, double y, double z, int below, std::int32_t& top) {
-    const auto ix = static_cast<std::int32_t>(std::lround(x)), iy = static_cast<std::int32_t>(std::lround(y));
-    const Item* floor = nullptr;
-    for (ObjId id : world.rect_search(ix - 256, iy - 256, ix + 256, iy + 256)) {
-        const Item* item = world.get(id);
-        if (!item || !can_bear(world, *item)) continue;
-        const Footprint f = footprint(world, *item);
-        if (ix <= item->x - f.w || ix > item->x || iy <= item->y - f.d || iy > item->y) continue;
-        const std::int32_t t = (item->z & 0xFF) + f.h;
-        if (t > z + 4 || t < z - below) continue;
-        if (!floor || t > top) {
-            floor = item;
-            top = t;
-        }
-    }
-    return floor;
-}
-
-// Something solid at (x, y, z).
-// @orig none: port-only glass debris
-bool solid_at(const World& world, double x, double y, double z) {
-    if (z < 0) return true;
-    const World::Point p{static_cast<std::int32_t>(std::lround(x)), static_cast<std::int32_t>(std::lround(y)),
-                         static_cast<std::int32_t>(std::lround(z))};
-    return !box_free(world, 1, 1, 1, 1, p);
-}
-
+constexpr int kMaxCatchUp = 240;         // ticks moved at most in one advance
 }  // namespace
 
 // @orig none: port-only glass debris
@@ -113,101 +41,8 @@ std::size_t GlassDebris::chunk_count(std::uint16_t shape) const {
 // own anchored at its middle.
 // @orig none: port-only glass debris
 void GlassDebris::add_pile_art(std::uint16_t shape, const ShapeFrame& frame) {
-    if (chunk_count(shape) != 0 || frame.width <= 0 || frame.height <= 0) return;
-    struct Px {
-        int x, y;
-        std::uint8_t c;
-    };
-    std::vector<Px> px;
-    for (int y = 0; y < frame.height; ++y)
-        for (int x = 0; x < frame.width; ++x)
-            if (const int c = frame.pixel(x, y); c >= 0) px.push_back({x, y, static_cast<std::uint8_t>(c)});
-    if (px.empty()) return;
-    std::uint32_t seed = mix(0x91A55u + shape);
-    const auto rnd = [&](int n) {
-        seed = mix(seed);
-        return static_cast<int>(seed % static_cast<std::uint32_t>(n));
-    };
-    std::vector<std::pair<double, double>> seeds;
-    for (int cy = 0; cy < frame.height; cy += kChunkH) {
-        for (int cx = 0; cx < frame.width; cx += kChunkW) {
-            std::vector<const Px*> in;
-            for (const Px& p : px)
-                if (p.x >= cx && p.x < cx + kChunkW && p.y >= cy && p.y < cy + kChunkH) in.push_back(&p);
-            if (in.size() < 3) continue;
-            const Px* s = in[static_cast<std::size_t>(rnd(static_cast<int>(in.size())))];
-            seeds.emplace_back(s->x, s->y);
-        }
-    }
-    if (seeds.empty()) seeds.emplace_back(px[0].x, px[0].y);
-    std::vector<std::vector<const Px*>> groups(seeds.size());
-    for (const Px& p : px) {
-        std::size_t best = 0;
-        double best_d = std::numeric_limits<double>::max();
-        for (std::size_t k = 0; k < seeds.size(); ++k) {
-            const double dx = p.x - seeds[k].first, dy = (p.y - seeds[k].second) * 1.3;
-            const double d = dx * dx + dy * dy;
-            if (d < best_d) {
-                best_d = d;
-                best = k;
-            }
-        }
-        groups[best].push_back(&p);
-    }
-    for (const auto& g : groups) {
-        if (g.empty()) continue;
-        int x0 = frame.width, y0 = frame.height, x1 = -1, y1 = -1;
-        double mx = 0, my = 0;
-        for (const Px* p : g) {
-            x0 = std::min(x0, p->x);
-            y0 = std::min(y0, p->y);
-            x1 = std::max(x1, p->x);
-            y1 = std::max(y1, p->y);
-            mx += p->x;
-            my += p->y;
-        }
-        mx /= static_cast<double>(g.size());
-        my /= static_cast<double>(g.size());
-        const int w = x1 - x0 + 1, h = y1 - y0 + 1;
-        std::vector<int> grid(static_cast<std::size_t>(w) * h, -1);
-        for (const Px* p : g) grid[static_cast<std::size_t>(p->y - y0) * w + (p->x - x0)] = p->c;
-        Chunk& ch = chunks_.emplace_back();
-        ch.shape = shape;
-        ch.pixels = static_cast<int>(g.size());
-        // Uncompressed runs: (transparent, length, colours...) per line, and
-        // a last transparent run to the width.
-        std::vector<std::uint32_t> lines;
-        for (int y = 0; y < h; ++y) {
-            lines.push_back(static_cast<std::uint32_t>(ch.data.size()));
-            int x = 0;
-            while (x < w) {
-                int skip = 0;
-                while (x + skip < w && grid[static_cast<std::size_t>(y) * w + x + skip] < 0) ++skip;
-                ch.data.push_back(static_cast<std::uint8_t>(skip));
-                x += skip;
-                if (x >= w) break;
-                int len = 0;
-                while (x + len < w && grid[static_cast<std::size_t>(y) * w + x + len] >= 0) ++len;
-                ch.data.push_back(static_cast<std::uint8_t>(len));
-                for (int k = 0; k < len; ++k)
-                    ch.data.push_back(static_cast<std::uint8_t>(grid[static_cast<std::size_t>(y) * w + x + k]));
-                x += len;
-                if (x >= w) ch.data.push_back(0);
-            }
-        }
-        const int ax = static_cast<int>(std::lround(mx)), ay = static_cast<int>(std::lround(my));
-        ch.frame.width = w;
-        ch.frame.height = h;
-        ch.frame.xoff = ax - x0;
-        ch.frame.yoff = ay - y0;
-        ch.frame.compressed = false;
-        ch.frame.rle = std::span<const std::uint8_t>(ch.data);
-        ch.frame.lines = std::move(lines);
-        // On the floor plane of the pile: screen (dx, dy) from its anchor.
-        const double dx = ax - frame.xoff, dy = ay - frame.yoff;
-        ch.ox = dx + 2 * dy;
-        ch.oy = 2 * dy - dx;
-    }
+    if (chunk_count(shape) != 0) return;
+    debris::cut_frame(frame, shape, 0, mix(0x91A55u + shape), kChunkW, kChunkH, chunks_);
 }
 
 // @orig none: port-only glass debris
@@ -263,16 +98,7 @@ bool GlassDebris::shatter(const World& world, ObjId id) {
 
 // @orig none: port-only glass debris
 void GlassDebris::throw_piece(Piece& p, double vx, double vy, double vz) {
-    const double h = std::hypot(vx, vy);
-    if (h > kMaxSpeed) {
-        vx *= kMaxSpeed / h;
-        vy *= kMaxSpeed / h;
-    }
-    p.vx = vx;
-    p.vy = vy;
-    p.vz = vz;
-    p.resting = false;
-    p.age = 0;
+    debris::launch(p, vx, vy, vz);
     for (Shattered& s : shattered_)
         if (s.pile == p.pile) s.settled = false;
 }
@@ -287,18 +113,7 @@ void GlassDebris::hit(const World& world, const ItemHit& h, std::uint32_t now) {
     const double reach = std::max(96, ft ? ft->splash() * 16 : 0);
     const World::Point from{h.from_x, h.from_y, h.from_z}, to{h.to_x, h.to_y, h.to_z};
     if (h.blast) {
-        // Once per blast: the pieces in its reach, and the piles it reaches.
-        if (now != last_blast_tick_ || from.x != last_blast_.x || from.y != last_blast_.y ||
-            from.z != last_blast_.z) {
-            last_blast_ = from;
-            last_blast_tick_ = now;
-            for (ObjId id : world.rect_search(from.x - static_cast<int>(reach) - 128, from.y - static_cast<int>(reach) - 128,
-                                              from.x + static_cast<int>(reach) + 128, from.y + static_cast<int>(reach) + 128)) {
-                const Item* p = world.get(id);
-                if (p && is_glass_pile(p->shape)) shatter(world, id);
-            }
-            blow(world, from, reach, now);
-        }
+        blast(world, from, reach, now);
     } else if (is_glass_pile(item->shape)) {
         shatter(world, h.item);
         if (explosive) blow(world, to, reach, now);
@@ -330,6 +145,21 @@ void GlassDebris::hit(const World& world, const ItemHit& h, std::uint32_t now) {
         if (p && is_glass_pile(p->shape)) w.piles_before.push_back(near);
     }
     watches_.push_back(std::move(w));
+}
+
+// @orig none: port-only glass debris
+void GlassDebris::blast(const World& world, const World::Point& from, double reach, std::uint32_t now) {
+    new_map(world);
+    // Once per blast: the pieces in its reach, and the piles it reaches.
+    if (now == last_blast_tick_ && from.x == last_blast_.x && from.y == last_blast_.y && from.z == last_blast_.z) return;
+    last_blast_ = from;
+    last_blast_tick_ = now;
+    for (ObjId id : world.rect_search(from.x - static_cast<int>(reach) - 128, from.y - static_cast<int>(reach) - 128,
+                                      from.x + static_cast<int>(reach) + 128, from.y + static_cast<int>(reach) + 128)) {
+        const Item* p = world.get(id);
+        if (p && is_glass_pile(p->shape)) shatter(world, id);
+    }
+    blow(world, from, reach, now);
 }
 
 // The pieces within `reach` of a blast at `at` fly up and away from it.
@@ -416,80 +246,6 @@ void GlassDebris::break_wall(World& world, const Watch& w) {
     }
 }
 
-// The floor under the piece, at most 200 below it; false over nothing.
-// @orig none: port-only glass debris
-bool GlassDebris::find_ground(const World& world, Piece& p) {
-    std::int32_t top = 0;
-    const Item* floor = floor_under(world, p.x, p.y, p.z, 200, top);
-    p.gx = p.x;
-    p.gy = p.y;
-    p.ground_known = floor != nullptr;
-    if (floor) p.ground = top;
-    return floor != nullptr;
-}
-
-// One tick of a piece that moves.
-// @orig none: port-only glass debris
-void GlassDebris::step(const World& world, Piece& p) {
-    ++p.age;
-    if (!p.ground_known || std::abs(p.x - p.gx) + std::abs(p.y - p.gy) > 6) {
-        if (!find_ground(world, p)) {
-            // Over nothing: it is lost below.
-            p.ground = -1000;
-            p.ground_known = true;
-        }
-    }
-    const bool airborne = p.z > p.ground + 0.01 || p.vz > 0;
-    if (airborne) {
-        p.vz -= kGravity;
-        p.vx *= kDrag;
-        p.vy *= kDrag;
-        if (p.spin > 0 && p.age % p.spin == 0) p.mirrored = !p.mirrored;
-    } else {
-        // Sliding on the floor.
-        const double v = std::hypot(p.vx, p.vy);
-        const double left = std::max(0.0, v * kSlideDrag - kSlideBrake);
-        if (left < 0.05) {
-            p.vx = p.vy = 0;
-            p.resting = true;
-            return;
-        }
-        p.vx *= left / v;
-        p.vy *= left / v;
-    }
-    const double nx = p.x + p.vx, ny = p.y + p.vy;
-    const double nz = std::max(p.z + p.vz, static_cast<double>(p.ground));
-    const double probe = std::max(nz, static_cast<double>(p.ground) + 2);
-    // Something solid in the way: it bounces back off it.
-    if (solid_at(world, nx, ny, probe)) {
-        const bool block_x = solid_at(world, nx, p.y, probe), block_y = solid_at(world, p.x, ny, probe);
-        if (block_x || !block_y) p.vx = -p.vx * 0.3;
-        if (block_y || !block_x) p.vy = -p.vy * 0.3;
-    } else {
-        p.x = nx;
-        p.y = ny;
-    }
-    if (p.z + p.vz <= p.ground && airborne) {
-        // Down on the floor: a bounce, or it slides on.
-        p.z = p.ground;
-        if (p.vz < -1.0) {
-            p.vz = -p.vz * kBounce * (0.6 + 0.8 * unit());
-            p.vx *= 0.6;
-            p.vy *= 0.6;
-            p.mirrored = !p.mirrored;
-        } else {
-            p.vz = 0;
-        }
-    } else {
-        p.z = nz;
-    }
-    if (p.z < -200 || p.age > kMaxFlight) {
-        p.z = std::max(p.z, static_cast<double>(p.ground));
-        p.vx = p.vy = p.vz = 0;
-        p.resting = true;
-    }
-}
-
 // The piles whose pieces all came to rest move to their middle.
 // @orig none: port-only glass debris
 void GlassDebris::settle(World& world) {
@@ -523,6 +279,8 @@ void GlassDebris::advance(World& world, std::uint32_t now) {
     new_map(world);
     if (now < tick_) clear();  // time went back: a load
     if (tick_ == 0 || now - tick_ > kMaxCatchUp) tick_ = now > 0 ? now - 1 : 0;
+    static constexpr debris::Material kGlass{};
+    const std::function<double()> rnd = [this] { return unit(); };
     while (tick_ < now) {
         ++tick_;
         // The walls hit that broke throw their pieces.
@@ -536,7 +294,7 @@ void GlassDebris::advance(World& world, std::uint32_t now) {
             return tick_ - w.tick > static_cast<std::uint32_t>(kWatchTicks);
         });
         for (Piece& p : pieces_)
-            if (!p.resting) step(world, p);
+            if (!p.resting) debris::step(world, p, kGlass, rnd);
     }
     settle(world);
     // A pile gone (destroyed, or changed) takes its pieces along.

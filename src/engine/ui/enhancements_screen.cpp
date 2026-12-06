@@ -91,8 +91,8 @@ std::string quality_label(int quality) {
     return quality <= 0 ? tr("LOW") : quality >= 2 ? tr("HIGH") : tr("MEDIUM");
 }
 constexpr Entry kEffectsEntries[] = {Entry::Impact,      Entry::Blood,       Entry::Casings,
-                                     Entry::BarrelLeaks, Entry::GlassDebris, Entry::LaserSight,
-                                     Entry::LaserColour,                                     Entry::Back};
+                                     Entry::BarrelLeaks, Entry::GlassDebris, Entry::SceneryDebris,
+                                     Entry::LaserSight,  Entry::LaserColour, Entry::Back};
 constexpr Entry kGameEntries[] = {Entry::Autosave, Entry::FixBugs, Entry::Language, Entry::Online, Entry::Back};
 // From 24 to 31 December (EnhancementsScreen::set_christmas_option).
 constexpr Entry kGameEntriesChristmas[] = {Entry::Autosave, Entry::FixBugs, Entry::Language, Entry::Online,
@@ -329,6 +329,10 @@ void EnhancementsScreen::draw(Surface8& screen) const {
             name = tr("GLASS DEBRIS");
             on = config_->glass_debris;
             break;
+        case Entry::SceneryDebris:
+            name = tr("SCENERY DEBRIS");
+            on = config_->scenery_debris;
+            break;
         case Entry::LaserSight:
             name = tr("LASER SIGHT");
             on = config_->laser_sight;
@@ -489,6 +493,7 @@ void EnhancementsScreen::activate(int row) {
     case Entry::Casings: config_->casings = !config_->casings; break;
     case Entry::BarrelLeaks: config_->barrel_leaks = !config_->barrel_leaks; break;
     case Entry::GlassDebris: config_->glass_debris = !config_->glass_debris; break;
+    case Entry::SceneryDebris: config_->scenery_debris = !config_->scenery_debris; break;
     case Entry::LaserSight: config_->laser_sight = !config_->laser_sight; break;
     case Entry::LaserColour: config_->laser_colour = (config_->laser_colour + 1) % 3; break;
     case Entry::Autosave: config_->autosave = !config_->autosave; break;

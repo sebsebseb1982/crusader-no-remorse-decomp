@@ -40,6 +40,7 @@
 #include "core/weapon_overlay.hpp"
 #include "engine/world/barrel_leaks.hpp"
 #include "engine/world/glass_debris.hpp"
+#include "engine/world/scenery_debris.hpp"
 #include "engine/world/christmas_rockets.hpp"
 #include "engine/world/laser_sight.hpp"
 #include "engine/world/casings.hpp"
@@ -127,7 +128,7 @@ public:
 
     // Port addition (F3 by default, a before / after): the game drawn as the original
     // draws it, the picture's enhancements (smooth scaling, 3D lighting,
-    // laser sight, impact and blood marks, casings, glass debris) hidden but
+    // laser sight, impact and blood marks, casings, glass and scenery debris) hidden but
     // kept switched on and running, so that F3 again shows them as they
     // are. Not saved; the settings (GameConfig) are not changed. The view's
     // size (native resolution, zoom), the camera and the gameplay
@@ -215,6 +216,8 @@ public:
     const std::optional<GunTip>& gun_tip() const { return gun_tip_; }
     const BarrelLeaks& barrel_leaks() const { return barrel_leaks_; }
     const GlassDebris& glass_debris() const { return glass_debris_; }
+    const SceneryDebris& scenery_debris() const { return scenery_debris_; }
+    DamageMarks& damage_marks() { return damage_marks_; }
     const ChristmasRockets& christmas_rockets() const { return christmas_rockets_; }
     // Where the 640 x 480 area starts in the last rendered screen; the mouse
     // coordinates the game takes are relative to it.
@@ -488,6 +491,7 @@ private:
     Casings casings_;           // port addition (GameConfig::casings)
     BarrelLeaks barrel_leaks_;  // port addition (GameConfig::barrel_leaks)
     GlassDebris glass_debris_;  // port addition (GameConfig::glass_debris)
+    SceneryDebris scenery_debris_;  // port addition (GameConfig::scenery_debris)
     LaserSight laser_sight_;    // port addition (GameConfig::laser_sight)
     ChristmasRockets christmas_rockets_;  // port addition (christmas_on)
     std::uint32_t christmas_tick_ = 0;    // the kernel's tick christmas_rockets_ last advanced to

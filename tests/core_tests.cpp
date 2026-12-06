@@ -52,7 +52,8 @@ void check_config() {
                       // A fresh install's file: the enhancements it got, written.
                       "followplayer=true\r\ndirectionalmove=true\r\nviewzoom=2\r\nsmoothscaling=true\r\n"
                       "directionalaim=true\r\ntogglerun=true\r\nimpactmarks=true\r\nbloodmarks=true\r\n"
-                      "casings=true\r\nbarrelleaks=true\r\nglassdebris=true\r\nlighting=true\r\n"
+                      "casings=true\r\nbarrelleaks=true\r\nglassdebris=true\r\nscenerydebris=true\r\n"
+                      "lighting=true\r\n"
                       "flashlight=false\r\nremainsloot=true\r\nfixoriginalbugs=true\r\n",
           "config written over its lines, other keys kept");
 
@@ -298,7 +299,7 @@ void check_config() {
     for (const GameConfig& f : {GameConfig::parse("irq=7\r\ndma=1\r\n"), GameConfig::load("NO_SUCH.CFG")}) {
         check(f.follow_player && f.directional_move && f.directional_aim && f.smooth_scaling && f.toggle_run &&
                   f.impact_marks && f.blood_marks && !f.gore_mode && f.casings && f.barrel_leaks && f.glass_debris &&
-                  f.lighting && f.remains_loot && f.view_zoom_pct == 200 && f.fix_original_bugs && !f.flashlight,
+                  f.scenery_debris && f.lighting && f.remains_loot && f.view_zoom_pct == 200 && f.fix_original_bugs && !f.flashlight,
               "config fresh install defaults");
         check(f.language.empty() && f.check_updates == -1 && f.native_resolution && f.autosave,
               "config fresh install: AUTO language, the online question still asked");

@@ -98,6 +98,12 @@ public:
         bool flat = false;        // on a floor: squashed to the isometric ground
         std::uint32_t seed = 0;
         std::shared_ptr<const std::vector<MarkPixel>> pixels;  // mark_pattern
+        World::Point at{};  // where it lies (usecode units)
+    };
+    // A casing taken off the floor (lift_casings).
+    struct Lifted {
+        World::Point at;
+        bool shell = false;
     };
 
     // A shot of `fire_type` ended at `at` (usecode units) on `hit` (0: on
@@ -111,6 +117,10 @@ public:
     // A casing (`shell`: a shotgun shell) landed at `at`: it lies on the
     // floor under it, at most 16 below. False when there is none.
     bool lay_casing(const World& world, World::Point at, bool shell, std::uint32_t seed);
+    // Port addition (debris): the casings lying within `reach` of `at`
+    // (usecode units, at most 64 above or below), taken off the floor, a
+    // blast throwing them (scenery_debris.hpp).
+    std::vector<Lifted> lift_casings(const World::Point& at, double reach);
 
     // Once per frame, before draw: forgets the marks of another map, of
     // hosts that changed and of a kind switched off (`impacts`: holes,

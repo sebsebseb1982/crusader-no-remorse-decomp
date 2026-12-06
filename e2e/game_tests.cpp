@@ -8825,6 +8825,333 @@ void test_glass_debris(const std::filesystem::path& data) {
     CHECK(game.machine().faults().empty() && game.machine().unbound_intrinsic_calls().empty());
 }
 
+// Scenery debris (GameConfig::scenery_debris): a drinks machine shot from
+// the east bursts into cans, glass and pieces of itself that fly west, the
+// way the shot went, and come to rest; a blast beside them throws them away
+// from it, and so does an explosion without splash damage; a shot that lands
+// among them kicks them. A wooden crate gives splinters and electronics.
+// SCENERY_SHOTS=<folder>: pictures. SCENERY_SCAN=1: lists the machines and
+// crates of the test saves near the Silencer.
+void test_scenery_debris(const std::filesystem::path& data) {
+    const auto wanted = [](std::uint16_t s) { return s == 0x094 || s == 0x09A || s == 0x1FD || s == 0x1FE; };
+    if (std::getenv("SCENERY_SCAN")) {
+        for (const auto& e : std::filesystem::directory_iterator(test_saves(data))) {
+            Game game(data, test_saves(data));
+            try {
+                game.load_save_file(e.path());
+            } catch (const std::exception&) {
+                continue;
+            }
+            World& w = game.world();
+            const Item* me = w.get(1);
+            if (!me) continue;
+            w.for_each([&](const Item& i) {
+                const bool robot = is_npc_id(i.id) && !takes_full_bullet_damage(i.shape) && w.npc_hp(i.id) > 0;
+                if ((!wanted(i.shape) && !robot) || i.parent || !(i.flags & kItemFastArea)) return;
+                std::printf("  %s: %u shape %03X frame %u, %d %d %d from the Silencer\n",
+                            e.path().filename().string().c_str(), i.id, i.shape, i.frame, i.x - me->x, i.y - me->y,
+                            (i.z & 0xFF) - (me->z & 0xFF));
+            });
+        }
+        return;
+    }
+    constexpr ObjId kMachine = 2192, kCrate = 2187;
+    const std::filesystem::path save = test_saves(data) / "issue15-tourelle-ne-tire-pas-SAVEGAME.13.sav";
+    using Bit = SceneryDebris::Bit;
+    using Piece = SceneryDebris::Piece;
+    Game game(data, test_saves(data));
+    game.config().scenery_debris = true;
+    game.config().glass_debris = false;
+    game.load_save_file(save);
+    World& w = game.world();
+    const SceneryDebris& debris = game.scenery_debris();
+    CHECK(debris.art_count(Bit::Can) >= 3 && debris.art_count(Bit::Circuit) >= 3);
+    const char* shots = std::getenv("SCENERY_SHOTS");
+    Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+    const auto run = [&](int frames) {
+        for (int f = 0; f < frames; ++f) {
+            game.update(kFrameUs);
+            game.render(screen);
+        }
+    };
+    const auto shot = [&](const char* name) {
+        if (shots) write_png(std::filesystem::path(shots) / name, screen, game.palette());
+    };
+    const auto count = [&](Bit bit, std::uint16_t source) {
+        std::size_t n = 0;
+        for (const Piece& p : debris.pieces()) n += p.bit == bit && p.source == source;
+        return n;
+    };
+    // The middle of the item's box.
+    const auto centre = [&](const Item& item, double& x, double& y) {
+        const debris::Footprint f = debris::footprint(w, item);
+        x = item.x - f.w / 2.0;
+        y = item.y - f.d / 2.0;
+    };
+    // The middle of the pieces of `source`, and how far they lie from (x, y) on average.
+    const auto middle = [&](std::uint16_t source, double x, double y, double& mx, double& my) {
+        mx = my = 0;
+        double far = 0;
+        int n = 0;
+        for (const Piece& p : debris.pieces())
+            if (p.source == source) {
+                mx += p.x;
+                my += p.y;
+                far += std::hypot(p.x - x, p.y - y);
+                ++n;
+            }
+        if (n) {
+            mx /= n;
+            my /= n;
+            far /= n;
+        }
+        return far;
+    };
+    // A bullet (fire type 2) flying south hits the item's north face, as
+    // ProjectileProcess::impact deals it (the wall is north of them, the room
+    // south).
+    const auto shoot_south = [&](Game& g, ObjId id) {
+        World& gw = g.world();
+        const World::Point at = gw.location(*gw.get(id));
+        const debris::Footprint f = debris::footprint(gw, *gw.get(id));
+        const World::Point face{at.x - f.w / 2, at.y - f.d, (at.z & 0xFF) + std::min(f.h, 24)};
+        gw.hooks().item_hit({id, 2, false, face.x, face.y - 300, face.z, face.x, face.y, face.z});
+        apply_damage(g.kernel(), gw, g.animations(), id, 1, 8, 250, 2, &face);
+    };
+
+    // A wooden crate (a little explosion, no splash damage): splinters and
+    // the electronics it held, flying south.
+    const Item* crate = w.get(kCrate);
+    CHECK(crate && crate->shape == 0x1FD);
+    if (!crate) return;
+    double cx = 0, cy = 0, mx = 0, my = 0;
+    centre(*crate, cx, cy);
+    w.move_item(1, crate->x + 96, crate->y + 64, crate->z & 0xFF);
+    run(2);
+    shoot_south(game, kCrate);
+    const std::size_t crate_flying = debris.moving();
+    run(10);
+    shot("scenery-1-crate-breaking.png");
+    run(400);
+    shot("scenery-2-crate-broken.png");
+    const std::size_t splinters = count(Bit::Splinter, 0x1FD), boards = count(Bit::Circuit, 0x1FD),
+                      chips = count(Bit::Chip, 0x1FD), wires = count(Bit::Wire, 0x1FD),
+                      crate_bits = count(Bit::Fragment, 0x1FD);
+    const double crate_far = middle(0x1FD, cx, cy, mx, my);
+    std::printf("scenery debris: crate: %zu splinters, %zu boards, %zu chips, %zu wires, %zu pieces of it, %zu "
+                "flying; their middle %.0f south of it, %.0f from it on average\n",
+                splinters, boards, chips, wires, crate_bits, crate_flying, my - cy, crate_far);
+    CHECK(w.get(kCrate) == nullptr || w.get(kCrate)->shape != 0x1FD);
+    CHECK(splinters >= 10 && boards >= 1 && chips >= 1 && wires >= 1 && crate_bits >= 3);
+    CHECK(crate_flying == debris.pieces().size() && debris.moving() == 0);
+    CHECK(my - cy > 8 && crate_far > 15);
+
+    // A drinks machine blows up (a large explosion with splash damage): cans,
+    // glass and pieces of it all round.
+    const Item* machine = w.get(kMachine);
+    CHECK(machine && machine->shape == 0x09A);
+    if (!machine) return;
+    centre(*machine, cx, cy);
+    w.move_item(1, machine->x + 96, machine->y + 64, machine->z & 0xFF);
+    run(2);
+    shoot_south(game, kMachine);
+    const std::size_t cans = count(Bit::Can, 0x09A), glass = count(Bit::Glass, 0x09A),
+                      machine_bits = count(Bit::Fragment, 0x09A);
+    run(12);
+    shot("scenery-3-machine-breaking.png");
+    run(400);
+    shot("scenery-4-machine-broken.png");
+    const double machine_far = middle(0x09A, cx, cy, mx, my);
+    std::printf("scenery debris: machine: %zu cans, %zu glass, %zu pieces of it; %zu pieces in all, %.0f from it on "
+                "average\n",
+                cans, glass, machine_bits, debris.pieces().size(), machine_far);
+    CHECK(w.get(kMachine) == nullptr || w.get(kMachine)->shape != 0x09A);
+    CHECK(cans >= 10 && glass >= 3 && machine_bits >= 3);
+    CHECK(debris.moving() == 0 && machine_far > 20);
+
+    // How many pieces a blast at `at` threw, and how many of them lie further
+    // from it after: nearly all.
+    const auto blown_away = [&](const World::Point& at, const std::function<void()>& blast, const char* picture,
+                                std::size_t& blown) {
+        std::vector<double> before;
+        for (const Piece& p : debris.pieces()) before.push_back(std::hypot(p.x - at.x, p.y - at.y));
+        blast();
+        std::vector<bool> thrown;
+        for (const Piece& p : debris.pieces()) thrown.push_back(!p.resting);
+        blown = debris.moving();
+        run(8);
+        shot(picture);
+        run(400);
+        std::size_t away = 0, k = 0;
+        for (const Piece& p : debris.pieces()) {
+            if (k < thrown.size() && thrown[k]) away += std::hypot(p.x - at.x, p.y - at.y) > before[k] + 4;
+            ++k;
+        }
+        return away;
+    };
+    // A blast (fire type 4) between the machine and the wall.
+    const World::Point blast{static_cast<std::int32_t>(cx), static_cast<std::int32_t>(cy) - 16, machine->z & 0xFF};
+    std::size_t blown = 0;
+    const std::size_t away = blown_away(
+        blast, [&] { splash_damage(game.kernel(), w, game.animations(), blast, 10, 40, 4, 0, 0); },
+        "scenery-5-blast.png", blown);
+    std::printf("scenery debris: blast: %zu pieces blown, %zu of them further from it\n", blown, away);
+    CHECK(blown >= 20 && away * 10 >= blown * 6 && debris.moving() == 0);
+    // An explosion without splash damage, by the wall.
+    const World::Point quiet{static_cast<std::int32_t>(cx) - 30, static_cast<std::int32_t>(cy) - 8, machine->z & 0xFF};
+    std::size_t blown2 = 0;
+    const std::size_t away2 = blown_away(
+        quiet, [&] { w.hooks().quiet_explosion(quiet.x, quiet.y, quiet.z, 1); }, "scenery-6-quiet-blast.png", blown2);
+    std::printf("scenery debris: explosion without splash: %zu pieces blown, %zu of them further from it\n", blown2,
+                away2);
+    CHECK(blown2 >= 10 && away2 * 10 >= blown2 * 6 && debris.moving() == 0);
+    // A bullet that lands by a piece kicks it.
+    const Piece* can = nullptr;
+    for (const Piece& p : debris.pieces())
+        if (p.bit == Bit::Can) can = &p;
+    CHECK(can != nullptr);
+    if (can) {
+        w.hooks().shot_landed(0, static_cast<std::int32_t>(can->x) + 3, static_cast<std::int32_t>(can->y),
+                              static_cast<std::int32_t>(can->z), 2);
+        CHECK(debris.moving() >= 1);
+        run(300);
+        CHECK(debris.moving() == 0);
+    }
+    // Casings on the floor: a blast takes them off it and throws them away.
+    {
+        const Item* me = w.get(1);
+        const World::Point spot{me->x - 40, me->y + 40, me->z & 0xFF};
+        game.config().casings = true;
+        int laid = 0;
+        for (int k = 0; k < 6; ++k)
+            laid += game.damage_marks().lay_casing(w, {spot.x + (k % 3) * 6, spot.y + (k / 3) * 6, spot.z + 2}, k == 5,
+                                                   0x1234u + k);
+        const auto lying = [&] {
+            std::size_t n = 0;
+            for (const DamageMarks::Mark& m : game.damage_marks().marks()) n += is_casing(m.kind);
+            return n;
+        };
+        const std::size_t before = lying();
+        const World::Point boom{spot.x + 6, spot.y - 20, spot.z};
+        splash_damage(game.kernel(), w, game.animations(), boom, 6, 10, 4, 0, 1);
+        std::size_t thrown = 0;
+        for (const Piece& p : debris.pieces()) thrown += (p.bit == Bit::Casing || p.bit == Bit::Shell) && !p.resting;
+        run(400);
+        double far = 0;
+        std::size_t casings = 0;
+        for (const Piece& p : debris.pieces())
+            if (p.bit == Bit::Casing || p.bit == Bit::Shell) {
+                far += std::hypot(p.x - boom.x, p.y - boom.y);
+                ++casings;
+            }
+        far /= std::max<std::size_t>(casings, 1);
+        std::printf("scenery debris: casings: %d laid, %zu taken off the floor, %zu thrown, %.0f from the blast at "
+                    "rest\n",
+                    laid, before - lying(), thrown, far);
+        CHECK(laid == 6 && before - lying() == 6 && thrown == 6 && casings == 6 && far > 30 && far < 200);
+    }
+    CHECK(game.machine().faults().empty());
+
+    // A robot (shape 0x338) that dies bursts into metal.
+    {
+        constexpr ObjId kRobot = 4;
+        Game r(data, test_saves(data));
+        r.config().scenery_debris = true;
+        r.load_save(2);
+        const Item* robot = r.world().get(kRobot);
+        CHECK(robot && robot->shape == 0x338);
+        if (robot) {
+            // Out of the corridor's wall, which would hide the floor round it.
+            r.world().move_item(kRobot, robot->x - 40, robot->y - 220, robot->z);
+            for (int k = 0; k < 6 && r.world().npc_hp(kRobot) > 0; ++k) {
+                // As ProjectileProcess::impact deals it, the wound reported.
+                const WoundWatch wound = watch_wound(r.world(), kRobot);
+                const World::Point from{robot->x, robot->y + 200, robot->z & 0xFF};
+                apply_damage(r.kernel(), r.world(), r.animations(), kRobot, 1, 12, 250, 2, &from);
+                report_wound(r.world(), wound, 2, from);
+                for (int f = 0; f < 5; ++f) r.update(kFrameUs);
+            }
+            for (int f = 0; f < 200; ++f) {
+                r.update(kFrameUs);
+                if (f == 20 || f == 199) {
+                    r.render(screen);
+                    shot(f == 20 ? "scenery-7-robot-dying.png" : "scenery-8-robot-dead.png");
+                }
+            }
+            std::size_t bolts = 0, bits = 0;
+            for (const Piece& p : r.scenery_debris().pieces()) {
+                bolts += p.source == 0x338 && p.bit == Bit::Bolt;
+                bits += p.source == 0x338 && p.bit == Bit::Fragment;
+            }
+            std::printf("scenery debris: robot: hp %d, %zu bolts, %zu pieces of it\n", r.world().npc_hp(kRobot),
+                        bolts, bits);
+            CHECK(r.world().npc_hp(kRobot) == 0 && bolts == 6 && bits >= 3);
+        }
+    }
+
+    // The option off: nothing.
+    Game off(data, test_saves(data));
+    off.config().scenery_debris = false;
+    off.load_save_file(save);
+    shoot_south(off, kCrate);
+    for (int f = 0; f < 10; ++f) off.update(kFrameUs);
+    CHECK(off.world().get(kCrate) == nullptr || off.world().get(kCrate)->shape != 0x1FD);
+    CHECK(off.scenery_debris().empty());
+}
+
+// Scenery debris and the 3D lighting: the debris give no light. They keep
+// the shape they come from (their proxy item, id 0), and the lamps' pieces
+// on the floor were as many floodlights: a room lit white long after the
+// fight, its floor shining (the player's save LUM2: triple rockets fired
+// west along the corridor, its floodlights 0x0BC broken; 5 lights before,
+// 30 after). The robots' pieces are not lit as actors either.
+// DEBRIS_LIGHT_SHOTS=<folder>: the room before and after.
+void test_debris_give_no_light(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.config().lighting = true;
+    game.config().scenery_debris = true;
+    game.config().glass_debris = true;
+    game.config().casings = true;
+    game.load_save_file(test_saves(data) / "lumiere-persiste-lum2-roquettes-triples.sav");
+    World& w = game.world();
+    Surface8 screen(960, 540);
+    std::vector<std::uint32_t> argb;
+    const char* out = std::getenv("DEBRIS_LIGHT_SHOTS");
+    const auto lit = [&](const char* name) {
+        game.render(screen);
+        game.render_lit(screen, argb);
+        if (!out || argb.size() != screen.pixels.size()) return;
+        std::vector<std::uint8_t> rgb(argb.size() * 3);
+        for (std::size_t i = 0; i < argb.size(); ++i) {
+            rgb[i * 3] = static_cast<std::uint8_t>(argb[i] >> 16);
+            rgb[i * 3 + 1] = static_cast<std::uint8_t>(argb[i] >> 8);
+            rgb[i * 3 + 2] = static_cast<std::uint8_t>(argb[i]);
+        }
+        write_png_rgb(std::filesystem::path(out) / name, screen.width, screen.height, rgb.data());
+    };
+    const auto lights = [&] { return game.lighting() ? game.lighting()->lights().size() : 0; };
+    game.update(kFrameUs);
+    lit("debris-light-before.png");
+    const std::size_t before = lights();
+    // Facing west, the fire key held 5 seconds, then 10 seconds on.
+    w.npc_record(1)[npc::kDirection] = 12;
+    game.key(0x39, false, true, 0, ' ');
+    for (int f = 0; f < 300; ++f) game.update(kFrameUs);
+    game.key(0x39, false, false, 0, 0);
+    for (int f = 0; f < 600; ++f) game.update(kFrameUs);
+    lit("debris-light-after.png");
+    std::size_t lamp_pieces = 0;
+    for (const SceneryDebris::Piece& p : game.scenery_debris().pieces()) lamp_pieces += p.source == 0x0BC;
+    std::size_t unowned = 0;
+    if (game.lighting())
+        for (const PointLight& l : game.lighting()->lights()) unowned += l.owner == 0;
+    std::printf("debris give no light: %d shots, %zu lamp pieces, %zu pieces in all, lights %zu before, %zu after "
+                "(%zu without an item)\n",
+                game.shots_fired(), lamp_pieces, game.scenery_debris().pieces().size(), before, lights(), unowned);
+    CHECK(lamp_pieces >= 3);
+    CHECK(lights() <= before + 3);
+}
+
 int run_tests(int argc, char** argv) {
     set_languages_dir(CRUSADER_LANGUAGES_DIR);  // the French texts (languages/fr/port.txt)
     const std::filesystem::path data = argc > 1 ? argv[1] : "data";
@@ -8912,6 +9239,14 @@ int run_tests(int argc, char** argv) {
     }
     if (argc > 2 && std::string(argv[2]) == "--glass-debris") {
         test_glass_debris(data);
+        return failures ? 1 : 0;
+    }
+    if (argc > 2 && std::string(argv[2]) == "--debris-light") {
+        test_debris_give_no_light(data);
+        return failures ? 1 : 0;
+    }
+    if (argc > 2 && std::string(argv[2]) == "--scenery-debris") {
+        test_scenery_debris(data);
         return failures ? 1 : 0;
     }
     if (argc > 2 && std::string(argv[2]) == "--barrel-cook-off") {
@@ -9179,6 +9514,8 @@ int run_tests(int argc, char** argv) {
     test_rolling_barrel_trail(data);
     test_stacked_barrel_leak(data);
     test_glass_debris(data);
+    test_scenery_debris(data);
+    test_debris_give_no_light(data);
     test_christmas_rockets(data);
     test_mines(data);
     test_shot_mine(data);

@@ -243,6 +243,18 @@ void test_enhancements_pages() {
     CHECK(config.glass_debris && !config.barrel_leaks);
     choose(screen, Entry::GlassDebris);
     CHECK(!config.glass_debris);
+    // Scenery debris: off by default.
+    CHECK(!config.scenery_debris);
+    choose(screen, Entry::SceneryDebris);
+    CHECK(config.scenery_debris && !config.glass_debris);
+    choose(screen, Entry::SceneryDebris);
+    CHECK(!config.scenery_debris);
+    // Scenery debris: off by default.
+    CHECK(!config.scenery_debris);
+    choose(screen, Entry::SceneryDebris);
+    CHECK(config.scenery_debris && !config.glass_debris);
+    choose(screen, Entry::SceneryDebris);
+    CHECK(!config.scenery_debris);
     // Laser sight, and the colour that cycles red, green, blue.
     choose(screen, Entry::LaserSight);
     CHECK(config.laser_sight);

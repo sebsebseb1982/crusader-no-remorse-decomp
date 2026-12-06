@@ -862,10 +862,13 @@ void WorldLighting::capture(const World& world, const std::vector<DrawItem>& lis
     for (std::size_t i = 0; i < list_.size(); ++i) {
         decode(*list_[i].frame);
         const Item& item = *list_[i].item;
-        const Fixture* fx = opt.fixture_lights && !item.sprite_only ? fixture(item.shape, item.frame) : nullptr;
+        // The glass and scenery debris (no item: id 0) keep the shape they
+        // come from: neither a lamp's glow nor an actor's light.
+        const bool debris = item.id == 0;
+        const Fixture* fx = opt.fixture_lights && !item.sprite_only && !debris ? fixture(item.shape, item.frame) : nullptr;
         glows_[i] = fx && fx->glows;
         const ShapeInfo* info = world.shape_info(item.shape);
-        actor_[i] = is_actor(item, info);
+        actor_[i] = !debris && is_actor(item, info);
         lying_[i] = !actor_[i] && lies_flat(info, list_[i]);
         liquid_[i] = opt.liquids && !actor_[i] && !list_[i].item->sprite_only && is_liquid(list_[i].item->shape);
     }
@@ -1311,7 +1314,8 @@ void WorldLighting::smoulder(std::vector<PuffState>& out) const {
     for (const DrawItem& d : list_) {
         if (count >= kMaxSmoulder) break;
         const Item& item = *d.item;
-        const Smoulder* kind = item.sprite_only ? nullptr : smoulders(item.shape, item.frame);
+        // Nor do the debris smoulder (no item: id 0).
+        const Smoulder* kind = item.sprite_only || item.id == 0 ? nullptr : smoulders(item.shape, item.frame);
         if (!kind) continue;
         const Plume plume = kind->plume;
         // From the top of the thing, in the middle of its box. A fan's motor:
@@ -1529,6 +1533,10 @@ void WorldLighting::gather_lights(const World& world, const LightingOptions& opt
     for (const DrawItem& d : around_) items.push_back(&d);
     for (const DrawItem* item : items) {
         const DrawItem& d = *item;
+        // The glass and scenery debris (DisplayExtras, no item: id 0) give no
+        // light, though they keep the shape they come from: a lamp's pieces
+        // on the floor were as many lamps.
+        if (d.item->id == 0) continue;
         const Decoded& f = decoded(d.frame);
         if (d.item->sprite_only) {
             if (!opt.flash_lights) continue;

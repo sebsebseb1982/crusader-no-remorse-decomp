@@ -18,9 +18,9 @@
 //    went (an explosive one twice as hard; a blast that breaks it from beside,
 //    away from itself): they fly, turning over, fall, bounce, slide to a stop
 //    and lie scattered on the floor.
-//  - A blast (a fire type that splashes) throws the pieces within its reach
-//    up and away from it, the harder the nearer, and shatters the piles it
-//    reaches that were still whole. A shot of another kind that hits a pile
+//  - A blast (a fire type that splashes, or an explosion that does not)
+//    throws the pieces within its reach up and away from it, the harder the
+//    nearer, and shatters the piles it reaches that were still whole. A shot of another kind that hits a pile
 //    kicks the pieces round where it hit.
 //  - A piece stops against what is solid, bouncing back a little, and falls
 //    off the edge of a floor onto the one below.
@@ -33,6 +33,7 @@
 // generators.
 
 #include "core/shape.hpp"
+#include "engine/world/debris_physics.hpp"
 #include "engine/world/render.hpp"
 #include "engine/world/world.hpp"
 
@@ -53,27 +54,11 @@ public:
     static constexpr int kWatchTicks = 180;  // a hit wall that has not broken by then is forgotten
 
     // A piece of a pile's sprite.
-    struct Chunk {
-        std::uint16_t shape = 0;
-        std::vector<std::uint8_t> data;  // the frame's runs
-        ShapeFrame frame;                // drawn with its anchor at the piece's place
-        double ox = 0, oy = 0;           // its place on the floor from the pile's corner (usecode units)
-        int pixels = 0;
-    };
+    using Chunk = debris::Art;
 
-    struct Piece {
+    struct Piece : debris::Body {
         const Chunk* chunk = nullptr;
         ObjId pile = 0;
-        double x = 0, y = 0, z = 0;     // usecode units
-        double vx = 0, vy = 0, vz = 0;  // units a tick
-        bool resting = false;
-        bool mirrored = false;
-        int spin = 0;  // ticks between turns over in flight
-        int age = 0;   // ticks since it was last thrown
-        // The floor under it, found at (gx, gy).
-        double gx = 0, gy = 0;
-        std::int32_t ground = 0;
-        bool ground_known = false;
         mutable Item proxy;  // stands for it in the display list
     };
 
@@ -99,6 +84,10 @@ public:
 
     // WorldHooks::item_hit: an item, not an NPC, takes a shot or a blast.
     void hit(const World& world, const ItemHit& hit, std::uint32_t now);
+    // A blast at `at` reaching `reach` units: it throws the pieces in its
+    // reach and shatters the piles it reaches (WorldHooks::quiet_explosion,
+    // and the blasts of hit).
+    void blast(const World& world, const World::Point& at, double reach, std::uint32_t now);
 
     // Moves the pieces on to game tick `now`: the walls that broke throw
     // theirs, the pieces fly and come to rest, and the piles follow them.
@@ -124,8 +113,6 @@ private:
     void throw_piece(Piece& p, double vx, double vy, double vz);
     void blow(const World& world, const World::Point& at, double reach, std::uint32_t now);
     void kick(const World& world, ObjId pile, const World::Point& from, const World::Point& to);
-    void step(const World& world, Piece& p);
-    bool find_ground(const World& world, Piece& p);
     void settle(World& world);
 
     std::deque<Chunk> chunks_;
