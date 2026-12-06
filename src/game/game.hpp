@@ -386,7 +386,7 @@ public:
     void enable_online(UrlFetch fetch, std::function<void(const std::string&)> open_url, bool synchronous = false);
     // Port addition (core/self_update.hpp): the newer version can be installed
     // by the game itself, from the main menu when no game is running: the
-    // update line then opens the UpdateDialog. `hooks` give the network,
+    // update button then opens the UpdateDialog. `hooks` give the network,
     // `install_dir` is the folder of the executable `exe_name`, `suffix`
     // names this system's archive in the release (platform_archive_suffix(),
     // null: no install). Needs enable_online. `synchronous`: the install

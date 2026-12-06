@@ -12,7 +12,7 @@
 // answers it, Escape and N answer no, Y (O, J) yes; a mouse press on a button
 // answers it. The enhancements window's "game" page changes the answer later.
 //
-// UpdateDialog: what a press on the "UPDATE TO x.y.z" line opens
+// UpdateDialog: what a press on the "UPDATE TO x.y.z" button opens
 // when the game can install that version itself (MenuOnline::can_install, core/
 // self_update.hpp), in the question's look. It asks "INSTALL IT NOW? THE GAME
 // RESTARTS AFTERWARDS" with INSTALL, WEB PAGE (the release's page, as before)

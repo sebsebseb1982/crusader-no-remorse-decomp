@@ -5,6 +5,7 @@
 #include "engine/ui/enhancements_screen.hpp"
 #include "engine/ui/gump_keys.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 
@@ -32,9 +33,51 @@ constexpr int kVersionY0 = 438, kVersionLineHeight = 16;
 constexpr std::array<Point, 4> kBackgroundCorners = {{{1, 120}, {320, 120}, {1, 240}, {320, 240}}};
 // Port addition: the online part (font of the enhancements window).
 constexpr int kOnlineFont = 14, kOnlineTextDrop = 17;
-constexpr int kNewsButtonX1 = 597, kNewsButtonY0 = 44, kNewsButtonHeight = 24, kNewsButtonPad = 18;
+// The online buttons, right-aligned on x kOnlineButtonX1 in the black band
+// above the background: "UPDATE TO x.y.z" left of "NEWS". Inside: an icon
+// kIconPad from the left edge, kIconGap before the text, kTextPad after it.
+constexpr int kOnlineButtonX1 = 597, kOnlineButtonY0 = 44, kOnlineButtonHeight = 24, kOnlineButtonGap = 12;
+constexpr int kIconPad = 12, kIconGap = 9, kTextPad = 18;
+constexpr int kIconTop = 8, kIconHeight = 11;  // from the button's top: the capitals' rows
 constexpr int kBadgeRadius = 10;
-constexpr int kUpdateLineY = 406;  // pen position
+
+enum class OnlineIcon { kNews, kUpdate };
+
+// "!" for the news; an arrow down onto a tray, a download, for the update.
+int icon_width(OnlineIcon icon) { return icon == OnlineIcon::kNews ? 3 : 11; }
+
+void put_span(Surface8& screen, int x0, int x1, int y, std::uint8_t colour) {
+    if (y < 0 || y >= screen.height) return;
+    for (int x = std::max(x0, 0); x <= x1 && x < screen.width; ++x) screen.row(y)[x] = colour;
+}
+
+// @orig none: port's online buttons
+void draw_icon(Surface8& screen, OnlineIcon icon, int x, int y, std::uint8_t colour) {
+    if (icon == OnlineIcon::kNews) {
+        for (int r = 0; r < kIconHeight - 4; ++r) put_span(screen, x, x + 2, y + r, colour);
+        for (int r = kIconHeight - 3; r < kIconHeight; ++r) put_span(screen, x, x + 2, y + r, colour);
+        return;
+    }
+    const int cx = x + 5, head = kIconHeight - 7;
+    for (int r = 0; r < head; ++r) put_span(screen, cx - 1, cx + 1, y + r, colour);  // the shaft
+    for (int r = 0; r < 5; ++r) put_span(screen, cx - 5 + r, cx + 5 - r, y + head + r, colour);  // the head
+    put_span(screen, x, x + 10, y + kIconHeight - 1, colour);  // the tray
+}
+
+int online_button_width(const FontSet& fonts, OnlineIcon icon, const std::string& label) {
+    return kIconPad + icon_width(icon) + kIconGap + TextWriter(fonts, kOnlineFont).measure(label).width + kTextPad;
+}
+
+// @orig none: port's online buttons
+void draw_online_button(Surface8& screen, const FontSet& fonts, const MainMenu::Rect& r, OnlineIcon icon,
+                        const std::string& label, bool selected) {
+    using namespace menu_colour;
+    const std::uint8_t tint = selected ? kGreen : kDimGreen;
+    draw_rounded_box(screen, r.x0, r.y0, r.x1, r.y1, -1, tint);
+    draw_icon(screen, icon, r.x0 + kIconPad, r.y0 + kIconTop, tint);
+    print_tinted(screen, fonts, kOnlineFont, r.x0 + kIconPad + icon_width(icon) + kIconGap, r.y0 + kOnlineTextDrop,
+                 label, tint);
+}
 
 // "UPDATE TO x.y.z", translated: an invitation rather than a notice.
 std::string update_text(const std::string& version) {
@@ -62,15 +105,28 @@ MainMenu::MainMenu(const Resources& res, Shared& shared, bool no_game)
     const int x = kNoLimitCentreX - no_limit_label_.width() / 2;
     no_limit_button_ = {x, kNoLimitTop, x + no_limit_label_.width() - 1, kNoLimitTop + no_limit_label_.height() - 1};
     if (res_.online && res_.fonts && res_.online->ask()) question_ = std::make_unique<UpdatesQuestion>(*res_.fonts);
-    if (*selected_ == kNews && !has_news()) select(kOptions);
+    if ((*selected_ == kNews && !has_news()) || (*selected_ == kUpdate && !has_update())) select(kOptions);
 }
 
 // @orig none: port's online news. Measured at each call: the language can
 // change while the menu is open (enhancements window).
 MainMenu::Rect MainMenu::news_button() const {
     if (!res_.fonts) return {};
-    const int width = TextWriter(*res_.fonts, kOnlineFont).measure(tr("NEWS")).width + 2 * kNewsButtonPad;
-    return {kNewsButtonX1 - width + 1, kNewsButtonY0, kNewsButtonX1, kNewsButtonY0 + kNewsButtonHeight - 1};
+    const int width = online_button_width(*res_.fonts, OnlineIcon::kNews, tr("NEWS"));
+    return {kOnlineButtonX1 - width + 1, kOnlineButtonY0, kOnlineButtonX1, kOnlineButtonY0 + kOnlineButtonHeight - 1};
+}
+
+// @orig none: port's online news
+bool MainMenu::has_update() const {
+    return res_.online && res_.fonts && !question_ && !res_.online->new_version().empty();
+}
+
+// @orig none: port's online news; left of the news button, or in its place.
+MainMenu::Rect MainMenu::update_button() const {
+    if (!has_update()) return {-1, -1, -2, -2};
+    const int x1 = has_news() ? news_button().x0 - kOnlineButtonGap : kOnlineButtonX1;
+    const int width = online_button_width(*res_.fonts, OnlineIcon::kUpdate, update_text(res_.online->new_version()));
+    return {x1 - width + 1, kOnlineButtonY0, x1, kOnlineButtonY0 + kOnlineButtonHeight - 1};
 }
 
 // @orig none: the buttons' hit test of 1310:001D, with the port's button
@@ -80,31 +136,20 @@ int MainMenu::button_at(int x, int y) const {
     }
     if (res_.no_limit && no_limit_button_.contains(x, y)) return kNoLimit;
     if (has_news() && news_button().contains(x, y)) return kNews;
+    if (has_update() && update_button().contains(x, y)) return kUpdate;
     return -1;
-}
-
-// @orig none: port's online news
-MainMenu::Rect MainMenu::update_line() const {
-    if (!res_.online || !res_.fonts || question_) return {-1, -1, -2, -2};
-    const std::string version = res_.online->new_version();
-    if (version.empty()) return {-1, -1, -2, -2};
-    const int width = TextWriter(*res_.fonts, kOnlineFont).measure(update_text(version)).width;
-    const int x0 = (640 - width) / 2;
-    return {x0, kUpdateLineY - kOnlineTextDrop, x0 + width - 1, kUpdateLineY + 6};
 }
 
 // @orig none: port's online news
 void MainMenu::draw_online(Surface8& screen) const {
     using namespace menu_colour;
-    if (const Rect line = update_line(); line.x1 >= line.x0) {
-        print_tinted(screen, *res_.fonts, kOnlineFont, line.x0, kUpdateLineY,
-                     update_text(res_.online->new_version()), kGreen);
+    if (has_update()) {
+        draw_online_button(screen, *res_.fonts, update_button(), OnlineIcon::kUpdate,
+                           update_text(res_.online->new_version()), *selected_ == kUpdate);
     }
     if (!has_news()) return;
     const Rect r = news_button();
-    const std::uint8_t tint = *selected_ == kNews ? kGreen : kDimGreen;
-    draw_rounded_box(screen, r.x0, r.y0, r.x1, r.y1, -1, tint);
-    print_tinted(screen, *res_.fonts, kOnlineFont, r.x0 + kNewsButtonPad, r.y0 + kOnlineTextDrop, tr("NEWS"), tint);
+    draw_online_button(screen, *res_.fonts, r, OnlineIcon::kNews, tr("NEWS"), *selected_ == kNews);
     // The news not read yet: their count on a red disc, on the top right
     // corner.
     const int unread = count_unread(res_.online->news(), res_.online->news_read());
@@ -124,19 +169,26 @@ void MainMenu::draw_online(Surface8& screen) const {
     print_tinted(screen, *res_.fonts, kOnlineFont, cx - width / 2, cy + 6, count, kWhite);
 }
 
-// @orig none: port's online news; the keys of the news button
-bool MainMenu::news_key(std::uint16_t code) {
-    if (!has_news()) return false;
+// @orig none: port's online news; the keys of the update and news buttons
+bool MainMenu::online_key(std::uint16_t code) {
+    const bool news = has_news(), update = has_update();
+    // A button gone while selected (switched off in the enhancements window).
+    if ((*selected_ == kNews && !news) || (*selected_ == kUpdate && !update)) select(kOptions);
+    if (!news && !update) return false;
     const int sel = *selected_;
     const bool up = code == gump_key::kUp || code == '8';
     const bool down = code == gump_key::kDown || code == '2';
+    const bool left = code == gump_key::kLeft || code == '4';
+    const bool right = code == gump_key::kRight || code == '6';
     if (sel == kOptions && up) {
-        select(kNews);
+        select(news ? kNews : kUpdate);
         return true;
     }
-    if (sel != kNews) return false;
+    if (sel != kNews && sel != kUpdate) return false;
     if (down) select(kOptions);
-    else if (code == gump_key::kEnter) activate(kNews);
+    else if (left && sel == kNews && update) select(kUpdate);
+    else if (right && sel == kUpdate && news) select(kNews);
+    else if (code == gump_key::kEnter) activate(sel);
     else if (code == gump_key::kEscape) activate(kBack);
     return true;
 }
@@ -252,7 +304,7 @@ void MainMenu::key(std::uint16_t code) {
         after_sub_screen();
         return;
     }
-    if (news_key(code)) return;
+    if (online_key(code)) return;
     const int sel = *selected_;
     // Port addition: the moves to and from "CRUSADER / NO LIMIT", in the
     // right column between "options" (3) and "credits" (4), beside "load
@@ -315,7 +367,7 @@ void MainMenu::key(std::uint16_t code) {
 // @orig 1310:001D
 void MainMenu::mouse_down(int x, int y) {
     if (credits_) return;  // the mouse driver is shut down
-    // Port addition: the online question, the news, the update line.
+    // Port addition: the online question, the news, the update.
     if (question_) {
         question_->mouse_down(x, y);
         if (const auto answer = question_->result()) {
@@ -334,17 +386,6 @@ void MainMenu::mouse_down(int x, int y) {
         if (news_->closed()) {
             news_.reset();
             res_.online->mark_news_read();
-        }
-        return;
-    }
-    if (!load_ && !options_ && !difficulty_ && !result_ && update_line().contains(x, y)) {
-        // Installed by the game itself when it can, and no game is running
-        // (the program restarts); else the release's page.
-        if (no_game_ && res_.online->can_install()) {
-            update_ = std::make_unique<UpdateDialog>(*res_.fonts, *res_.online,
-                                                     update_text(res_.online->new_version()));
-        } else {
-            res_.online->open_release();
         }
         return;
     }
@@ -437,6 +478,17 @@ void MainMenu::activate(int i) {
         break;
     case kNews:  // port addition
         if (has_news()) news_ = std::make_unique<NewsScreen>(*res_.fonts, res_.online->news(), res_.online->news_read());
+        break;
+    case kUpdate:  // port addition
+        // Installed by the game itself when it can, and no game is running
+        // (the program restarts); else the release's page.
+        if (!has_update()) break;
+        if (no_game_ && res_.online->can_install()) {
+            update_ = std::make_unique<UpdateDialog>(*res_.fonts, *res_.online,
+                                                     update_text(res_.online->new_version()));
+        } else {
+            res_.online->open_release();
+        }
         break;
     default:
         break;

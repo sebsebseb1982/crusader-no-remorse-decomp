@@ -30,7 +30,7 @@
 // play): where a frame's time goes, the 3D lighting's part step by step.
 // --original shows the original display (F3 switches it in play: the
 // display enhancements hidden, Game::toggle_original_view).
-// Self-update (core/self_update.hpp): the update line of the main menu installs
+// Self-update (core/self_update.hpp): the update button of the main menu installs
 // the new version and restarts the game. --port-version V makes the program
 // believe it is that version (to test with --online-from, whose DIR then also
 // holds the files of the release: its assets are read there by name);
