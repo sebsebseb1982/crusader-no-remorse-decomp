@@ -45,6 +45,10 @@
 
 namespace crusader {
 
+// A liquid's surface (the acid pools, their strips and edges, the puddles):
+// it glows (the lighting) and swallows the debris (debris_physics.hpp).
+bool is_liquid(std::uint16_t shape);
+
 struct Vec3 {
     float x = 0, y = 0, z = 0;
 };
@@ -147,8 +151,9 @@ struct SmokePuff {
     // from the muzzle of a firearm hot from a burst. Impact: dust where a
     // shot hits something. Trail: behind a bright shot in flight. Fire: the
     // dark smoke of a burning pool of fuel (barrel_leaks.hpp), hot at its
-    // foot.
-    enum Kind : std::uint8_t { kExplosion, kBarrel, kImpact, kTrail, kFire };
+    // foot. Smoulder: the grey wisp of a piece of debris that burnt out
+    // (scenery_debris.hpp).
+    enum Kind : std::uint8_t { kExplosion, kBarrel, kImpact, kTrail, kFire, kSmoulder };
     Vec3 pos;                 // centre at birth, lighting space
     Vec3 drift;               // lighting-space units a second at birth, slowed by `drag`
     float drag = 0;           // per second (0: the drift keeps up)

@@ -2,6 +2,7 @@
 
 #include "engine/world/collision.hpp"
 #include "engine/world/glass_debris.hpp"
+#include "engine/world/lighting.hpp"
 #include "engine/world/projectile.hpp"
 
 #include <algorithm>
@@ -48,6 +49,7 @@ bool find_ground(const World& world, Body& b) {
     b.gx = b.x;
     b.gy = b.y;
     b.ground_known = floor != nullptr;
+    b.liquid = floor && is_liquid(floor->shape);
     if (floor) b.ground = top;
     return floor != nullptr;
 }
@@ -107,12 +109,32 @@ void launch(Body& b, double vx, double vy, double vz) {
 // @orig none: port-only debris
 void step(const World& world, Body& p, const Material& m, const std::function<double()>& unit) {
     ++p.age;
+    if (p.sinking) {
+        // Swallowed by the liquid, drifting a little.
+        p.vx *= 0.9;
+        p.vy *= 0.9;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.z -= kSinkSpeed;
+        p.sunk = p.z < p.ground - kSinkDepth;
+        return;
+    }
     if (!p.ground_known || std::abs(p.x - p.gx) + std::abs(p.y - p.gy) > 6) {
+        p.liquid = false;
         if (!find_ground(world, p)) {
             // Over nothing: it is lost below.
             p.ground = -1000;
             p.ground_known = true;
         }
+    }
+    // Down on a liquid (falling onto it or sliding into it): it sinks.
+    if (p.liquid && p.z <= p.ground + 0.5 && p.vz <= 0) {
+        p.z = p.ground;
+        p.vz = 0;
+        p.vx *= 0.4;
+        p.vy *= 0.4;
+        p.sinking = true;
+        return;
     }
     const bool airborne = p.z > p.ground + 0.01 || p.vz > 0;
     if (airborne) {
@@ -152,7 +174,9 @@ void step(const World& world, Body& p, const Material& m, const std::function<do
     if (p.z + p.vz <= p.ground && airborne) {
         // Down on the floor: a bounce, or it slides on.
         p.z = p.ground;
-        if (p.vz < -1.0) {
+        if (p.liquid) {
+            p.vz = 0;  // sinks next tick
+        } else if (p.vz < -1.0) {
             p.vz = -p.vz * m.bounce * (0.6 + 0.8 * unit());
             p.vx *= 0.6;
             p.vy *= 0.6;
@@ -183,11 +207,16 @@ void make_frame(Art& art, int w, int h, const std::vector<int>& grid, int ax, in
         while (x < w) {
             int skip = 0;
             while (x + skip < w && grid[static_cast<std::size_t>(y) * w + x + skip] < 0) ++skip;
+            // Runs of 255 at most: an empty run between two longer ones.
+            for (; skip > 255; skip -= 255, x += 255) {
+                art.data.push_back(255);
+                art.data.push_back(0);
+            }
             art.data.push_back(static_cast<std::uint8_t>(skip));
             x += skip;
             if (x >= w) break;
             int len = 0;
-            while (x + len < w && grid[static_cast<std::size_t>(y) * w + x + len] >= 0) ++len;
+            while (x + len < w && len < 255 && grid[static_cast<std::size_t>(y) * w + x + len] >= 0) ++len;
             art.data.push_back(static_cast<std::uint8_t>(len));
             for (int k = 0; k < len; ++k)
                 art.data.push_back(static_cast<std::uint8_t>(grid[static_cast<std::size_t>(y) * w + x + k]));
@@ -306,6 +335,200 @@ std::size_t cut_frame(const ShapeFrame& frame, std::uint16_t shape, std::uint16_
         ++made;
     }
     return made;
+}
+
+// Value noise on a lattice of 1 (0..1), smooth between its points.
+// @orig none: port-only debris
+double lattice_noise(double x, double y, std::uint32_t seed) {
+    const double fx = std::floor(x), fy = std::floor(y);
+    const int ix = static_cast<int>(fx), iy = static_cast<int>(fy);
+    const auto at = [&](int i, int j) {
+        const std::uint32_t h = mix(seed ^ mix(static_cast<std::uint32_t>(i) * 0x9E3779B1u ^
+                                               static_cast<std::uint32_t>(j) * 0x85EBCA77u));
+        return (h & 0xFFFF) / 65535.0;
+    };
+    const double u = x - fx, v = y - fy;
+    const double su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
+    const double a = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * su;
+    const double b = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * su;
+    return a + (b - a) * sv;
+}
+
+// @orig none: port-only debris
+std::size_t break_frame(const ShapeFrame& frame, std::uint16_t shape, std::uint16_t frame_no, std::uint32_t seed,
+                        int pieces, const std::array<std::uint8_t, 256>& edge,
+                        const std::array<std::uint8_t, 256>& inner, int min_pixels, std::deque<Art>& out) {
+    const int fw = frame.width, fh = frame.height;
+    if (fw <= 0 || fh <= 0 || pieces <= 0) return 0;
+    std::vector<int> colour(static_cast<std::size_t>(fw) * fh, -1);
+    std::vector<std::pair<int, int>> px;
+    for (int y = 0; y < fh; ++y)
+        for (int x = 0; x < fw; ++x)
+            if (const int c = frame.pixel(x, y); c >= 0) {
+                colour[static_cast<std::size_t>(y) * fw + x] = c;
+                px.emplace_back(x, y);
+            }
+    if (px.empty()) return 0;
+    const auto rnd = [&]() {
+        seed = mix(seed);
+        return (seed & 0xFFFF) / 65535.0;
+    };
+    // Seeds spread over the sprite: the next one the farthest of a few
+    // picked at random from those placed (as even as chunks of a break go).
+    const int n = std::clamp(pieces, 1, static_cast<int>(px.size()));
+    std::vector<std::pair<double, double>> seeds;
+    {
+        const auto& first = px[static_cast<std::size_t>(rnd() * (px.size() - 1))];
+        seeds.emplace_back(first.first, first.second);
+    }
+    while (static_cast<int>(seeds.size()) < n) {
+        double best = -1;
+        std::pair<double, double> pick{};
+        for (int k = 0; k < 12; ++k) {
+            const auto& c = px[static_cast<std::size_t>(rnd() * (px.size() - 1))];
+            double nearest = std::numeric_limits<double>::max();
+            for (const auto& s : seeds) {
+                const double dx = c.first - s.first, dy = (c.second - s.second) * 1.2;
+                nearest = std::min(nearest, dx * dx + dy * dy);
+            }
+            if (nearest > best) {
+                best = nearest;
+                pick = {double(c.first), double(c.second)};
+            }
+        }
+        seeds.push_back(pick);
+    }
+    // Each pixel to its nearest seed, the distance shaken by noise: the
+    // breaks wander.
+    const double cell = std::sqrt(static_cast<double>(px.size()) / n);
+    const double wobble = cell * 0.45, scale = std::max(2.5, cell / 4);
+    const std::uint32_t noise_seed = mix(seed + 77);
+    std::vector<int> label(colour.size(), -1);
+    for (const auto& [x, y] : px) {
+        int best = 0;
+        double best_d = std::numeric_limits<double>::max();
+        for (std::size_t k = 0; k < seeds.size(); ++k) {
+            const double dx = x - seeds[k].first, dy = (y - seeds[k].second) * 1.2;
+            const double d = std::sqrt(dx * dx + dy * dy) +
+                             wobble * lattice_noise(x / scale, y / scale, noise_seed + static_cast<std::uint32_t>(k) * 131u);
+            if (d < best_d) {
+                best_d = d;
+                best = static_cast<int>(k);
+            }
+        }
+        label[static_cast<std::size_t>(y) * fw + x] = best;
+    }
+    // Along the breaks (an opaque neighbour of another chunk): a pixel in
+    // three gone, the others darkened; the next row in, a little.
+    const auto other = [&](int x, int y, int g) {
+        if (x < 0 || y < 0 || x >= fw || y >= fh) return false;
+        const int l = label[static_cast<std::size_t>(y) * fw + x];
+        return l >= 0 && l != g;
+    };
+    std::vector<std::uint8_t> ring(colour.size(), 0);  // 1: on a break, 2: next to one
+    for (const auto& [x, y] : px) {
+        const int g = label[static_cast<std::size_t>(y) * fw + x];
+        if (other(x - 1, y, g) || other(x + 1, y, g) || other(x, y - 1, g) || other(x, y + 1, g))
+            ring[static_cast<std::size_t>(y) * fw + x] = 1;
+    }
+    for (const auto& [x, y] : px) {
+        std::uint8_t& r = ring[static_cast<std::size_t>(y) * fw + x];
+        if (r) continue;
+        const int g = label[static_cast<std::size_t>(y) * fw + x];
+        for (const auto [nx, ny] : {std::pair{x - 1, y}, std::pair{x + 1, y}, std::pair{x, y - 1}, std::pair{x, y + 1}}) {
+            if (nx < 0 || ny < 0 || nx >= fw || ny >= fh) continue;
+            const std::size_t j = static_cast<std::size_t>(ny) * fw + nx;
+            if (label[j] == g && ring[j] == 1) r = 2;
+        }
+    }
+    std::vector<std::vector<std::pair<int, int>>> groups(seeds.size());
+    for (const auto& p : px) groups[static_cast<std::size_t>(label[static_cast<std::size_t>(p.second) * fw + p.first])].push_back(p);
+    std::size_t made = 0;
+    for (const auto& g : groups) {
+        if (static_cast<int>(g.size()) < std::max(min_pixels, 1)) continue;
+        int x0 = fw, y0 = fh, x1 = -1, y1 = -1;
+        double mx = 0, my = 0;
+        for (const auto& [x, y] : g) {
+            x0 = std::min(x0, x);
+            y0 = std::min(y0, y);
+            x1 = std::max(x1, x);
+            y1 = std::max(y1, y);
+            mx += x;
+            my += y;
+        }
+        mx /= static_cast<double>(g.size());
+        my /= static_cast<double>(g.size());
+        const int w = x1 - x0 + 1, h = y1 - y0 + 1;
+        std::vector<int> grid(static_cast<std::size_t>(w) * h, -1);
+        for (const auto& [x, y] : g) {
+            const std::size_t j = static_cast<std::size_t>(y) * fw + x;
+            int c = colour[j];
+            if (ring[j] == 1) {
+                if (rnd() < 0.33) continue;
+                c = edge[static_cast<std::size_t>(c)];
+            } else if (ring[j] == 2 && rnd() < 0.6) {
+                c = inner[static_cast<std::size_t>(c)];
+            }
+            grid[static_cast<std::size_t>(y - y0) * w + (x - x0)] = c;
+        }
+        Art& a = out.emplace_back();
+        a.shape = shape;
+        a.source_frame = frame_no;
+        const int ax = static_cast<int>(std::lround(mx)), ay = static_cast<int>(std::lround(my));
+        make_frame(a, w, h, grid, ax - x0, ay - y0);
+        a.dx = ax - frame.xoff;
+        a.dy = ay - frame.yoff;
+        a.ox = a.dx + 2.0 * a.dy;
+        a.oy = 2.0 * a.dy - a.dx;
+        ++made;
+    }
+    return made;
+}
+
+// @orig none: port-only debris
+void flatten(const Art& art, Art& out) {
+    const ShapeFrame& f = art.frame;
+    const int h = (f.height + 1) / 2;
+    std::vector<int> grid(static_cast<std::size_t>(f.width) * h, -1);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < f.width; ++x) {
+            const int lower = 2 * y + 1 < f.height ? f.pixel(x, 2 * y + 1) : -1;
+            grid[static_cast<std::size_t>(y) * f.width + x] = lower >= 0 ? lower : f.pixel(x, 2 * y);
+        }
+    out.shape = art.shape;
+    out.source_frame = art.source_frame;
+    make_frame(out, f.width, h, grid, f.xoff, std::min(h - 1, (f.yoff + 1) / 2));
+    out.dx = art.dx;
+    out.dy = art.dy;
+    out.ox = art.ox;
+    out.oy = art.oy;
+}
+
+// @orig none: port-only debris
+void recolour(const Art& art, const std::array<std::uint8_t, 256>& scorched, const std::array<std::uint8_t, 256>& black,
+              std::uint32_t seed, Art& out) {
+    const ShapeFrame& f = art.frame;
+    std::vector<int> grid(static_cast<std::size_t>(f.width) * f.height, -1);
+    const std::uint32_t patches = mix(seed);
+    for (int y = 0; y < f.height; ++y)
+        for (int x = 0; x < f.width; ++x) {
+            const int c = f.pixel(x, y);
+            if (c < 0) continue;
+            // Patches: as it was, scorched, blackened; blacker at its edge.
+            bool edge = false;
+            for (const auto [nx, ny] : {std::pair{x - 1, y}, std::pair{x + 1, y}, std::pair{x, y - 1}, std::pair{x, y + 1}})
+                edge = edge || nx < 0 || ny < 0 || nx >= f.width || ny >= f.height || f.pixel(nx, ny) < 0;
+            const double n = lattice_noise(x / 4.0, y / 4.0, patches) + (edge ? 0.25 : 0.0);
+            const auto u = static_cast<std::size_t>(c);
+            grid[static_cast<std::size_t>(y) * f.width + x] = n < 0.38 ? c : n < 0.68 ? scorched[u] : black[u];
+        }
+    out.shape = art.shape;
+    out.source_frame = art.source_frame;
+    make_frame(out, f.width, f.height, grid, f.xoff, f.yoff);
+    out.dx = art.dx;
+    out.dy = art.dy;
+    out.ox = art.ox;
+    out.oy = art.oy;
 }
 
 }  // namespace crusader::debris

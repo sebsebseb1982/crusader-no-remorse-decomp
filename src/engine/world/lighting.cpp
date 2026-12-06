@@ -106,6 +106,8 @@ bool is_rocket(const Item& item) {
     return item.shape == kProjectileShape && item.frame >= 0x11 && item.frame <= 0x20;
 }
 
+}  // namespace
+
 // Liquid surfaces (SHAPES.FLX; no TYPEFLAG bit marks them): the pools 0x150
 // and 0x59E (16 x 16), their strips 0x227, 0x228, 0x5A2, thin edges 0x55A,
 // 0x56D, 0x56E, ripples and bubbles 0x1D6, 0x539, 0x54C, 0x580, and the
@@ -120,6 +122,8 @@ bool is_liquid(std::uint16_t shape) {
         return false;
     }
 }
+
+namespace {
 // The pools and their strips give off steam.
 bool steams(std::uint16_t shape) {
     return shape == 0x150 || shape == 0x59E || shape == 0x227 || shape == 0x228 || shape == 0x5A2 || shape == 0x15D;
@@ -1117,6 +1121,17 @@ void WorldLighting::add_puff(const Vec3& at, SmokePuff::Kind kind, float scale) 
             p.life = 2.4f + rnd(80) * 1.2f;
             p.feature = 22;
             break;
+        case SmokePuff::kSmoulder:
+            // A thin grey wisp off a burnt piece, rising slowly, swaying.
+            p.pos = at + Vec3{jx * 4, jy * 4, 0};
+            p.drift = {jx * 8, jy * 8, 0};
+            p.rise = 36 + rnd(50) * 14;
+            p.radius0 = 8 * scale;
+            p.radius1 = (44 + rnd(60) * 24) * scale;
+            p.density = 0.03f;
+            p.life = 3.0f + rnd(80) * 1.2f;
+            p.feature = 12;
+            break;
         }
         if (puffs_.size() >= kMaxPuffs) puffs_.erase(puffs_.begin());
         puffs_.push_back(p);
@@ -1442,6 +1457,7 @@ void WorldLighting::puff_states(std::vector<PuffState>& out) const {
         s.grey = p.kind == SmokePuff::kExplosion || p.kind == SmokePuff::kFire ? 0.3f
                  : p.kind == SmokePuff::kImpact  ? 0.55f
                  : p.kind == SmokePuff::kBarrel  ? 0.85f
+                 : p.kind == SmokePuff::kSmoulder ? 0.42f
                                                  : 0.75f;
         s.seed = p.seed;
         s.time = age;

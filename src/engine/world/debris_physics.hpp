@@ -9,6 +9,7 @@
 #include "core/shape.hpp"
 #include "engine/world/world.hpp"
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -42,6 +43,8 @@ struct Material {
 
 inline constexpr double kMaxSpeed = 9.0;  // units a tick along the floor
 inline constexpr int kMaxFlight = 600;    // a piece still moving after that is laid down
+inline constexpr double kSinkSpeed = 0.3;  // units a tick down into a liquid
+inline constexpr double kSinkDepth = 40;   // under its surface, gone
 
 // A flying piece.
 struct Body {
@@ -55,6 +58,9 @@ struct Body {
     double gx = 0, gy = 0;
     std::int32_t ground = 0;
     bool ground_known = false;
+    bool liquid = false;  // the floor under it is a liquid's surface
+    // In a liquid it sinks, slowly, and is gone at kSinkDepth under it.
+    bool sinking = false, sunk = false;
     // The box it was thrown out of (usecode units, x0 < x <= x1...): nothing
     // inside it stops the piece, which leaves it. Empty when x1 <= x0.
     std::int32_t from_x0 = 0, from_y0 = 0, from_z0 = 0, from_x1 = 0, from_y1 = 0, from_z1 = 0;
@@ -63,7 +69,8 @@ struct Body {
 // Sets the piece flying at (vx, vy, vz), along the floor at kMaxSpeed at most.
 void launch(Body& b, double vx, double vy, double vz);
 
-// One tick of a piece that moves; `unit` gives its numbers, 0..1.
+// One tick of a piece that moves; `unit` gives its numbers, 0..1. Down on
+// a liquid (acid), it does not bounce: it sinks, and is `sunk` at last.
 void step(const World& world, Body& b, const Material& m, const std::function<double()>& unit);
 
 // A piece of art: a small sprite of its own.
@@ -86,5 +93,26 @@ void make_frame(Art& art, int w, int h, const std::vector<int>& grid, int ax, in
 // Returns how many.
 std::size_t cut_frame(const ShapeFrame& frame, std::uint16_t shape, std::uint16_t frame_no, std::uint32_t seed,
                       int cw, int ch, std::deque<Art>& out);
+
+// Breaks `frame` into about `pieces` chunks of a size to recognise what they
+// were, along ragged lines, appended to `out`: along each break, a third of
+// the pixels are gone and the others darkened through `edge` (the next row
+// in through `inner`); the outline of the sprite stays as it was. Chunks of
+// fewer than `min_pixels` pixels are left out. Returns how many.
+std::size_t break_frame(const ShapeFrame& frame, std::uint16_t shape, std::uint16_t frame_no, std::uint32_t seed,
+                        int pieces, const std::array<std::uint8_t, 256>& edge,
+                        const std::array<std::uint8_t, 256>& inner, int min_pixels, std::deque<Art>& out);
+
+// Value noise, 0..1, smooth between the points of a lattice of 1.
+double lattice_noise(double x, double y, std::uint32_t seed);
+
+// A copy of `art` lying on the floor: half as high (rows two by two, the
+// nearer one where it shows), its anchor kept.
+void flatten(const Art& art, Art& out);
+
+// A copy of `art` burnt: patches of it as they were, scorched (through
+// `scorched`) and blackened (through `black`), blacker at its edge.
+void recolour(const Art& art, const std::array<std::uint8_t, 256>& scorched, const std::array<std::uint8_t, 256>& black,
+              std::uint32_t seed, Art& out);
 
 }  // namespace crusader::debris

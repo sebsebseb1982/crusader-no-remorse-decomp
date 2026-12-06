@@ -690,9 +690,12 @@ The original shows only the crosshair and, with target designation, a marker. Wi
 
 In the original, the scenery breaks by its DAMAGE.FLX record: it takes another frame or shape, blows up, or goes, and nothing flies off it. With this option, when it breaks it bursts into pieces of what it was made of and of what it held.
 
+Some scenery has no DAMAGE.FLX record: its own usecode breaks it (the luggage LUGGAGE 0x8F becomes a damaged one, DAMNLUGG 0x59F, 0x509, 0x4ED, or goes; the metal crates MCRATE 0x432 go). Hit, such an item is watched for 1.5 seconds: if it goes, it bursts as what goes; if it becomes another shape (where it stood, the same item or a new one), as what blows up and stays. Either way as it was when hit, the way that hit went.
+
 **What it breaks into**
-- Pieces of its own sprite, as it was before it broke: its frame cut into irregular pieces of about 6 x 5 pixels, each thrown from where it shows on the item (the front of its box seen along the view). A share of them, about a fifth when the item only breaks, three fifths when it blows up or goes, at least 3 and at most 70.
-- What it was made of or held, little sprites drawn for the purpose in the game's palette (a few of each, the colours of the palette nearest to theirs):
+- Chunks of its own sprite, as it was before it broke, big enough to tell what they were (a drinks machine's front with its buttons, a crate's corner): its frame broken into 3 to 9 chunks of about 320 pixels, along ragged lines that wander (noise). Along each break a pixel in three is gone and the others are darkened to 45 % (the next row in, often, to 72 %); the outline of the sprite stays as it was. Chunks of fewer than 24 pixels are left out. Each is thrown from where it shows on the item (the front of its box seen along the view).
+- How many: all the chunks of what goes; two thirds of them (3 at least) of what blows up and stays as another shape; 3 to 5 smaller bits (6 to 24 to the sprite) of what only breaks (another frame); a robot that dies, 3 to 5 bits; one that blows up, all its chunks.
+- What it was made of or held, little sprites drawn for the purpose in the game's palette (the colours of the palette nearest to theirs): half the counts below, rounded, at least one of each:
 
 | Scenery (shapes) | Pieces |
 |---|---|
@@ -713,19 +716,28 @@ In the original, the scenery breaks by its DAMAGE.FLX record: it takes another f
 | Glassware, jars, bulbs, display cases (0x275, 0x29A, 0x270, 0x3B8, 0x21C...) | 12 bits of glass |
 | Lamps (0x405, 0x406, 0x414, 0x2A0, 0x407, 0x1DA) | 6 bits of glass, 2 wires, a bolt |
 | Bin (BIGCAN 0x313) | 8 papers, 5 cans, 2 plates |
+| Luggage (LUGGAGE 0x8F, DAMNLUGG 0x59F, 0x509, 0x4ED) | 10 tufts of stuffing (the clothes), 6 papers, 3 plates, 2 circuit boards |
+| Metal crates (MCRATE 0x432) | 8 plates, 5 bolts, 4 circuit boards, 4 wires |
 | Fans (RFANEW 0x5E, RFANNS 0xBD, MFAN_NS 0x1FF, MFAN_EW 0x200) | 8 plates (the blades), 4 bolts, 2 wires |
 | Vents (WVENTNS 0x3E7, WVENTEW 0x3E8) | 6 plates, 3 bolts |
 | Tables, benches, wooden panels and screens (SMALLTAB 0x2D, STABLE 0x2DC, 0x345, 0x34A...) | 10 splinters |
 | Railings, girders, pipes, tanks, cages, missiles, fighters... | 4 bolts, 3 plates (a cage's machine: circuit boards and wires too) |
 | Any other shape with a DAMAGE.FLX record | pieces of its sprite only |
-| Robots that die without bleeding (the NPCs the bullets do not wound fully) | pieces of their sprite (three fifths), 6 bolts, 5 plates, 4 wires, 3 circuit boards; once per robot within 10 s, whether it blows up or falls |
+| Robots that die without bleeding (the NPCs the bullets do not wound fully) | bits of their sprite (all its chunks when it blows up), 6 bolts, 5 plates, 4 wires, 3 circuit boards; once per robot within 10 s, whether it blows up or falls |
 | Grenades, mines and what is not scenery (GRENADE 0x343, MINELET 0x29E...) | nothing |
 
 **How they fly**
 - They fly out of the item away from its middle (0.4 to 1.9 units a tick), up to 2.4 units a tick upwards, and the way the shot that broke it went (0.3 to 2.9 units a tick along it): the projectile's own way, as for the glass (section 7f). An explosive shot throws them twice as hard; a blast that breaks it throws them away from itself, 1.2 to 2.1 times as hard, the nearer the harder. An item that blows up throws them 2 to 2.8 times as hard, by the size of its explosion.
 - Each kind flies its own way: papers, leaves and stuffing sway down slowly and stop where they land; cans and bottles bounce higher and roll on; soil, stone and shards hardly bounce and stop at once; splinters, plates and electronics as the glass. The small pieces of the sprite fly further than the big ones. They turn over as they fly (drawn mirrored every 2 to 8 ticks).
 - They leave the item's box freely, then bounce back off what is solid, land on the floor or on the scenery under them (a desk, a crate) and fall off its edge onto the floor below.
-- They are drawn and ordered among the items, each with a small box of its own, as the glass pieces.
+- Into a liquid (the acid pools, their strips and edges, the green puddles), as the slabs of a walkway that falls in: they do not bounce, they sink (0.3 units a tick, drifting a little) and are gone 40 units under its surface, about 2 seconds later; a burning piece goes out at once. The glass pieces (section 7f) too, and a casing that falls in leaves no mark on it.
+- They are drawn and ordered among the items, each with a small box of its own, as the glass pieces (a chunk's box about its size). A chunk at rest lies flat: drawn half as high (its rows two by two); thrown again, it stands up to fly.
+
+**Fire**
+- What breaks in a blast burns: an item that blows up (its DAMAGE.FLX record, or the usecode blowing it up), or that a blast or an explosive shot breaks. Its chunks catch fire 65 times in 100, its splinters, papers, stuffing and leaves 60, its wires and circuit boards 30, the rest (cans, glass, metal...) never.
+- A chunk burns 2.5 to 12 seconds, a small piece 1.5 to 6 (each its own time): flames over its pixels, here and there, rising off them (up to 4 + 8 pixels, more for a big chunk), white at their heart, yellow, orange, red, then a see-through dark red and a wisp of smoke at their tips, as the barrels' fires (section 7e). They catch at once and die down over the last third of the time. They burn on as the piece flies, and a blast does not put them out.
+- Gone out, it is charred: patches of it as they were, scorched brown and blackened (blacker at its edge), so that it still shows what it was.
+- With the 3D lighting (section 7d): the flames glow; the 10 brightest burning pieces light what is round them (orange, flickering, 160 to 260 units); with the volumetric smoke, dark smoke rises off the flames (a puff every 26 ticks), then, gone out, a thin grey wisp every 34 ticks for 2 to 5 seconds more, then nothing.
 
 **Blasts**
 - Every blast throws the pieces within its reach again, up and away from it, up to 9 units a tick right beside it, less further off, the lighter further: a fire type that splashes (as for the glass) and an explosion that does not splash (64 units round it, 32 more for each size up; the glass pieces too).
@@ -733,9 +745,9 @@ In the original, the scenery breaks by its DAMAGE.FLX record: it takes another f
 - A shot of another kind that lands among the pieces kicks those within 20 units of where it landed.
 
 **Rules**
-- The pieces are not items and are not saved: a load or a map change forgets them, and switching the option off clears them. At most 3000; past that the oldest at rest go.
+- The pieces are not items and are not saved: a load or a map change forgets them, and switching the option off clears them. At most 1500; past that the oldest at rest go.
 - They only read the world, and use their own numbers, never the game's random generators: the game plays as the original.
-- With the 3D lighting (section 7d), they are lit as what lies on the floor, but give no light, do not glow and do not smoulder, whatever they come from: the pieces of a lamp are not lamps (they lit a room white long after a fight), those of a robot are not lit as an actor.
+- With the 3D lighting (section 7d), they are lit as what lies on the floor, but give no light, do not glow and do not smoulder as what they come from (their own flames apart, above): the pieces of a lamp are not lamps (they lit a room white long after a fight), those of a robot are not lit as an actor.
 - F3 (the original display) hides them; they keep running unseen.
 
 ---

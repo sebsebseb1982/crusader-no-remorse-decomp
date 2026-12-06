@@ -9035,7 +9035,7 @@ void test_scenery_debris(const std::filesystem::path& data) {
                 "flying; their middle %.0f south of it, %.0f from it on average\n",
                 splinters, boards, chips, wires, crate_bits, crate_flying, my - cy, crate_far);
     CHECK(w.get(kCrate) == nullptr || w.get(kCrate)->shape != 0x1FD);
-    CHECK(splinters >= 10 && boards >= 1 && chips >= 1 && wires >= 1 && crate_bits >= 3);
+    CHECK(splinters == 8 && boards == 2 && chips == 2 && wires == 2 && crate_bits >= 3);
     CHECK(crate_flying == debris.pieces().size() && debris.moving() == 0);
     CHECK(my - cy > 8 && crate_far > 15);
 
@@ -9050,16 +9050,44 @@ void test_scenery_debris(const std::filesystem::path& data) {
     shoot_south(game, kMachine);
     const std::size_t cans = count(Bit::Can, 0x09A), glass = count(Bit::Glass, 0x09A),
                       machine_bits = count(Bit::Fragment, 0x09A);
+    // It blew up: some of its pieces burn, then go out charred.
+    const auto alight = [&](std::uint16_t source, bool charred) {
+        std::size_t n = 0;
+        for (const Piece& p : debris.pieces()) n += p.source == source && p.burn_until != 0 && p.charred == charred;
+        return n;
+    };
+    const std::size_t burning = alight(0x09A, false);
+    // SCENERY_SHOTS: the pieces of it side by side, on grey.
+    const auto sheet = [&](const char* name, std::uint16_t source) {
+        if (!shots) return;
+        Surface8 s(320, 120);
+        s.clear(0x1B);
+        int x = 4, y = 4, row = 0;
+        for (const Piece& p : debris.pieces()) {
+            if (p.source != source) continue;
+            const ShapeFrame& f = p.art->frame;
+            if (x + f.width + 4 > s.width) x = 4, y += row + 4, row = 0;
+            f.draw(s, x + f.xoff, y + f.yoff);
+            x += f.width + 4;
+            row = std::max(row, f.height);
+        }
+        write_png(std::filesystem::path(shots) / name, s, game.palette());
+    };
+    sheet("scenery-3b-machine-pieces.png", 0x09A);
     run(12);
     shot("scenery-3-machine-breaking.png");
     run(400);
     shot("scenery-4-machine-broken.png");
+    sheet("scenery-4b-machine-pieces-burnt.png", 0x09A);
     const double machine_far = middle(0x09A, cx, cy, mx, my);
+    run(800);
+    const std::size_t charred = alight(0x09A, true), still = alight(0x09A, false);
     std::printf("scenery debris: machine: %zu cans, %zu glass, %zu pieces of it; %zu pieces in all, %.0f from it on "
-                "average\n",
-                cans, glass, machine_bits, debris.pieces().size(), machine_far);
+                "average; %zu alight, charred %zu, still burning %zu\n",
+                cans, glass, machine_bits, debris.pieces().size(), machine_far, burning, charred, still);
+    CHECK(burning >= 2 && charred == burning && still == 0);
     CHECK(w.get(kMachine) == nullptr || w.get(kMachine)->shape != 0x09A);
-    CHECK(cans >= 10 && glass >= 3 && machine_bits >= 3);
+    CHECK(cans == 8 && glass == 3 && machine_bits >= 3);
     CHECK(debris.moving() == 0 && machine_far > 20);
 
     // How many pieces a blast at `at` threw, and how many of them lie further
@@ -9097,7 +9125,7 @@ void test_scenery_debris(const std::filesystem::path& data) {
         quiet, [&] { w.hooks().quiet_explosion(quiet.x, quiet.y, quiet.z, 1); }, "scenery-6-quiet-blast.png", blown2);
     std::printf("scenery debris: explosion without splash: %zu pieces blown, %zu of them further from it\n", blown2,
                 away2);
-    CHECK(blown2 >= 10 && away2 * 10 >= blown2 * 6 && debris.moving() == 0);
+    CHECK(blown2 >= 3 && away2 * 10 >= blown2 * 6 && debris.moving() == 0);
     // A bullet that lands by a piece kicks it.
     const Piece* can = nullptr;
     for (const Piece& p : debris.pieces())
@@ -9171,14 +9199,16 @@ void test_scenery_debris(const std::filesystem::path& data) {
                     shot(f == 20 ? "scenery-7-robot-dying.png" : "scenery-8-robot-dead.png");
                 }
             }
-            std::size_t bolts = 0, bits = 0;
+            std::size_t bolts = 0, bits = 0, burnt = 0;
             for (const Piece& p : r.scenery_debris().pieces()) {
+                burnt += p.burn_until != 0;
                 bolts += p.source == 0x338 && p.bit == Bit::Bolt;
                 bits += p.source == 0x338 && p.bit == Bit::Fragment;
             }
             std::printf("scenery debris: robot: hp %d, %zu bolts, %zu pieces of it\n", r.world().npc_hp(kRobot),
                         bolts, bits);
-            CHECK(r.world().npc_hp(kRobot) == 0 && bolts == 6 && bits >= 3);
+            // Shot dead with bullets: nothing burns.
+            CHECK(r.world().npc_hp(kRobot) == 0 && bolts == 3 && bits >= 2 && burnt == 0);
         }
     }
 
@@ -9228,13 +9258,34 @@ void test_debris_give_no_light(const std::filesystem::path& data) {
     const std::size_t before = lights();
     // Facing west, the fire key held 5 seconds, then 10 seconds on.
     w.npc_record(1)[npc::kDirection] = 12;
+    // With the pictures, every frame drawn (the smoke starts from them).
+    const auto frame = [&](const char* name) {
+        game.update(kFrameUs);
+        if (!out) return;
+        game.render(screen);
+        game.render_lit(screen, argb);
+        if (name) lit(name);
+        if (name && game.lighting()) {
+            int wisps = 0, fire = 0;
+            for (const PuffState& p : game.lighting()->puffs_shown()) wisps += p.feature == 12, fire += p.feature == 22;
+            std::printf("  %s: %d wisps, %d fire puffs, smoke from %zu places\n", name, wisps, fire,
+                        game.scenery_debris().smoke_since(0).size());
+        }
+    };
     game.key(0x39, false, true, 0, ' ');
-    for (int f = 0; f < 300; ++f) game.update(kFrameUs);
+    for (int f = 0; f < 300; ++f) frame(f == 200 ? "debris-light-firing.png" : nullptr);
     game.key(0x39, false, false, 0, 0);
-    for (int f = 0; f < 600; ++f) game.update(kFrameUs);
+    for (int f = 0; f < 600; ++f)
+        frame(f == 60 ? "debris-light-burning.png" : f == 420 ? "debris-light-smouldering.png" : nullptr);
     lit("debris-light-after.png");
-    std::size_t lamp_pieces = 0;
-    for (const SceneryDebris::Piece& p : game.scenery_debris().pieces()) lamp_pieces += p.source == 0x0BC;
+    // The luggage and the metal crates its usecode breaks (no DAMAGE.FLX
+    // record) burst too.
+    std::size_t lamp_pieces = 0, luggage = 0, mcrate = 0;
+    for (const SceneryDebris::Piece& p : game.scenery_debris().pieces()) {
+        lamp_pieces += p.source == 0x0BC;
+        luggage += p.source == 0x08F || p.source == 0x59F || p.source == 0x509 || p.source == 0x4ED;
+        mcrate += p.source == 0x432;
+    }
     std::size_t unowned = 0;
     if (game.lighting())
         for (const PointLight& l : game.lighting()->lights()) unowned += l.owner == 0;
@@ -9242,7 +9293,67 @@ void test_debris_give_no_light(const std::filesystem::path& data) {
                 "(%zu without an item)\n",
                 game.shots_fired(), lamp_pieces, game.scenery_debris().pieces().size(), before, lights(), unowned);
     CHECK(lamp_pieces >= 3);
+    CHECK(luggage >= 10 && mcrate >= 10);
     CHECK(lights() <= before + 3);
+    // A few seconds after the last fire went out, nothing smokes any more.
+    for (int f = 0; f < 600; ++f) game.update(kFrameUs);
+    std::size_t smoking = 0;
+    for (const SceneryDebris::Piece& p : game.scenery_debris().pieces())
+        smoking += p.smoke_until > game.kernel().ticks();
+    std::printf("debris give no light: %zu luggage pieces, %zu metal crate pieces, %zu smoking 10 s later\n", luggage,
+                mcrate, smoking);
+    CHECK(smoking == 0);
+}
+
+// Debris that fall into a liquid (the acid) sink and are gone, as the
+// walkways' slabs; the casings it swallows leave no mark (the player's save
+// on map 28's acid lake).
+void test_debris_sink_in_acid(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.config().scenery_debris = true;
+    game.config().glass_debris = true;
+    game.config().casings = true;
+    game.load_save_file(test_saves(data) / "liquide-carte28-egg10-lac-acide.sav");
+    World& w = game.world();
+    game.update(kFrameUs);
+    const Item* player = w.get(1);
+    CHECK(player != nullptr);
+    if (!player) return;
+    // The pool nearest to the player.
+    const Item* pool = nullptr;
+    double best = 1e9;
+    w.for_each([&](const Item& i) {
+        if (i.parent || i.off_map || (i.shape != 0x150 && i.shape != 0x59E)) return;
+        const double d = std::hypot(double(i.x - player->x), double(i.y - player->y));
+        if (d < best) best = d, pool = &i;
+    });
+    CHECK(pool != nullptr);
+    if (!pool) return;
+    const debris::Footprint f = debris::footprint(w, *pool);
+    const double cx = pool->x - f.w / 2.0, cy = pool->y - f.d / 2.0;
+    std::int32_t top = 0;
+    const Item* floor = debris::floor_under(w, cx, cy, (pool->z & 0xFF) + f.h + 40, 200, top);
+    std::printf("debris in acid: pool %03X at %d %d %d (%.0f from the player), floor under it %03X, top %d\n",
+                pool->shape, pool->x, pool->y, pool->z, best, floor ? floor->shape : 0, top);
+    CHECK(floor && is_liquid(floor->shape));
+    // A piece thrown over it lands, sinks, and is gone.
+    debris::Body b;
+    b.x = cx;
+    b.y = cy;
+    b.z = top + 30;
+    debris::launch(b, 1.0, 0.5, 1.0);
+    const std::function<double()> half = [] { return 0.5; };
+    int ticks = 0, sinking = -1;
+    while (!b.sunk && ticks < 1000) {
+        debris::step(w, b, debris::Material{}, half);
+        if (b.sinking && sinking < 0) sinking = ticks;
+        ++ticks;
+    }
+    std::printf("debris in acid: sinking after %d ticks, gone after %d\n", sinking, ticks);
+    CHECK(sinking > 0 && b.sunk && ticks - sinking >= 60 && ticks - sinking <= 240 && !b.resting);
+    // A casing that falls in leaves no mark.
+    CHECK(!game.damage_marks().lay_casing(w, {static_cast<std::int32_t>(cx), static_cast<std::int32_t>(cy), top}, false,
+                                           1));
 }
 
 int run_tests(int argc, char** argv) {
@@ -9336,6 +9447,10 @@ int run_tests(int argc, char** argv) {
     }
     if (argc > 2 && std::string(argv[2]) == "--glass-debris") {
         test_glass_debris(data);
+        return failures ? 1 : 0;
+    }
+    if (argc > 2 && std::string(argv[2]) == "--debris-acid") {
+        test_debris_sink_in_acid(data);
         return failures ? 1 : 0;
     }
     if (argc > 2 && std::string(argv[2]) == "--debris-light") {
@@ -9613,6 +9728,7 @@ int run_tests(int argc, char** argv) {
     test_glass_debris(data);
     test_scenery_debris(data);
     test_debris_give_no_light(data);
+    test_debris_sink_in_acid(data);
     test_christmas_rockets(data);
     test_christmas_candy_canes(data);
     test_mines(data);

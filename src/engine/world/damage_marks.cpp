@@ -2,6 +2,7 @@
 
 #include "core/dtable.hpp"
 #include "core/typeflags.hpp"
+#include "engine/world/lighting.hpp"
 #include "engine/world/projectile.hpp"
 
 #include <algorithm>
@@ -554,7 +555,8 @@ bool DamageMarks::lay_casing(const World& world, World::Point at, bool shell, st
     }
     std::int32_t top = 0;
     const Item* floor = floor_under(world, at, top);
-    if (!floor) return false;
+    // Into a liquid (acid): swallowed.
+    if (!floor || is_liquid(floor->shape)) return false;
     // The oldest casing goes past kMaxCasings, the other marks stay.
     const auto casings = std::count_if(marks_.begin(), marks_.end(), [](const Mark& m) { return is_casing(m.kind); });
     if (static_cast<std::size_t>(casings) >= kMaxCasings) {

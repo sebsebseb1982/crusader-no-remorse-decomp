@@ -296,6 +296,8 @@ void GlassDebris::advance(World& world, std::uint32_t now) {
         for (Piece& p : pieces_)
             if (!p.resting) debris::step(world, p, kGlass, rnd);
     }
+    // Sunk in a liquid: gone.
+    std::erase_if(pieces_, [](const Piece& p) { return p.sunk; });
     settle(world);
     // A pile gone (destroyed, or changed) takes its pieces along.
     std::erase_if(shattered_, [&](const Shattered& s) {

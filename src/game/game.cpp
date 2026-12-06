@@ -588,7 +588,7 @@ void Game::reset_world() {
         if (config_.barrel_leaks) barrel_leaks_.exploded(*world_, item, kernel_->ticks());
         // Scenery that the usecode blows up (once: damage_item told it
         // already), and robots.
-        if (config_.scenery_debris) scenery_debris_.breaking(*world_, shapes_, item, kernel_->ticks());
+        if (config_.scenery_debris) scenery_debris_.breaking(*world_, shapes_, item, kernel_->ticks(), true);
     };
     hooks.item_damage = [this](ObjId item, int damage, int fire_type) {
         const Item* hit = world_->get(item);
@@ -1293,6 +1293,7 @@ void Game::update(std::uint32_t elapsed_us) {
     // Port addition: the scenery's debris and the casings blasts threw fly.
     scenery_debris_.keep(config_.scenery_debris, config_.casings);
     if (config_.scenery_debris || config_.casings) scenery_debris_.advance(*world_, kernel_->ticks());
+    if (config_.scenery_debris) scenery_debris_.watch(*world_, shapes_, kernel_->ticks());
     // Port addition (the Christmas mode): the bells ring while baubles fly,
     // the fireworks burn in the game's time.
     if (christmas_on()) {
@@ -2382,6 +2383,11 @@ bool Game::render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb) 
     // Port addition: the fires of the leaking barrels' pools light the scene.
     std::vector<PointLight> extra;
     if (config_.barrel_leaks) extra = barrel_leaks_.lights(*world_);
+    // Port addition: the burning debris.
+    if (config_.scenery_debris) {
+        const std::vector<PointLight> fires = scenery_debris_.lights();
+        extra.insert(extra.end(), fires.begin(), fires.end());
+    }
     LightingOptions options = lighting_options(config_);
     options.christmas_rockets = christmas_on();
     // Port addition: the fireworks light what is round them.
@@ -2619,8 +2625,10 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     // DLIST.C 11A0:05xx: right after item 1, in combat (or holstering,
     // last action 0xB), its weapon (WPNOVLAY.DAT), unmirrored, at the item's
     // screen place plus the offsets of the current action, direction, frame.
-    const auto after = [this, &list, marks, casings, leaks](Surface8& surface, const DrawItem& d) {
+    const bool fires = config_.scenery_debris && enhanced;
+    const auto after = [this, &list, marks, casings, leaks, fires](Surface8& surface, const DrawItem& d) {
         if (marks) damage_marks_.draw(surface, d);
+        if (fires && d.item->id == 0) scenery_debris_.draw_fire(surface, d);
         if (leaks) barrel_leaks_.draw(surface, d, static_cast<std::size_t>(&d - list.data()));
         [&] {
             if (d.item->id != 1 || d.item->shape != 1) return;
@@ -2662,6 +2670,14 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
             if (config_.volumetric_smoke) {
                 for (const Vec3& at : barrel_leaks_.smoke_since(fire_smoke_tick_))
                     lighting_->add_puff(at, SmokePuff::kFire, 0.8f);
+            }
+        }
+        // The burning debris glow, smoke, then smoulder.
+        if (fires) {
+            lighting_->glow(scenery_debris_.glowing());
+            if (config_.volumetric_smoke) {
+                for (const auto& [at, flames] : scenery_debris_.smoke_since(fire_smoke_tick_))
+                    lighting_->add_puff(at, flames ? SmokePuff::kFire : SmokePuff::kSmoulder, flames ? 0.6f : 1.0f);
             }
         }
     }

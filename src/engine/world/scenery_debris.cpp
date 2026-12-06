@@ -1,6 +1,7 @@
 #include "engine/world/scenery_debris.hpp"
 
 #include "core/dtable.hpp"
+#include "engine/world/damage_marks.hpp"
 #include "engine/world/projectile.hpp"
 
 #include <algorithm>
@@ -20,7 +21,24 @@ namespace {
 
 constexpr int kMaxCatchUp = 240;  // ticks moved at most in one advance
 constexpr int kHitTicks = 4;      // a hit that long before the break tells its way
+constexpr std::uint32_t kWatchTicks = 90;  // a hit item its usecode may break that long after
 constexpr double kPi = 3.14159265358979;
+constexpr std::size_t kMaxLights = 10;  // burning pieces lighting what is round them
+
+// Whether a piece of `bit` catches fire in a blast, and how likely.
+// @orig none: port-only scenery debris
+double fire_chance(Bit bit) {
+    switch (bit) {
+        case Bit::Fragment: return 0.65;
+        case Bit::Splinter:
+        case Bit::Paper:
+        case Bit::Stuffing:
+        case Bit::Leaf: return 0.6;
+        case Bit::Wire:
+        case Bit::Circuit: return 0.3;
+        default: return 0;
+    }
+}
 
 // How each kind flies, bounces and slides.
 // @orig none: port-only scenery debris
@@ -196,6 +214,10 @@ const Recipe kVent = recipe(1, {{Bit::Plate, 6}, {Bit::Bolt, 3}});
 const Recipe kMetal = recipe(1, {{Bit::Bolt, 4}, {Bit::Plate, 3}});
 const Recipe kCage = recipe(1, {{Bit::Bolt, 4}, {Bit::Plate, 2}, {Bit::Circuit, 2}, {Bit::Wire, 2}});
 const Recipe kBarrel = recipe(1, {{Bit::Plate, 4}, {Bit::Bolt, 2}});
+// Luggage (LUGGAGE, DAMNLUGG): clothes, papers, its frame, a gadget.
+const Recipe kLuggage = recipe(1, {{Bit::Stuffing, 10}, {Bit::Paper, 6}, {Bit::Plate, 3}, {Bit::Circuit, 2}});
+// Metal crates (MCRATE): plates, bolts, and the electronics they held.
+const Recipe kMetalCrate = recipe(1.2f, {{Bit::Plate, 8}, {Bit::Bolt, 5}, {Bit::Circuit, 4}, {Bit::Wire, 4}});
 // Robots that blow up or die.
 const Recipe kRobot = recipe(0.6f, {{Bit::Bolt, 6}, {Bit::Plate, 5}, {Bit::Wire, 4}, {Bit::Circuit, 3}});
 
@@ -254,6 +276,8 @@ const Entry kCatalogue[] = {
     {0x206, &kMetal},   {0x207, &kMetal},   {0x208, &kMetal},   {0x209, &kMetal},   {0x2B8, &kMetal},
     {0x2B9, &kMetal},   {0x57B, &kMetal},   {0x57D, &kMetal},
     {0x4F6, &kCage},    {0x55C, &kCage},
+    {0x08F, &kLuggage}, {0x59F, &kLuggage}, {0x509, &kLuggage}, {0x4ED, &kLuggage},
+    {0x432, &kMetalCrate},
     // Weapons and mines that blow up, and what is not scenery: nothing.
     {0x000, nullptr},   {0x100, nullptr},   {0x343, nullptr},   {0x29E, nullptr},   {0x3A5, nullptr},
     {0x38E, nullptr},   {0x229, nullptr},   {0x29C, nullptr},   {0x347, nullptr},   {0x279, nullptr},
@@ -269,6 +293,15 @@ const Recipe* SceneryDebris::recipe_of(std::uint16_t shape) {
     return &kPlain;
 }
 
+namespace {
+// In the catalogue, as scenery (not only plain).
+// @orig none: port-only scenery debris
+bool catalogued(std::uint16_t shape) {
+    return std::any_of(std::begin(kCatalogue), std::end(kCatalogue),
+                       [&](const Entry& e) { return e.shape == shape && e.recipe; });
+}
+}  // namespace
+
 // @orig none: port-only scenery debris
 double SceneryDebris::unit() {
     next_seed_ = mix(next_seed_);
@@ -282,7 +315,25 @@ void SceneryDebris::set_palette(const Palette& palette) {
     art_.clear();
     cut_.clear();
     pieces_.clear();
+    cut_small_.clear();
+    charred_.clear();
+    flat_.clear();
     for (auto& b : bits_) b.clear();
+    // A break's edge, darkened and dusty; the row in from it; burnt; the
+    // flames, white at their heart, then yellow, orange, red, a see-through
+    // dark red and a wisp of smoke at their tips (as the barrels' fires).
+    edge_ = shade_table(palette, 45);
+    inner_ = shade_table(palette, 72);
+    scorched_ = tint_table(palette, {60, 40, 24}, 45);
+    burnt_ = tint_table(palette, {24, 20, 18}, 78);
+    flame_[0] = tint_table(palette, {255, 248, 204}, 100);
+    flame_[1] = tint_table(palette, {255, 214, 84}, 100);
+    flame_[2] = tint_table(palette, {250, 150, 40}, 100);
+    flame_[3] = tint_table(palette, {228, 94, 22}, 92);
+    flame_[4] = tint_table(palette, {176, 42, 10}, 75);
+    flame_[5] = tint_table(palette, {110, 24, 6}, 50);
+    flame_[6] = tint_table(palette, {36, 28, 24}, 28);
+    palette_ready_ = true;
     const auto nearest = [&](const Ink& ink) {
         int best = 15;
         long best_d = -1;
@@ -325,6 +376,7 @@ void SceneryDebris::set_palette(const Palette& palette) {
 void SceneryDebris::clear() {
     pieces_.clear();
     hits_.clear();
+    watches_.clear();
     broken_.clear();
     tick_ = 0;
     last_blast_tick_ = 0xFFFFFFFFu;
@@ -345,16 +397,45 @@ std::size_t SceneryDebris::moving() const {
 // The pieces of a frame's sprite, cut once.
 // @orig none: port-only scenery debris
 const std::vector<const debris::Art*>& SceneryDebris::sprite_pieces(ShapeCache& shapes, std::uint16_t shape,
-                                                                    std::uint16_t frame) {
+                                                                    std::uint16_t frame, bool small) {
+    auto& cache = small ? cut_small_ : cut_;
     const std::uint32_t key = std::uint32_t{shape} << 16 | frame;
-    if (const auto it = cut_.find(key); it != cut_.end()) return it->second;
-    std::vector<const debris::Art*>& out = cut_[key];
+    if (const auto it = cache.find(key); it != cache.end()) return it->second;
+    std::vector<const debris::Art*>& out = cache[key];
     const Shape* s = shapes.get(shape);
     if (!s || frame >= s->frames().size()) return out;
+    const ShapeFrame& f = s->frames()[frame];
+    int opaque = 0;
+    for (int y = 0; y < f.height; ++y)
+        for (int x = 0; x < f.width; ++x) opaque += f.pixel(x, y) >= 0;
+    // Chunks big enough to tell what they were; for what only breaks (it
+    // stays, broken), smaller bits of it.
+    const int n = small ? std::clamp(opaque / 90, 6, 24) : std::clamp(opaque / kChunkPixels, kMinChunks, kMaxChunks);
     const std::size_t first = art_.size();
-    debris::cut_frame(s->frames()[frame], shape, frame, mix(0x5CE4Eu + key), kChunkW, kChunkH, art_);
+    debris::break_frame(f, shape, frame, mix(0x5CE4Eu + key + (small ? 1u : 0u)), n, edge_, inner_, small ? 10 : 24,
+                        art_);
     for (std::size_t k = first; k < art_.size(); ++k) out.push_back(&art_[k]);
     return out;
+}
+
+// The copy of `art` burnt black, made once.
+// @orig none: port-only scenery debris
+const debris::Art* SceneryDebris::charred(const debris::Art* art) {
+    if (const auto it = charred_.find(art); it != charred_.end()) return it->second;
+    debris::Art& c = art_.emplace_back();
+    debris::recolour(*art, scorched_, burnt_, mix(static_cast<std::uint32_t>(art_.size()) * 2654435761u), c);
+    charred_[art] = &c;
+    return &c;
+}
+
+// The copy of `art` lying flat, made once.
+// @orig none: port-only scenery debris
+const debris::Art* SceneryDebris::flat(const debris::Art* art) {
+    if (const auto it = flat_.find(art); it != flat_.end()) return it->second;
+    debris::Art& c = art_.emplace_back();
+    debris::flatten(*art, c);
+    flat_[art] = &c;
+    return &c;
 }
 
 // @orig none: port-only scenery debris
@@ -379,10 +460,18 @@ void SceneryDebris::hit(const World& world, const ItemHit& h, std::uint32_t now)
         last.uy = dy / d;
     }
     last.strength = h.blast ? 1.2 + 0.9 * std::clamp(1.0 - d / (reach + 128), 0.0, 1.0) : explosive ? 2.0 : 1.0;
+    last.fiery = h.blast || explosive;
     last.tick = now;
     std::erase_if(hits_, [&](const LastHit& l) { return l.item == h.item || now - l.tick > kHitTicks; });
     if (hits_.size() >= 64) hits_.erase(hits_.begin());
     hits_.push_back(last);
+    // No DAMAGE.FLX record: its usecode breaks it, if anything (watch()).
+    if (!is_npc_id(h.item) && !(item->flags & (kItemInvisible | kItemContained)) &&
+        world.damage_record(item->shape).empty() && catalogued(item->shape)) {
+        std::erase_if(watches_, [&](const Watch& w) { return w.id == h.item; });
+        if (watches_.size() >= 64) watches_.erase(watches_.begin());
+        watches_.push_back({h.item, *item, last});
+    }
 }
 
 // @orig none: port-only scenery debris
@@ -443,11 +532,41 @@ void SceneryDebris::shot_landed(const World::Point& at, int fire_type) {
 }
 
 // @orig none: port-only scenery debris
-void SceneryDebris::breaking(const World& world, ShapeCache& shapes, ObjId id, std::uint32_t now) {
+void SceneryDebris::breaking(const World& world, ShapeCache& shapes, ObjId id, std::uint32_t now, bool blown_up) {
     new_map(world);
     const Item* item = world.get(id);
     if (!item || item->parent != 0 || item->off_map || (item->flags & (kItemInvisible | kItemContained))) return;
-    const bool robot = is_npc_id(id);
+    burst(world, shapes, *item, id, now, blown_up, -1, nullptr);
+}
+
+// @orig none: port-only scenery debris
+void SceneryDebris::watch(const World& world, ShapeCache& shapes, std::uint32_t now) {
+    new_map(world);
+    if (watches_.empty()) return;
+    std::vector<std::pair<Watch, bool>> broke;  // and whether it stays
+    std::erase_if(watches_, [&](const Watch& w) {
+        if (now < w.hit.tick) return true;  // a load
+        const Item* item = world.get(w.id);
+        const bool gone = !item || item->parent != 0 || (item->flags & (kItemInvisible | kItemContained));
+        if (!gone && item->shape == w.item.shape) return now - w.hit.tick > kWatchTicks;
+        bool stays = !gone;
+        // Gone, and another item where it stood: what it became.
+        if (!stays)
+            world.for_each([&](const Item& i) {
+                stays = stays || (i.parent == 0 && i.id != w.id && i.shape != w.item.shape && i.x == w.item.x &&
+                                  i.y == w.item.y && i.z == w.item.z);
+            });
+        broke.emplace_back(w, stays);
+        return true;
+    });
+    for (const auto& [w, stays] : broke) burst(world, shapes, w.item, w.id, now, false, stays ? 1 : 0, &w.hit);
+}
+
+// @orig none: port-only scenery debris
+void SceneryDebris::burst(const World& world, ShapeCache& shapes, const Item& snap, ObjId id, std::uint32_t now,
+                          bool blown_up, int stays, const LastHit* given) {
+    const Item* item = &snap;
+    const bool robot = stays < 0 && is_npc_id(id);
     if (robot) {
         // Only the robots, once (a robot that dies, then blows up).
         if (takes_full_bullet_damage(item->shape)) return;
@@ -456,7 +575,7 @@ void SceneryDebris::breaking(const World& world, ShapeCache& shapes, ObjId id, s
         robots_.emplace_back(id, now);
     }
     const Recipe* rec = robot ? &kRobot : recipe_of(item->shape);
-    if (!rec || art_.empty()) return;
+    if (!rec || art_.empty() || !palette_ready_) return;
     // Once per break (damage_item, then its explosion).
     if (now != broken_tick_) {
         broken_.clear();
@@ -467,10 +586,12 @@ void SceneryDebris::breaking(const World& world, ShapeCache& shapes, ObjId id, s
 
     // What becomes of it (DAMAGE.FLX, item_damage.hpp): blown up, gone or
     // only broken.
-    const auto record = robot ? std::span<const std::uint8_t>{} : world.damage_record(item->shape);
+    // Broken by its usecode (watch()): it goes, or stays as another shape.
+    const auto record = robot || stays >= 0 ? std::span<const std::uint8_t>{} : world.damage_record(item->shape);
     const bool explodes = !record.empty() && ((record[0] >> 1) & 3) != 0;
-    const bool goes = record.empty() || (explodes && (record[0] & 0x20)) ||
-                      (!(record[0] & 0xC0) && record[2] == 0 && record[3] == 0 && record[4] == 0);
+    const bool goes = stays == 0 || (stays < 0 && (record.empty() || (explodes && (record[0] & 0x20)) ||
+                                                   (!(record[0] & 0xC0) && record[2] == 0 && record[3] == 0 &&
+                                                    record[4] == 0)));
     const int size = explodes ? ((record[0] >> 1) & 3) : 0;
 
     const Footprint f = footprint(world, *item);
@@ -478,12 +599,17 @@ void SceneryDebris::breaking(const World& world, ShapeCache& shapes, ObjId id, s
     const double cx = bx - f.w / 2.0, cy = by - f.d / 2.0;
     const bool flipped = item->flags & kItemFlipped;
     double ux = 0, uy = 0, strength = 0;
-    for (const LastHit& l : hits_)
-        if (l.item == id && now - l.tick <= kHitTicks) {
-            ux = l.ux;
-            uy = l.uy;
-            strength = l.strength;
-        }
+    bool fiery = blown_up || explodes;
+    const auto take = [&](const LastHit& l) {
+        ux = l.ux;
+        uy = l.uy;
+        strength = l.strength;
+        fiery = fiery || l.fiery;
+    };
+    if (given) take(*given);
+    else
+        for (const LastHit& l : hits_)
+            if (l.item == id && now - l.tick <= kHitTicks) take(l);
     const double burst = explodes ? 1.6 + 0.4 * size : 1.0;
     const std::uint32_t burst_id = ++bursts_;
 
@@ -526,15 +652,29 @@ void SceneryDebris::breaking(const World& world, ShapeCache& shapes, ObjId id, s
         p.z = z;
         p.mirrored = mirrored;
         p.proxy.shape = item->shape;
+        p.seed = mix(burst_id * 7919u + static_cast<std::uint32_t>(pieces_.size()));
+        // A blast sets it alight, for a few seconds, then it smokes.
+        if (fiery && unit() < fire_chance(bit)) {
+            const bool chunk = bit == Bit::Fragment;
+            p.burn_until = now + static_cast<std::uint32_t>(chunk ? 150 + 570 * unit() : 90 + 270 * unit());
+            p.smoke_until = p.burn_until + static_cast<std::uint32_t>(120 + 180 * unit());
+        }
         launch_piece(p);
     };
 
     // Pieces of its sprite, from where they show on it: on the front of its
-    // box, seen along the view.
-    const auto& cut = sprite_pieces(shapes, item->shape, item->frame);
+    // box, seen along the view. What goes leaves all its chunks; what blows
+    // up and stays (another shape, broken) half of them; what only breaks
+    // (another frame) two or three smaller bits; a robot that dies, the
+    // same, that blows up, all.
+    const bool whole = robot ? blown_up : goes;
+    const bool half = !whole && !robot && (explodes || stays == 1);
+    const auto& cut = sprite_pieces(shapes, item->shape, item->frame, !whole && !half);
     if (!cut.empty() && rec->fragments > 0) {
-        const double share = (goes || explodes ? 0.6 : 0.22) * rec->fragments;
-        const int want = std::clamp(static_cast<int>(std::lround(cut.size() * share)), std::min<int>(3, static_cast<int>(cut.size())), 70);
+        const int all = static_cast<int>(cut.size());
+        const int want = whole  ? std::max(std::min(2, all), static_cast<int>(std::lround(all * std::min(1.0f, rec->fragments))))
+                         : half ? std::max(std::min(3, all), (all * 2 + 2) / 3)
+                                : std::min(all, 3 + static_cast<int>(unit() * 3));
         std::vector<const debris::Art*> pick(cut.begin(), cut.end());
         for (int k = 0; k < want && k < static_cast<int>(pick.size()); ++k) {
             const auto j = k + static_cast<std::size_t>(unit() * (pick.size() - k - 1) + 0.5);
@@ -557,7 +697,8 @@ void SceneryDebris::breaking(const World& world, ShapeCache& shapes, ObjId id, s
     for (const Content& c : rec->contents) {
         const auto& arts = bits_[static_cast<std::size_t>(c.bit)];
         if (c.count == 0 || arts.empty()) continue;
-        for (int k = 0; k < c.count; ++k) {
+        const int count = std::max(1, static_cast<int>(std::lround(c.count * kContentShare)));
+        for (int k = 0; k < count; ++k) {
             const debris::Art* a = arts[std::min(arts.size() - 1, static_cast<std::size_t>(unit() * arts.size()))];
             const double x = bx - f.w * (0.15 + 0.7 * unit()), y = by - f.d * (0.15 + 0.7 * unit());
             const double z = bz + std::max(f.h, 4) * (0.2 + 0.6 * unit());
@@ -622,29 +763,152 @@ void SceneryDebris::advance(const World& world, std::uint32_t now) {
         for (Piece& p : pieces_)
             if (!p.resting) debris::step(world, p, material(p.bit), rnd);
     }
+    // Sunk in a liquid: gone.
+    std::erase_if(pieces_, [](const Piece& p) { return p.sunk; });
+    for (Piece& p : pieces_) {
+        // The liquid puts its fire out at once.
+        if (p.sinking && p.burn_until > now) p.burn_until = p.smoke_until = now;
+        // Burnt out: charred.
+        if (p.burn_until && !p.charred && now >= p.burn_until) {
+            p.art = charred(p.art);
+            p.charred = true;
+            p.lying = nullptr;
+        }
+        // A chunk at rest lies flat; thrown again, it stands up to fly.
+        if (p.bit == Bit::Fragment && p.art->frame.height >= 6) {
+            if (!p.resting) p.lying = nullptr;
+            else if (!p.lying) p.lying = flat(p.art);
+        }
+    }
     std::erase_if(hits_, [&](const LastHit& l) { return now - l.tick > kHitTicks; });
 }
 
 // @orig none: port-only scenery debris
 void SceneryDebris::extras(DisplayExtras& out) const {
+    burning_.clear();
+    glowing_.clear();
     for (const Piece& p : pieces_) {
+        if (fire_strength(p, tick_) > 0) burning_.emplace_back(&p.proxy, &p);
         Item& proxy = p.proxy;
         proxy.x = static_cast<std::int32_t>(std::lround(p.x));
         proxy.y = static_cast<std::int32_t>(std::lround(p.y));
         proxy.z = static_cast<std::int32_t>(std::lround(p.z));
         ExtraSprite e;
         e.proxy = &p.proxy;
-        e.frame = &p.art->frame;
+        e.frame = p.lying && p.resting ? &p.lying->frame : &p.art->frame;
         e.mirrored = p.mirrored;
         // A small box round the piece, in world units (2 x usecode).
         e.x = static_cast<std::int32_t>(std::lround(p.x * 2));
         e.y = static_cast<std::int32_t>(std::lround(p.y * 2));
         e.z = static_cast<std::int32_t>(std::lround(p.z));
-        e.x_left = e.x - 8;
-        e.y_far = e.y - 8;
-        e.z_top = e.z + 1;
+        // A chunk of a sprite: a box about its size, low.
+        const int side = p.bit == Bit::Fragment ? std::clamp(p.art->frame.width * 2, 8, 48) : 8;
+        e.x_left = e.x - side;
+        e.y_far = e.y - side;
+        e.z_top = e.z + (p.bit == Bit::Fragment ? std::clamp(p.art->frame.height / 3, 1, 12) : 1);
         out.sprites.push_back(e);
     }
+    std::sort(burning_.begin(), burning_.end());
+}
+
+// Catches fire at once, burns its time, dying down over its last third.
+// @orig none: port-only scenery debris
+float SceneryDebris::fire_strength(const Piece& p, std::uint32_t now) {
+    if (p.burn_until == 0 || now >= p.burn_until || now < p.born) return 0;
+    const float life = static_cast<float>(p.burn_until - p.born);
+    const float age = static_cast<float>(now - p.born), left = static_cast<float>(p.burn_until - now);
+    return std::min(1.0f, age / 10.0f) * std::min(1.0f, left / (0.35f * life));
+}
+
+// Flames over the piece's pixels, here and there (patches that drift with
+// time), rising off them and losing heat as they go up, broken by noise
+// rising faster: the hotter, the whiter (as the barrels' fires).
+// @orig none: port-only scenery debris
+void SceneryDebris::draw_fire(Surface8& screen, const DrawItem& d) const {
+    if (burning_.empty() || d.item->id != 0 || !palette_ready_) return;
+    const auto it = std::lower_bound(burning_.begin(), burning_.end(), std::pair<const Item*, const Piece*>{d.item, nullptr});
+    if (it == burning_.end() || it->first != d.item) return;
+    const Piece& p = *it->second;
+    const float s = fire_strength(p, tick_);
+    if (s <= 0) return;
+    const ShapeFrame& f = *d.frame;
+    const float size = std::clamp(std::sqrt(static_cast<float>(p.art->pixels)) / 14.0f, 0.5f, 1.4f);
+    const float height = (4 + 8 * s) * size;  // pixels the flames rise
+    const float decay = 1.0f / height;
+    const double t = static_cast<double>(tick_);
+    for (int c = 0; c < f.width; ++c) {
+        const int px = d.left + c;
+        if (px < 0 || px >= screen.width) continue;
+        const int fx = d.mirrored ? f.width - 1 - c : c;
+        float m = 0;
+        for (int fy = f.height - 1;; --fy) {
+            float b = 0;
+            if (fy >= 0 && f.pixel(fx, fy) >= 0 &&
+                debris::lattice_noise(c / 3.0, (fy + t * 0.5) / 3.0, p.seed) > 0.42)
+                b = 0.95f * s;
+            m = std::max(b, m - decay);
+            if (m <= 0) {
+                if (fy < 0) break;
+                continue;
+            }
+            const int py = d.top + fy;
+            if (py < 0) break;
+            if (py >= screen.height) continue;
+            const double n1 = debris::lattice_noise(c / 2.2, (fy + t * 1.9) / 6.0, p.seed + 11);
+            const double n2 = debris::lattice_noise(c / 1.3, (fy + t * 3.1) / 3.0, p.seed + 101);
+            const float v = m * static_cast<float>(0.05 + 1.45 * (0.6 * n1 + 0.4 * n2));
+            if (v < 0.12f) continue;
+            const int tone = v > 1.0f ? 0 : v > 0.8f ? 1 : v > 0.62f ? 2 : v > 0.46f ? 3 : v > 0.32f ? 4 : v > 0.2f ? 5 : 6;
+            std::uint8_t& pixel = screen.row(py)[px];
+            pixel = flame_[static_cast<std::size_t>(tone)][pixel];
+            if (v > 0.32f)
+                glowing_.emplace_back(static_cast<std::uint32_t>(py) * static_cast<std::uint32_t>(screen.width) + px, pixel);
+        }
+    }
+}
+
+// @orig none: port-only scenery debris
+std::vector<PointLight> SceneryDebris::lights() const {
+    std::vector<std::pair<float, const Piece*>> lit;
+    for (const Piece& p : pieces_) {
+        const float s = fire_strength(p, tick_);
+        if (s > 0) lit.emplace_back(s * std::sqrt(static_cast<float>(p.art->pixels)), &p);
+    }
+    std::sort(lit.begin(), lit.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    if (lit.size() > kMaxLights) lit.resize(kMaxLights);
+    std::vector<PointLight> out;
+    const float t = static_cast<float>(tick_);
+    for (const auto& [weight, p] : lit) {
+        const float s = fire_strength(*p, tick_);
+        const float flicker = 0.8f + 0.2f * std::sin(t * 0.7f + static_cast<float>(p->seed % 97));
+        const float k = 0.75f * s * flicker;
+        PointLight l;
+        l.pos = {static_cast<float>(p->x * 2), static_cast<float>(p->y * 2), static_cast<float>((p->z + 8) * kLightZScale)};
+        l.color = Vec3{1.0f * k, 0.5f * k, 0.16f * k};
+        l.radius = 160 + 4 * std::min(weight, 25.0f);
+        out.push_back(l);
+    }
+    return out;
+}
+
+// @orig none: port-only scenery debris
+std::vector<std::pair<Vec3, bool>> SceneryDebris::smoke_since(std::uint32_t since) const {
+    std::vector<std::pair<Vec3, bool>> out;
+    const std::uint32_t now = tick_;
+    if (now - since > 60) since = now - 60;
+    for (const Piece& p : pieces_) {
+        if (p.burn_until == 0 || now >= p.smoke_until) continue;
+        for (std::uint32_t t = since + 1; t <= now && t != 0 && out.size() < 12; ++t) {
+            const bool flames = t < p.burn_until;
+            if ((t + p.seed % 61) % (flames ? 26 : 34) != 0) continue;
+            if (flames && fire_strength(p, t) < 0.3f) continue;
+            if (!flames && t >= p.smoke_until) continue;
+            out.emplace_back(Vec3{static_cast<float>(p.x * 2), static_cast<float>(p.y * 2),
+                                  static_cast<float>((p.z + 6) * kLightZScale)},
+                             flames);
+        }
+    }
+    return out;
 }
 
 }  // namespace crusader
