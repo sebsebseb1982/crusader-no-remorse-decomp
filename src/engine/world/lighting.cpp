@@ -1,5 +1,6 @@
 #include "engine/world/lighting.hpp"
 
+#include "engine/world/christmas_rockets.hpp"
 #include "engine/world/projectile.hpp"
 #include "engine/world/sprite_process.hpp"
 
@@ -960,6 +961,7 @@ void WorldLighting::spawn_smoke(const World& world) {
                 if (ticks_ % 3 == 0 && !christmas_rockets_) add_puff(centre, SmokePuff::kTrail);
                 continue;
             }
+            if (christmas_rockets_ && is_energy_shot_sprite(*d.item)) continue;  // a candy cane
             if (ticks_ % 4 != 0) continue;
             const Decoded& f = decoded(d.frame);
             int bright = 0;
@@ -1549,6 +1551,7 @@ void WorldLighting::gather_lights(const World& world, const LightingOptions& opt
                                   Vec3{1.0f, 0.55f, 0.2f} * (1.6f * flicker), 520, d.item->id});
                 continue;
             }
+            if (opt.christmas_rockets && is_energy_shot_sprite(*d.item)) continue;  // a candy cane: no glow
             // Flashes, explosions, shots: their bright pixels.
             int count = 0;
             Vec3 sum;

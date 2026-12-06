@@ -130,7 +130,8 @@ struct LightingOptions {
     bool smoke = true;           // explosions and shots leave smoke, broken electric things smoulder
     bool liquids = true;         // liquids glow green and steam (the steam with smoke)
     // Port addition (christmas_rockets.hpp): the rockets in flight are
-    // Christmas baubles, without exhaust light nor trail of smoke.
+    // Christmas baubles, without exhaust light nor trail of smoke, and the
+    // energy shots candy canes, without glow nor trail.
     bool christmas_rockets = false;
     LightingQuality quality = LightingQuality::kMedium;
     bool show_normals = false;

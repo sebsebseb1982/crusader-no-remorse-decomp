@@ -45,6 +45,58 @@ constexpr std::array<std::array<double, 3>, ChristmasRockets::kBaubleColours> kB
     {24, 150, 58},
 }};
 
+// The candy cane's colours (0..255): red stripes on white.
+constexpr std::array<double, 3> kCaneRed = {206, 22, 34};
+constexpr std::array<double, 3> kCaneWhite = {244, 242, 236};
+
+// The nearest colour of the game palette, not one of the cycled entries
+// 1..14 nor 255.
+// @orig none: port addition (Christmas rockets)
+int nearest_colour(const Palette& palette, double r, double g, double b) {
+    int best = 15;
+    double best_d = 1e18;
+    for (int i = 15; i < 255; ++i) {
+        const Rgb& c = palette.colors[static_cast<std::size_t>(i)];
+        const double dr = c.r - r, dg = c.g - g, db = c.b - b;
+        const double d = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+        if (d < best_d) best_d = d, best = i;
+    }
+    return best;
+}
+
+// A frame of `width` x `height` colours (-1 transparent) as uncompressed
+// runs, (transparent, length, colours...) per line, kept in `data`.
+// @orig none: port addition (Christmas rockets)
+void encode_frame(const std::vector<int>& grid, int width, int height, int xoff, int yoff,
+                  std::vector<std::uint8_t>& data, ShapeFrame& f) {
+    data.clear();
+    std::vector<std::uint32_t> lines;
+    for (int y = 0; y < height; ++y) {
+        lines.push_back(static_cast<std::uint32_t>(data.size()));
+        int x = 0;
+        while (x < width) {
+            int skip = 0;
+            while (x + skip < width && grid[static_cast<std::size_t>(y) * width + x + skip] < 0) ++skip;
+            data.push_back(static_cast<std::uint8_t>(skip));
+            x += skip;
+            if (x >= width) break;
+            int len = 0;
+            while (x + len < width && grid[static_cast<std::size_t>(y) * width + x + len] >= 0) ++len;
+            data.push_back(static_cast<std::uint8_t>(len));
+            for (int k = 0; k < len; ++k)
+                data.push_back(static_cast<std::uint8_t>(grid[static_cast<std::size_t>(y) * width + x + k]));
+            x += len;
+        }
+    }
+    f.width = width;
+    f.height = height;
+    f.xoff = xoff;
+    f.yoff = yoff;
+    f.compressed = false;
+    f.rle = std::span<const std::uint8_t>(data);
+    f.lines = std::move(lines);
+}
+
 // The crackle's length (seconds).
 constexpr double kCrackleLength = 2.3;
 // A burst is over after this many seconds (its last pops, their flashes).
@@ -117,6 +169,14 @@ bool is_rocket_sprite(const Item& item) {
 // @orig none: port addition (Christmas rockets)
 bool is_rocket_fire_type(int fire_type) { return fire_type == 3 || fire_type == 9 || fire_type == 10; }
 
+// The frames of projectile_frame (projectile.cpp, 1130:11DA) for fire types
+// 5 (direction + 1), 6 (0x46), 0xE (0x47 + random 0..4) and 0xF (0x4C).
+// @orig none: port addition (Christmas candy canes)
+bool is_energy_shot_sprite(const Item& item) {
+    return item.shape == kProjectileShape &&
+           ((item.frame >= 0x01 && item.frame <= 0x10) || (item.frame >= 0x46 && item.frame <= 0x4C));
+}
+
 // The pops of the crackle: none during the burst's first third of a second
 // (its bang, the rocket's explosion), then thick, then thinning out, often
 // in twos and threes.
@@ -185,17 +245,7 @@ void ChristmasRockets::make_art(const Palette& palette) {
     constexpr int kDiameter = 11, kCapRows = 3;
     constexpr int kWidth = kDiameter, kHeight = kDiameter + kCapRows;
     const double radius = kDiameter / 2.0, centre = kDiameter / 2.0;
-    const auto nearest = [&palette](double r, double g, double b) {
-        int best = 15;
-        double best_d = 1e18;
-        for (int i = 15; i < 255; ++i) {
-            const Rgb& c = palette.colors[static_cast<std::size_t>(i)];
-            const double dr = c.r - r, dg = c.g - g, db = c.b - b;
-            const double d = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
-            if (d < best_d) best_d = d, best = i;
-        }
-        return best;
-    };
+    const auto nearest = [&palette](double r, double g, double b) { return nearest_colour(palette, r, g, b); };
     // The light: from the top left, towards the viewer.
     const double lx = -0.45, ly = -0.6, lz = 0.66;
     const double ln = std::sqrt(lx * lx + ly * ly + lz * lz);
@@ -227,35 +277,8 @@ void ChristmasRockets::make_art(const Palette& palette) {
             }
         }
         grid[static_cast<std::size_t>(mid)] = nearest(120, 120, 128);
-        // Uncompressed runs: (transparent, length, colours...) per line.
-        std::vector<std::uint8_t>& data = data_[static_cast<std::size_t>(c)];
-        data.clear();
-        std::vector<std::uint32_t> lines;
-        for (int y = 0; y < kHeight; ++y) {
-            lines.push_back(static_cast<std::uint32_t>(data.size()));
-            int x = 0;
-            while (x < kWidth) {
-                int skip = 0;
-                while (x + skip < kWidth && grid[static_cast<std::size_t>(y) * kWidth + x + skip] < 0) ++skip;
-                data.push_back(static_cast<std::uint8_t>(skip));
-                x += skip;
-                if (x >= kWidth) break;
-                int len = 0;
-                while (x + len < kWidth && grid[static_cast<std::size_t>(y) * kWidth + x + len] >= 0) ++len;
-                data.push_back(static_cast<std::uint8_t>(len));
-                for (int k = 0; k < len; ++k)
-                    data.push_back(static_cast<std::uint8_t>(grid[static_cast<std::size_t>(y) * kWidth + x + k]));
-                x += len;
-            }
-        }
-        ShapeFrame& f = frames_[static_cast<std::size_t>(c)];
-        f.width = kWidth;
-        f.height = kHeight;
-        f.xoff = mid;
-        f.yoff = kCapRows + mid;
-        f.compressed = false;
-        f.rle = std::span<const std::uint8_t>(data);
-        f.lines = std::move(lines);
+        encode_frame(grid, kWidth, kHeight, mid, kCapRows + mid, data_[static_cast<std::size_t>(c)],
+                     frames_[static_cast<std::size_t>(c)]);
     }
     art_ = true;
 }
@@ -266,11 +289,97 @@ const ShapeFrame& ChristmasRockets::bauble(ObjId item, const Palette& palette) {
     return frames_[item % kBaubleColours];
 }
 
+// The candy canes: a crook 3 pixels thick, a shaft 12 long under a hook
+// 6 across ending in a short tail, white with red stripes slanting round it,
+// lit from the top left as a cylinder (the light stays there as it turns);
+// one frame per 16th of a turn, about the middle of the cane.
+// @orig none: port addition (Christmas candy canes)
+void ChristmasRockets::make_canes(const Palette& palette) {
+    struct Point {
+        double x, y;
+    };
+    // The middle line, y downwards: up the shaft, over the hook, down the tail.
+    constexpr double kShaftBottom = 7.5, kShaftTop = -3.5, kHook = 3.0, kTail = 2.2, kHalf = 1.6;
+    std::vector<Point> line;
+    for (int k = 0; k <= 22; ++k) line.push_back({0, kShaftBottom + (kShaftTop - kShaftBottom) * k / 22});
+    for (int k = 1; k <= 30; ++k) {
+        const double a = kPi * (1 - k / 30.0);
+        line.push_back({kHook + kHook * std::cos(a), kShaftTop - kHook * std::sin(a)});
+    }
+    for (int k = 1; k <= 5; ++k) line.push_back({2 * kHook, kShaftTop + kTail * k / 5});
+    std::vector<double> along(line.size(), 0);
+    for (std::size_t i = 1; i < line.size(); ++i)
+        along[i] = along[i - 1] + std::hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y);
+    // Turned about the middle of what it covers.
+    const Point pivot{kHook - kHalf / 2, (kShaftBottom + kShaftTop - kHook) / 2};
+    const double lx = -0.45, ly = -0.6, lz = 0.66;
+    const double ln = std::sqrt(lx * lx + ly * ly + lz * lz);
+    const double hx = lx / ln, hy = ly / ln, hz = lz / ln + 1, hn = std::sqrt(hx * hx + hy * hy + hz * hz);
+    constexpr int kMid = kCaneSize / 2;
+    for (int turn = 0; turn < kCaneTurns; ++turn) {
+        const double angle = 2 * kPi * turn / kCaneTurns, ca = std::cos(angle), sa = std::sin(angle);
+        std::vector<int> grid(static_cast<std::size_t>(kCaneSize) * kCaneSize, -1);
+        for (int y = 0; y < kCaneSize; ++y) {
+            for (int x = 0; x < kCaneSize; ++x) {
+                // Back from the screen to the cane (turned clockwise on the screen).
+                const double sx = x - kMid, sy = y - kMid;  // pixel centres, the anchor's at 0
+                const Point p{pivot.x + sx * ca + sy * sa, pivot.y - sx * sa + sy * ca};
+                // The nearest point of the middle line.
+                double best = 1e18, s = 0, across = 0;
+                Point normal{1, 0};
+                for (std::size_t i = 1; i < line.size(); ++i) {
+                    const Point a = line[i - 1], b = line[i];
+                    const double ex = b.x - a.x, ey = b.y - a.y, len2 = ex * ex + ey * ey;
+                    const double u = std::clamp(((p.x - a.x) * ex + (p.y - a.y) * ey) / len2, 0.0, 1.0);
+                    const double qx = a.x + ex * u, qy = a.y + ey * u;
+                    const double d2 = (p.x - qx) * (p.x - qx) + (p.y - qy) * (p.y - qy);
+                    if (d2 >= best) continue;
+                    best = d2;
+                    const double len = std::sqrt(len2);
+                    normal = {-ey / len, ex / len};
+                    s = along[i - 1] + len * u;
+                    across = (p.x - qx) * normal.x + (p.y - qy) * normal.y;
+                }
+                if (best > kHalf * kHalf) continue;
+                // The stripes slant round the cane.
+                const bool red = std::fmod(s + 0.9 * across + 40.0, 3.6) < 1.5;
+                const auto& base = red ? kCaneRed : kCaneWhite;
+                // The cylinder's normal, turned back to the screen.
+                const double t = std::clamp(across / kHalf, -1.0, 1.0);
+                const double mx = normal.x * t, my = normal.y * t, nz = std::sqrt(std::max(0.0, 1 - t * t));
+                const double nx = mx * ca - my * sa, ny = mx * sa + my * ca;
+                const double lambert = std::max(0.0, (nx * lx + ny * ly + nz * lz) / ln);
+                const double spec = std::pow(std::max(0.0, (nx * hx + ny * hy + nz * hz) / hn), 20);
+                const double k = 0.3 + 0.8 * lambert;
+                grid[static_cast<std::size_t>(y) * kCaneSize + x] =
+                    nearest_colour(palette, std::min(255.0, base[0] * k + 200 * spec),
+                                   std::min(255.0, base[1] * k + 200 * spec), std::min(255.0, base[2] * k + 200 * spec));
+            }
+        }
+        encode_frame(grid, kCaneSize, kCaneSize, kMid, kMid, cane_data_[static_cast<std::size_t>(turn)],
+                     cane_frames_[static_cast<std::size_t>(turn)]);
+    }
+    canes_ = true;
+}
+
+// @orig none: port addition (Christmas candy canes)
+const ShapeFrame& ChristmasRockets::candy_cane(int turn, const Palette& palette) {
+    if (!canes_) make_canes(palette);
+    return cane_frames_[static_cast<std::size_t>(((turn % kCaneTurns) + kCaneTurns) % kCaneTurns)];
+}
+
+// @orig none: port addition (Christmas candy canes)
+int ChristmasRockets::cane_turn(ObjId item, std::uint32_t ticks) {
+    return static_cast<int>((ticks / 3 + item * 5u) % kCaneTurns);
+}
+
 // @orig none: port addition (Christmas rockets)
-void ChristmasRockets::dress(std::vector<DrawItem>& list, const Palette& palette) {
+void ChristmasRockets::dress(std::vector<DrawItem>& list, const Palette& palette, std::uint32_t ticks) {
     for (DrawItem& d : list) {
-        if (!d.item || !is_rocket_sprite(*d.item)) continue;
-        d.frame = &bauble(d.item->id, palette);
+        if (!d.item) continue;
+        if (is_rocket_sprite(*d.item)) d.frame = &bauble(d.item->id, palette);
+        else if (is_energy_shot_sprite(*d.item)) d.frame = &candy_cane(cane_turn(d.item->id, ticks), palette);
+        else continue;
         d.mirrored = false;
         d.left = d.sx - d.frame->xoff;
         d.top = d.sy - d.frame->yoff;

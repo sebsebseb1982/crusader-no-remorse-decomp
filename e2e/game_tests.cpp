@@ -8687,6 +8687,99 @@ void test_christmas_rockets(const std::filesystem::path& data) {
     }
 }
 
+// The Christmas mode (christmas_rockets.hpp): the shots of the energy
+// weapons (fire types 5, 6, 0xE, 0xF) fly as candy canes that spin, drawn
+// where the shot is; without the Christmas mode, as they were. Save 13; the
+// first direction each flies at least 4 frames in. CHRISTMAS_SHOTS: a folder
+// for pictures of the flight.
+void test_christmas_candy_canes(const std::filesystem::path& data) {
+    const char* out = std::getenv("CHRISTMAS_SHOTS");
+    for (const int fire_type : {5, 6, 0xE, 0xF}) {
+        bool done = false;
+        for (int dir = 0; dir < 16 && !done; dir += 2) {
+            // How much of the candy cane is seen where the shot is, at best.
+            double seen[2] = {0, 0};
+            int turns[2] = {-1, -1};
+            int flying = 0;
+            for (const bool christmas : {true, false}) {
+                Game game(data, test_saves(data));
+                game.set_christmas(christmas);
+                game.config().christmas = christmas;  // the user's CRUSADER.CFG may turn it off
+                game.config().lighting = false;
+                game.load_save(13);
+                settle(game);
+                World& w = game.world();
+                Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+                ChristmasRockets art;
+                fire_from_muzzle(game, 1, dir, fire_type, false);
+                int frames = 0;
+                std::vector<int> angles;
+                for (int f = 0; f < 120; ++f) {
+                    game.update(kFrameUs);
+                    game.render(screen);
+                    ObjId sprite = 0;
+                    game.kernel().for_each_process([&](const Process& p) {
+                        if (p.type() != ProjectileProcess::kType) return;
+                        const ObjId id = static_cast<const ProjectileProcess&>(p).sprite();
+                        if (const Item* item = w.get(id); item && is_energy_shot_sprite(*item)) sprite = id;
+                    });
+                    const Item* item = w.get(sprite);
+                    if (!item) {
+                        if (frames > 0) break;
+                        continue;
+                    }
+                    ++frames;
+                    const int turn = ChristmasRockets::cane_turn(sprite, game.kernel().ticks());
+                    angles.push_back(turn);
+                    const ShapeFrame& cane = art.candy_cane(turn, w.state.game_palette);
+                    const World::Point at = w.location(*item);
+                    const int sx = (at.x - at.y) / 2 - w.state.view_left, sy = (at.x + at.y) / 4 - at.z - w.state.view_top;
+                    double best = 0;
+                    for (int oy = -2; oy <= 2; ++oy) {
+                        for (int ox = -2; ox <= 2; ++ox) {
+                            int opaque = 0, same = 0;
+                            for (int y = 0; y < cane.height; ++y) {
+                                for (int x = 0; x < cane.width; ++x) {
+                                    const int c = cane.pixel(x, y);
+                                    const int px = sx + ox - cane.xoff + x, py = sy + oy - cane.yoff + y;
+                                    if (c < 0 || px < 0 || py < 0 || px >= screen.width || py >= screen.height) continue;
+                                    ++opaque;
+                                    same += screen.pixels[static_cast<std::size_t>(py) * screen.width + px] == c;
+                                }
+                            }
+                            if (opaque > 0) best = std::max(best, double(same) / opaque);
+                        }
+                    }
+                    seen[!christmas] = std::max(seen[!christmas], best);
+                    if (out && frames == 3) {
+                        char name[64];
+                        std::snprintf(name, sizeof name, "cane-%X-%s.png", fire_type, christmas ? "xmas" : "plain");
+                        write_png(std::filesystem::path(out) / name, screen, game.palette());
+                    }
+                }
+                if (christmas) {
+                    flying = frames;
+                    std::sort(angles.begin(), angles.end());
+                    turns[0] = static_cast<int>(std::unique(angles.begin(), angles.end()) - angles.begin());
+                } else {
+                    turns[1] = frames;
+                }
+                CHECK(game.machine().faults().empty());
+                if (flying < 4) break;
+            }
+            if (flying < 4) continue;
+            done = true;
+            std::printf("christmas candy canes: fire type %X, direction %d, flew %d frames in %d angles, cane seen %.0f%% "
+                        "(%.0f%% without the Christmas mode)\n",
+                        fire_type, dir, flying, turns[0], seen[0] * 100, seen[1] * 100);
+            CHECK(seen[0] > 0.8);
+            CHECK(seen[1] < 0.3);
+            CHECK(turns[0] >= 2 || flying < 6);
+        }
+        CHECK(done);
+    }
+}
+
 void test_glass_debris(const std::filesystem::path& data) {
     constexpr ObjId kWall = 4261;
     Game game(data, test_saves(data));
@@ -9237,6 +9330,10 @@ int run_tests(int argc, char** argv) {
         test_christmas_rockets(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--christmas-canes") {
+        test_christmas_candy_canes(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--glass-debris") {
         test_glass_debris(data);
         return failures ? 1 : 0;
@@ -9517,6 +9614,7 @@ int run_tests(int argc, char** argv) {
     test_scenery_debris(data);
     test_debris_give_no_light(data);
     test_christmas_rockets(data);
+    test_christmas_candy_canes(data);
     test_mines(data);
     test_shot_mine(data);
     test_station_pads(data);

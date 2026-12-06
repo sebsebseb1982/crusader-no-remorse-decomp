@@ -1367,6 +1367,76 @@ void test_christmas_rockets() {
     CHECK(list[1].frame == &xmas.bauble(9, pal) && !list[1].mirrored);
     CHECK(list[1].left == 95 && list[1].top == 42 && list[1].right == 106 && list[1].bottom == 56);
 
+    // The energy shots (fire types 5, 6, 0xE, 0xF) are candy canes; not the
+    // rockets, the bullets' frame 0 nor other shapes.
+    Item shot;
+    shot.shape = kProjectileShape;
+    for (const int frame : {0x01, 0x10, 0x46, 0x47, 0x4B, 0x4C}) {
+        shot.frame = static_cast<std::uint16_t>(frame);
+        CHECK(is_energy_shot_sprite(shot));
+    }
+    for (const int frame : {0x00, 0x11, 0x20, 0x45, 0x4D}) {
+        shot.frame = static_cast<std::uint16_t>(frame);
+        CHECK(!is_energy_shot_sprite(shot));
+    }
+    shot.frame = 0x46;
+    other.frame = 0x46;
+    CHECK(!is_energy_shot_sprite(other));
+    // Red and white (a palette of a red ramp, 15..134, and a grey one), every
+    // angle different.
+    Palette cane_pal;
+    for (int i = 0; i < 256; ++i) {
+        const auto v = static_cast<std::uint8_t>(i < 135 ? (i - 15) * 2 + 10 : (i - 135) * 2 + 15);
+        cane_pal.colors[static_cast<std::size_t>(i)] = i < 135 ? Rgb{v, 0, 0} : Rgb{v, v, v};
+    }
+    ChristmasRockets canes;
+    const ShapeFrame& cane = canes.candy_cane(0, cane_pal);
+    CHECK(cane.width == ChristmasRockets::kCaneSize && cane.height == ChristmasRockets::kCaneSize);
+    CHECK(cane.xoff == ChristmasRockets::kCaneSize / 2 && cane.yoff == ChristmasRockets::kCaneSize / 2);
+    CHECK(&canes.candy_cane(ChristmasRockets::kCaneTurns, cane_pal) == &cane &&
+          &canes.candy_cane(-1, cane_pal) == &canes.candy_cane(15, cane_pal));
+    for (int turn = 0; turn < ChristmasRockets::kCaneTurns; ++turn) {
+        const ShapeFrame& f = canes.candy_cane(turn, cane_pal);
+        CHECK(f.runs_match_width());
+        int pixels = 0, reds = 0, whites = 0, top = f.height, bottom = -1, left = f.width, right = -1;
+        for (int y = 0; y < f.height; ++y)
+            for (int x = 0; x < f.width; ++x)
+                if (const int c = f.pixel(x, y); c >= 0) {
+                    ++pixels;
+                    CHECK(c >= 15 && c <= 254);
+                    reds += c < 135;
+                    whites += c >= 135;
+                    top = std::min(top, y);
+                    bottom = std::max(bottom, y);
+                    left = std::min(left, x);
+                    right = std::max(right, x);
+                }
+        CHECK(pixels > 50 && pixels < 120);
+        CHECK(reds > 10 && whites > 10);
+        CHECK(std::max(bottom - top, right - left) >= 13);  // the cane at any angle
+    }
+    for (int turn = 1; turn < ChristmasRockets::kCaneTurns; ++turn) {
+        const ShapeFrame& f = canes.candy_cane(turn, cane_pal);
+        CHECK(!std::equal(cane.rle.begin(), cane.rle.end(), f.rle.begin(), f.rle.end()));
+    }
+    // It turns with the ticks, a 16th every 3, each from its own angle.
+    CHECK(ChristmasRockets::cane_turn(7, 0) == ChristmasRockets::cane_turn(7, 2));
+    CHECK(ChristmasRockets::cane_turn(7, 3) == (ChristmasRockets::cane_turn(7, 0) + 1) % 16);
+    CHECK(ChristmasRockets::cane_turn(7, 0) != ChristmasRockets::cane_turn(8, 0));
+    shot.id = 7;
+    list.push_back({});
+    list[2].item = &shot;
+    list[2].frame = &plain;
+    list[2].sx = 200;
+    list[2].sy = 80;
+    list[2].mirrored = true;
+    list[1].frame = &plain;
+    xmas.dress(list, pal, 30);
+    CHECK(list[0].frame == &plain);
+    CHECK(list[1].frame == &xmas.bauble(9, pal));
+    CHECK(list[2].frame == &xmas.candy_cane(ChristmasRockets::cane_turn(7, 30), pal) && !list[2].mirrored);
+    CHECK(list[2].left == 190 && list[2].top == 70 && list[2].right == 211 && list[2].bottom == 91);
+
     // A burst: its sparks fly out, the pops flash, it burns out.
     World w;
     CHECK(!xmas.active());

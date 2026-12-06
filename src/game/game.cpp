@@ -2589,8 +2589,9 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     if ((config_.scenery_debris || config_.casings) && enhanced) scenery_debris_.extras(glass);
     auto list = build_display_list(*world_, shapes_, View{s.view_left, s.view_top}, screen.width, screen.height, stats,
                                    &glass);
-    // Port addition (the Christmas mode): the rockets in flight are baubles.
-    if (christmas_on()) christmas_rockets_.dress(list, world_->state.game_palette);
+    // Port addition (the Christmas mode): the rockets in flight are baubles,
+    // the energy shots candy canes.
+    if (christmas_on()) christmas_rockets_.dress(list, world_->state.game_palette, kernel_->ticks());
     // Port addition: the impact and blood marks and the casings on the
     // floor, over each item just drawn; the casings in flight after their
     // shooter.

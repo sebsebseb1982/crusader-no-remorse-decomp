@@ -122,7 +122,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | ORIGINAL BUG FIXES / CORRECTIFS ORIGINAL | Corrects bugs of the original game that can block a mission | `fixoriginalbugs` |
 | LANGUAGE / LANGUE | Cycles the language: AUTO → each folder of `languages` → AUTO; a language's game files need a restart (section 8b) | `language` |
 | ONLINE NEWS / NOUVEAUTES EN LIGNE | The update notice and the news of the main menu (section 12c) | `checkupdates` |
-| CHRISTMAS MODE / MODE NOEL | Shown only from 24 to 31 December (or with `--christmas`): the menu's Christmas hat, the rockets as baubles bursting into fireworks (section 12b); OFF: those days are like any other | `christmas` |
+| CHRISTMAS MODE / MODE NOEL | Shown only from 24 to 31 December (or with `--christmas`): the menu's Christmas hat, the rockets as baubles bursting into fireworks, the energy shots as candy canes (section 12b); OFF: those days are like any other | `christmas` |
 
 *CHEATS / TRICHE*
 
@@ -898,10 +898,11 @@ Two small lines are centred at the bottom of the main menu, in the dimmed colour
 The original No Remorse has no Christmas mode; No Regret plays Christmas music from 24 to 31 December. The port borrows those dates:
 - From **24 to 31 December** (the computer's local date at launch), the Silencer of the main menu wears a red Christmas hat with white fur. It is drawn over the menu's background, in its palette and with its scanlines.
 - In the game, every rocket in flight (rocket launchers, guided missiles: fire types 3, 9 and 10) is a Christmas bauble, red, gold, blue or green, shaded in the game's palette. Sleigh bells ring while baubles fly, as loud as the nearest one, and stop when the last one lands. The 3D lighting gives a bauble neither the rocket's exhaust light nor its smoke trail.
+- Every shot of an energy weapon in flight (PA-21 and PA-31 lasers, PL-1 plasma, UV-9, EM-4: fire types 5, 6, 0xE and 0xF, the player's and the enemies') is a red and white candy cane that spins as it flies, shaded in the game's palette. The 3D lighting gives a candy cane neither the shot's glow nor its trail. Where it lands, the original impact stays.
 - Where a rocket lands, a firework bursts over its explosion: a shell of sparks of one or two colours that fly out, slow down, fall, twinkle and burn out, with the characteristic crackle: each pop you hear shows as a glittering flash among the sparks. The sparks are drawn in true colour over the scene, lit or not, and with the 3D lighting the burst lights the room in its colours.
-- Nothing changes in the game: the rockets fly, hit and blow up as before, with the same explosion, damage and sound.
-- **Ctrl+M** (next music track) turns the Christmas mode off until the game is quit: the hat is gone the next time the menu opens, and rockets are rockets again.
-- **CHRISTMAS MODE / MODE NOEL** (GAME page of the enhancements window) turns it off for good: those days are then like any other. Turned off in the menu, the hat goes at once; in a mission, the baubles are rockets again and the bells stop.
+- Nothing changes in the game: the rockets and the energy shots fly, hit and blow up as before, with the same explosion, damage and sound.
+- **Ctrl+M** (next music track) turns the Christmas mode off until the game is quit: the hat is gone the next time the menu opens, and rockets are rockets again, energy shots energy shots.
+- **CHRISTMAS MODE / MODE NOEL** (GAME page of the enhancements window) turns it off for good: those days are then like any other. Turned off in the menu, the hat goes at once; in a mission, the baubles are rockets again, the candy canes energy shots, and the bells stop.
 - `--christmas` on the command line makes it Christmas whatever the date (the option still applies).
 - Outside these dates the menu and the rockets are the original's.
 
