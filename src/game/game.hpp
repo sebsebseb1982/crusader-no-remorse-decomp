@@ -662,6 +662,7 @@ private:
     } campaign_;  // what a No Limit level replaced
     void use_mod(const std::filesystem::path& mod, const std::filesystem::path& save_dir);
     void leave_no_limit();
+    void give_no_limit_kit();
     bool end_credits_pending_ = false; // Game::I_playCredits: its process has not run yet
     bool end_credits_ = false;         // the credits running are the end of the game's
     std::vector<std::string> next_movies_;  // Game_start: movies to play after the current one

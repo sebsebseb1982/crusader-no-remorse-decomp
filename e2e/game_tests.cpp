@@ -1709,6 +1709,39 @@ void test_self_update_menu(const std::filesystem::path& data) {
     fs::remove_all(install);
 }
 
+// What the player carries (shape and quality of each item, sorted), his
+// battery and shield levels.
+struct Kit {
+    std::vector<std::pair<std::uint16_t, std::uint16_t>> items;
+    int battery = 0, shield = 0;
+    bool operator==(const Kit&) const = default;
+};
+Kit kit_of(const World& w) {
+    Kit k;
+    w.for_each([&](const Item& i) {
+        if (i.parent == 1) k.items.emplace_back(i.shape, i.quality);
+    });
+    std::sort(k.items.begin(), k.items.end());
+    k.battery = w.state.battery;
+    k.shield = w.npc_word(1, kNpcShieldLevel);
+    return k;
+}
+
+// The first mission's kit at `difficulty`: a new game, its movie skipped, its
+// arrival scene played to the end (as test_new_game).
+Kit first_mission_kit(const std::filesystem::path& data, int difficulty) {
+    Game game(data, test_saves(data));
+    game.new_game(difficulty);
+    game.update(kFrameUs);
+    game.key(0x01, false, true, 0, 0x1B);
+    for (int f = 0; game.movie() && f < 200; ++f) game.update(kFrameUs);
+    game.key(0x01, false, false, 0);
+    World& w = game.world();
+    for (int f = 0; f < 60 || (w.state.avatar_in_stasis && f < 900); ++f) game.update(kFrameUs);
+    CHECK(!w.state.avatar_in_stasis);
+    return kit_of(w);
+}
+
 void test_no_limit_menu(const std::filesystem::path& data) {
     const auto dir = std::filesystem::temp_directory_path() / "crusader_no_limit_test";
     std::filesystem::remove_all(dir);
@@ -1773,6 +1806,23 @@ void test_no_limit_menu(const std::filesystem::path& data) {
     CHECK(arrival && w.get(1)->x == w.get(arrival)->x && w.get(1)->y == w.get(arrival)->y);
     for (int i = 0; i < 120; ++i) game.update(kFrameUs);
     CHECK(game.machine().faults().empty() && w.current_map() == map);
+    // The first mission's kit (issue #52: no weapon): the BA-40, its clips,
+    // a blast pack, an energy cube carried; the battery and the ionic shield
+    // taken in; energy 2400. The same as the first mission gives.
+    for (const std::uint16_t shape : std::initializer_list<std::uint16_t>{0x32E, 0x33D, 0x39B, 0x582}) {
+        if (!carried(w, shape)) std::fprintf(stderr, "No Limit: shape 0x%03X not carried\n", shape);
+        CHECK(carried(w, shape) != 0);
+    }
+    CHECK(w.state.battery == 1 && w.npc_word(1, kNpcShieldLevel) == 1 && w.npc_mana(1) == 0x960);
+    const Kit kit = kit_of(w), first = first_mission_kit(data, 2);
+    if (!(kit == first)) {
+        std::fprintf(stderr, "No Limit kit:");
+        for (const auto& [s, q] : kit.items) std::fprintf(stderr, " %03X:%u", s, q);
+        std::fprintf(stderr, " battery %d shield %d\nfirst mission:", kit.battery, kit.shield);
+        for (const auto& [s, q] : first.items) std::fprintf(stderr, " %03X:%u", s, q);
+        std::fprintf(stderr, " battery %d shield %d\n", first.battery, first.shield);
+    }
+    CHECK(kit == first);
     // Saved in the level's own folder.
     game.set_save_name(1, "NO LIMIT");
     game.save_game(1);

@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <deque>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -1286,13 +1287,72 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         const std::int64_t dx = a.x - b.x, dy = a.y - b.y;
         return dx * dx + dy * dy;
     };
-    // The key card: at the back of the key room, as far as can be from its door.
+    // How much of a thing lying on the floor with its far corner at (x, y)
+    // is drawn over by what stands in front of it (issue #52: cards at the back
+    // of a room, behind its near wall, were never found). The game draws a
+    // point at screen (x - y) / 2, (x + y) / 4 - z (usecode units): a box
+    // standing nearer the camera (south, east) covers what lies on the floor
+    // up to four times its height behind it, along the screen's columns
+    // (192 units behind a near wall 96 high). Every corner of the thing's
+    // footprint widened by 8 units (its sprite is a little wider: a card
+    // was seen half under the end of a counter), and its middle, must be
+    // clear; it returns how many of those 5 points are covered.
+    const ShapeInfo& card_info = data.shapes[kShapeKeycard];
+    auto drawn_over = [&](std::int32_t x, std::int32_t y) {
+        const std::int32_t w = std::max(1, int{card_info.footpad_x}) * kCell;
+        const std::int32_t d = std::max(1, int{card_info.footpad_y}) * kCell;
+        const std::pair<std::int32_t, std::int32_t> points[5] = {
+            {x + 8, y + 8}, {x - w - 8, y + 8}, {x + 8, y - d - 8}, {x - w - 8, y - d - 8}, {x - w / 2, y - d / 2}};
+        bool covered[5] = {};
+        for (const LevelItem& i : level.items) {
+            if (i.shape >= data.shapes.size()) continue;
+            const ShapeInfo& s = data.shapes[i.shape];
+            const std::int32_t top = i.z + s.footpad_z * 8;
+            // Markers, floors and black tiles aside; not the invisible walls
+            // (0x0E9...): a near one becomes the biome's black wall below.
+            int axis = 0, length = 0;
+            if ((s.is(ShapeInfo::kEditor) && !wall_kind(s, axis, length)) || top <= 4) continue;
+            const bool mirrored = i.flags & 0x20;  // its footprint turned (render.cpp)
+            const std::int32_t fx = mirrored ? s.footpad_y : s.footpad_x, fy = mirrored ? s.footpad_x : s.footpad_y;
+            const std::int32_t ax1 = i.x, ay1 = i.y, ax0 = ax1 - fx * kCell, ay0 = ay1 - fy * kCell;
+            for (int q = 0; q < 5; ++q) {
+                const auto [px, py] = points[q];
+                // The box's points on the screen column of (px, py): x - y = c.
+                const std::int32_t c = px - py;
+                const std::int32_t from = std::max(ax0, ay0 + c), to = std::min(ax1, ay1 + c);
+                if (from > to) continue;
+                const std::int32_t nearest = 2 * from - c;  // its least x + y on that column
+                const std::int32_t sum = px + py;
+                covered[q] = covered[q] || (sum < nearest && sum >= nearest - 4 * top);
+            }
+        }
+        return static_cast<int>(std::count(std::begin(covered), std::end(covered), true));
+    };
+    // The key card: at the back of the key room, as far as can be from its
+    // door, where it can be seen: else 16 units from the walls rather than
+    // 32, else where it is the least covered.
     for (Lock& lock : r.locks) {
         const std::size_t k = static_cast<std::size_t>(lock.key_room);
         const Opening door = placed[k].opening(static_cast<std::size_t>(std::max(placed[k].in, 0)));
         const bool along_x = door.side == kNorth || door.side == kSouth;
         const Spot at_door = along_x ? Spot{door.centre(), door.edge, 0} : Spot{door.edge, door.centre(), 0};
-        Spot key = spot(k, 2, [&](const Spot& a, const Spot& b) { return dist2(a, at_door) > dist2(b, at_door); });
+        std::map<std::pair<std::int32_t, std::int32_t>, int> covered_at;
+        auto covered = [&](const Spot& s) {
+            const auto [it, added] = covered_at.try_emplace({s.x, s.y}, 0);
+            if (added) it->second = drawn_over(s.x + 16, s.y + 16);
+            return it->second;
+        };
+        auto card_spot = [&](int clear) {
+            return spot(k, clear, [&](const Spot& a, const Spot& b) {
+                if (covered(a) != covered(b)) return covered(a) < covered(b);
+                return dist2(a, at_door) > dist2(b, at_door);
+            });
+        };
+        Spot key = card_spot(2);
+        if (covered(key) > 0) {
+            const Spot closer = card_spot(1);
+            if (covered(closer) < covered(key)) key = closer;
+        }
         lock.key = {key.x + 16, key.y + 16, 0};  // the card's far corner, on the cell
         LevelItem card = make_item(kShapeKeycard, 0, lock.key.x, lock.key.y, 0);
         card.quality = lock.number;

@@ -2764,6 +2764,34 @@ void Game::leave_no_limit() {
     no_limit_seed_ = 0;
 }
 
+// @orig none: what the first mission gives the player as it starts, given at
+// the start of a No Limit mission (issue #52: the Silencer had no weapon).
+// The first mission's MISS1EGG (class 0x90D), whose egg id is the arrival
+// egg's (30), gives it at cachein, after the opening movie (from 0B69): the
+// BA-40, its clips (0x33D, set to 25, which addItemCru sets back to 1 in a
+// new slot), a blast pack, a battery, energy 2400 (setMana), an ionic
+// shield, an energy cube, each created, popped to the player's feet and
+// taken (addItemCru, not shown). A generated level
+// keeps no MISS1EGG: it would play the movie.
+void Game::give_no_limit_kit() {
+    const Item* player = world_->get(1);
+    if (!player) return;
+    const std::int32_t x = player->x, y = player->y, z = player->z;  // creating may move the items
+    auto give = [&](std::uint16_t shape, std::optional<std::uint16_t> quality = std::nullopt) {
+        const ObjId id = world_->create(shape, 0);
+        if (!id) return;
+        if (quality) set_quality_and_combine(*world_, id, *quality);
+        add_item_cru(*world_, world_->pop_to_coords(x, y, z), false);
+    };
+    give(0x32E);      // BA-40
+    give(0x33D, 25);  // its clips
+    give(0x39B);      // BLASTPAC
+    give(0x3A2);      // battery
+    world_->set_npc_word(1, 0x57, 0x960);
+    give(0x52E);      // IONIC
+    give(0x582);      // ENERGY
+}
+
 // @orig none: Crusader: No Limit from the menu (port addition)
 bool Game::start_no_limit(int difficulty) {
     constexpr int kNoLimitSource = 1;  // the original map whose rooms make the missions
@@ -2815,6 +2843,7 @@ bool Game::start_no_limit(int difficulty) {
             start_egg_ = 0x1E;  // the generator's arrival egg
             std::printf("Crusader: No Limit, seed %u: map %d in %s\n", seed, start_map_, mod.string().c_str());
             new_game(difficulty);
+            give_no_limit_kit();
             return true;
         }
     } catch (const std::exception& e) {

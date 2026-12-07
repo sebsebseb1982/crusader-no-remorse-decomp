@@ -25,6 +25,7 @@
 #include "engine/world/actor_anim.hpp"
 #include "engine/world/collision.hpp"
 #include "engine/world/inventory.hpp"
+#include "engine/world/render.hpp"
 #include "game/game.hpp"
 #include "test_saves.hpp"
 
@@ -374,6 +375,41 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             CHECK(key != 0);
             if (!key) break;
             if (lock.kind == gen::LockKind::kCardDoor) {
+                // The card can be seen (issue #52: a card behind a room's
+                // near wall, drawn over it, was never found): most of its
+                // pixels on top in the game's view centred on it (the player
+                // passing in front of it aside).
+                {
+                    const int sw = Game::kScreenWidth, sh = Game::kScreenHeight;
+                    const Camera on_card{world_from_usecode(lock.key.x), world_from_usecode(lock.key.y), lock.key.z};
+                    const auto list = build_display_list(w, game->shapes(), on_card, sw, sh);
+                    int own = 0, on_top = 0;
+                    std::set<std::uint16_t> over;  // the shapes drawn over it
+                    for (const DrawItem& d : list) {
+                        if (d.item->id != key) continue;
+                        for (int y = std::max(d.top, 0); y <= std::min(d.bottom, sh - 1); ++y) {
+                            for (int x = std::max(d.left, 0); x <= std::min(d.right, sw - 1); ++x) {
+                                const auto hits = pick(list, x, y);
+                                bool mine = false;
+                                for (std::size_t h : hits) mine = mine || list[h].item->id == key;
+                                if (!mine) continue;
+                                ++own;
+                                const Item& top = *list[hits.back()].item;
+                                if (top.id == key || top.id == 1) ++on_top;
+                                else over.insert(top.shape);
+                            }
+                        }
+                    }
+                    const bool visible = own > 0 && on_top * 2 >= own;
+                    std::printf("  card %u at (%d, %d): %d of its %d pixels seen\n", lock.number, lock.key.x,
+                                lock.key.y, on_top, own);
+                    if (!visible) {
+                        std::fprintf(stderr, "seed %u: card %u drawn over by shapes", seed, lock.number);
+                        for (std::uint16_t s : over) std::fprintf(stderr, " 0x%03X", s);
+                        std::fprintf(stderr, "\n");
+                    }
+                    CHECK(visible);
+                }
                 w.teleport(1, lock.key.x, lock.key.y, lock.key.z, w.current_map());
                 run_frames(*game, 2);
                 // Picked up as the selection mode does (S, then Enter).

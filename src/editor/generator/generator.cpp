@@ -591,10 +591,15 @@ Result generate(const std::vector<Biome>& biomes, const Options& options) {
         const Room& room = r.rooms[room_index];
         return Spot{wall_x(room_index, 32), room.y0 + 2 * kWall - 1, room.z + kSwitchZ};
     };
+    // A card: on the far side of the room's middle (north-west), where the
+    // camera sees it. Three quarters of the way to the near corner, the
+    // near walls (south, east) covered it (issue #52: what lies on the floor
+    // is hidden up to four times a wall's height behind it, along the
+    // screen's columns, mission.cpp).
     auto floor_spot = [&](int room_index) {
         const Room& room = r.rooms[room_index];
         const int n = keys_in_room[room_index]++;
-        return Spot{room.x0 + (room.x1 - room.x0) * 3 / 4 - 48 * n, room.y0 + (room.y1 - room.y0) * 3 / 4, room.z};
+        return Spot{room.x0 + (room.x1 - room.x0) * 3 / 8 - 48 * n, room.y0 + (room.y1 - room.y0) * 3 / 8, room.z};
     };
     auto trigger = [&](LevelItem& user, std::uint16_t target, std::uint8_t link, std::uint8_t arg) {
         set_trigger_target(user, target);
