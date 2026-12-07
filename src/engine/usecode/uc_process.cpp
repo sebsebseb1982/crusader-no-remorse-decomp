@@ -7,7 +7,7 @@ namespace crusader {
 // @orig ?: UCProcess of UPROCESS.C (segment 1420), not split yet
 UCProcess::UCProcess(UCMachine& machine, std::uint16_t cid, std::uint16_t offset, std::uint32_t this_ptr,
                      std::size_t this_size, std::span<const std::uint8_t> args)
-    : machine_(machine) {
+    : machine_(machine), entry_class_(cid), entry_offset_(offset) {
     // Copy of the object the function runs on, then the arguments, then the
     // pointer to that copy (its pid part is patched in on_added()).
     if (this_ptr != 0 && this_size > 0) {

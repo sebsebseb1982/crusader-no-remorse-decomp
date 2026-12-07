@@ -11,9 +11,12 @@
 #include "engine/world/item_damage.hpp"
 #include "engine/world/item_selection.hpp"
 #include "engine/world/no_regret_moves.hpp"
+#include "engine/world/render.hpp"
 #include "engine/usecode/item_intrinsics.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <numbers>
 
 namespace crusader {
 
@@ -32,6 +35,30 @@ bool action_fits(const World& world, const AnimDat& anims, std::uint16_t action,
 bool is_roll(const World& world, ObjId actor, std::uint16_t action) {
     if (action == 0x17 || action == 0x18 || action == 0x3D || action == 0x3E) return true;
     return (action == 0x35 || action == 0x1B) && is_no_regret_move(world, actor, action);
+}
+SweepResult slide_along_wall(const World& world, const Item& item, const World::Point& start,
+                             const World::Point& target, SweepResult blocked) {
+    if (start.z != target.z || blocked.off_map) return blocked;
+    // The step-up trial can return the collision from a raised position. Find
+    // the face at the actor's actual level before keeping the tangential step.
+    const auto contact = sweep(world, item.shape, item.id, start, target, kSweepNoGround);
+    if (!contact.blocker || contact.off_map) return blocked;
+
+    const int dx = target.x - start.x, dy = target.y - start.y;
+    int best_progress = 0;
+    for (const auto& end : {
+             World::Point{contact.end.x, target.y, start.z},
+             World::Point{target.x, contact.end.y, start.z},
+             World::Point{start.x, target.y, start.z},
+             World::Point{target.x, start.y, start.z}}) {
+        const int progress = (end.x - start.x) * dx + (end.y - start.y) * dy;
+        if (progress <= best_progress) continue;
+        auto slide = try_move(world, item.id, start, end, kSweepSupportOnly | kSweepStepUp);
+        if (!slide.ok) continue;
+        best_progress = progress;
+        blocked = std::move(slide);
+    }
+    return blocked;
 }
 
 // 1158:1A3B / 1C4B: frame skip 3 for the controlled NPC, else the rule of
@@ -57,6 +84,30 @@ bool tested_at_start(const World& world, ObjId actor, std::uint16_t action) {
 
 }  // namespace
 
+bool forward_locomotion(std::uint16_t action) {
+    switch (action) {
+        case 1: case 3: case 0x22: case 0x23: case 0x26: case 0x30: case 0x31: return true;
+        default: return false;
+    }
+}
+
+bool holstering(std::uint16_t action) {
+    return action == static_cast<std::uint16_t>(ActorAction::kHolsterPistol) ||
+           action == static_cast<std::uint16_t>(ActorAction::kHolsterLongGun);
+}
+
+bool is_roll(std::uint16_t action) {
+    return action == NoRegretMoves::kFrontRoll ||
+           action == 0x17 || action == 0x18 || action == 0x3D || action == 0x3E;
+}
+
+bool carries_player_heading(std::uint16_t action) {
+    return is_roll(action) || holstering(action) || action == 0x28 ||
+           action == static_cast<std::uint16_t>(ActorAction::kRiseFromKneeling) ||
+           action == static_cast<std::uint16_t>(ActorAction::kElectricShock) ||
+           action == 0x38 || action == 0x3A || action == 0x3B;
+}
+
 // ANIMPRIM.C 016F, for the controlled NPC: the action is tried from where it
 // stands. A roll that does not fit is tried from 16, 32 and 48 units ahead
 // and behind (in that order, where a walking move gets there); the actor
@@ -72,6 +123,10 @@ std::uint16_t fit_start(Kernel& kernel, World& world, const AnimDat& anims, ObjI
     const Item* item = world.get(actor);
     const AnimAction* a = item ? anims.action(item->shape, action) : nullptr;
     if (!a) return action;
+    // Analogue strides sweep the requested path frame by frame. The native
+    // eight-way pretest would otherwise shunt the player sideways from it.
+    if (actor == 1 && world.state.controlled_npc == 1 && world.player_steering() && forward_locomotion(action))
+        return action;
     const World::Point start{item->x, item->y, item->z};
     const auto offset = [&](int d, int distance) {
         return World::Point{start.x + kDirectionDx[d] * distance, start.y + kDirectionDy[d] * distance, start.z};
@@ -209,10 +264,19 @@ void ActorAnimProcess::set_direction(int dir) {
 // @orig 1158:016F
 const AnimAction* ActorAnimProcess::start() {
     // ANIMPRIM.C 016F / 17B2.
+    const int prior_direction = world_.npc_direction(owner()) & 15;
+    const bool starts_facing_current = dir_ == kDirCurrent || dir_ == prior_direction;
     set_direction(dir_);
+    if (!steering_ && owner() == 1 && world_.state.controlled_npc == 1 && carries_player_heading(action_)) {
+        if (const auto heading = world_.player_action_heading()) {
+            const float angle = starts_facing_current ? *heading
+                : float(dir_) + std::remainder(*heading - float(prior_direction), 16.0f);
+            lock_heading(std::remainder(angle, 16.0f));
+        }
+    }
     auto record = world_.npc_record(owner());
     if (record.empty()) return nullptr;
-    if (owner() == world_.state.controlled_npc && tested_at_start(world_, owner(), action_) && !(record[npc::kCombatFlags] & 0x20)) {
+    if (!steering_ && owner() == world_.state.controlled_npc && tested_at_start(world_, owner(), action_) && !(record[npc::kCombatFlags] & 0x20)) {
         action_ = fit_start(kernel(), world_, anims_, owner(), action_, dir_);
         if (action_ >= 0x40) return nullptr;
     }
@@ -240,7 +304,9 @@ const AnimAction* ActorAnimProcess::start() {
     // (NPC_10f0_3183 / Actor::I_clrInCombat, which does nothing more for it):
     // this is what shows its weapon (WPNOVLAY.DAT, DLIST.C).
     if (owner() == world_.state.controlled_npc) {
-        if (in_combat_stance(world_, owner())) record[npc::kCombatFlags] |= 0x08;
+        const bool holstered_run = owner() == 1 && world_.free_player_movement() &&
+                                  (action_ == 3 || action_ == 0x26);
+        if (in_combat_stance(world_, owner()) && !holstered_run) record[npc::kCombatFlags] |= 0x08;
         else record[npc::kCombatFlags] &= static_cast<std::uint8_t>(~0x08);
     }
     return found;
@@ -264,7 +330,14 @@ void ActorAnimProcess::run() {
     // area): a guard shot out of it stumbled on the first frame of its death
     // and stayed standing for good (TEST15, docs/bugs.md).
     const Item* item = world_.get(owner());
+    const bool forward_roll = owner() == 1 && world_.free_player_movement() &&
+                              action_ == NoRegretMoves::kFrontRoll && is_no_regret_move(world_, owner(), action_);
     if (!item) {
+        terminate();
+        return;
+    }
+    if (forward_roll && started_ && world_.npc_word(owner(), npc::kLastAnim) != action_) {
+        // The last roll frame has already displayed the landing stance.
         terminate();
         return;
     }
@@ -283,6 +356,13 @@ void ActorAnimProcess::run() {
     }
     item = world_.get(owner());
     const AnimAction* a = item ? anims_.action(item->shape, action_) : nullptr;
+    if (forward_roll && a && item->shape == 1 && !world_.is_dead(owner())) {
+        const auto record = world_.npc_record(owner());
+        if (!(record[npc::kAnimFlags] & 0x02) && std::size_t{record[npc::kAnimFrame]} + 1 == a->frame_count()) {
+            const auto kneel = static_cast<std::uint16_t>(ActorAction::kKneelingPistol);
+            set_pose(world_, anims_, owner(), remap_action(world_, owner(), kneel));
+        }
+    }
     sleep((a ? std::max<std::uint8_t>(a->ticks_per_frame(), 1) : 1) * (skipped_frames ? 2 : 1));
 }
 
@@ -369,9 +449,35 @@ bool ActorAnimProcess::step(bool skip_frames, bool& skipped_frames) {
     if (delta_z > 127) delta_z -= 256;
     else if (delta_z < -128) delta_z += 256;
     const int d = distance * 2;
-    if (!in_place_ && (d != 0 || delta_z != 0)) {
-        World::Point target{item->x + kDirectionDx[move_dir] * d, item->y + kDirectionDy[move_dir] * d,
-                            std::max(0, item->z + delta_z)};
+    int dx = kDirectionDx[move_dir] * d, dy = kDirectionDy[move_dir] * d;
+    const bool live_walk = owner() == 1 && world_.state.controlled_npc == 1 && forward_locomotion(action_) &&
+                           world_.player_steering().has_value();
+    auto* steer = in_place_ ? nullptr : steering_ ? &*steering_ : live_walk ? &*world_.player_steering() : nullptr;
+    float requested_x = 0, requested_y = 0;
+    if (steer) {
+        const float heading = std::fmod(steer->heading + 16.0f, 16.0f);
+        const int spacing = a->sixteen_directions() ? 1 : 2;
+        const int lower = static_cast<int>(heading / spacing) * spacing;
+        const int upper = (lower + spacing) & 15;
+        const auto stride = [&](int direction) {
+            const int movement = a->turned() ? (direction + 4) & 15 : direction;
+            int length = a->frame(direction, static_cast<std::size_t>(index))->distance;
+            if (intermediate) length += a->frame(direction, static_cast<std::size_t>(index - 1))->distance;
+            return 2.0f * length * std::hypot(float(kDirectionDx[movement]), float(kDirectionDy[movement]));
+        };
+        const float magnitude = std::lerp(stride(lower), stride(upper), (heading - lower) / spacing);
+        const float radians = (heading + (a->turned() ? 4.0f : 0.0f)) * (std::numbers::pi_v<float> / 8.0f);
+        requested_x = std::sin(radians) * magnitude + steer->carry_x;
+        requested_y = -std::cos(radians) * magnitude + steer->carry_y;
+        dx = static_cast<int>(std::lround(requested_x));
+        dy = static_cast<int>(std::lround(requested_y));
+        if (dx == 0 && dy == 0 && delta_z == 0) {
+            steer->carry_x = requested_x;
+            steer->carry_y = requested_y;
+        }
+    }
+    if (!in_place_ && (dx != 0 || dy != 0 || delta_z != 0)) {
+        World::Point target{item->x + dx, item->y + dy, std::max(0, item->z + delta_z)};
         // In combat, an action flagged 0x80 (shape 0x33C) goes one unit up or
         // down per step towards its target's height (z wraps as a byte).
         if ((flags & 0x80) && in_combat(world_, owner())) {
@@ -389,6 +495,8 @@ bool ActorAnimProcess::step(bool skip_frames, bool& skipped_frames) {
             // lack of ground alone, the step goes over the edge anyway and the
             // fall check below makes the actor stumble.
             r = try_move(world_, owner(), target, kSweepSupportOnly | kSweepStepUp);
+            if (!r.ok && live_walk && !r.off_map)
+                r = slide_along_wall(world_, *item, start, target, std::move(r));
             if (!r.ok && r.blocker == 0) r = try_move(world_, owner(), target, kSweepNoGround);
         } else {
             // A plain sweep; against an obstacle only the vertical part is kept.
@@ -398,6 +506,10 @@ bool ActorAnimProcess::step(bool skip_frames, bool& skipped_frames) {
             }
         }
         if (r.ok) {
+            if (steer) {
+                steer->carry_x = requested_x - dx;
+                steer->carry_y = requested_y - dy;
+            }
             // Moved, leaving what it stood on or carried (ITEM.C 2970), with
             // the contact events (ITEMFIND.C 123A).
             leave_surface(kernel(), world_, owner());
@@ -405,8 +517,10 @@ bool ActorAnimProcess::step(bool skip_frames, bool& skipped_frames) {
             item = world_.get(owner());
             if (!item) return false;
             reached = r.end;
-        } else if (f->ground_check && r.blocker == 0) {
-            reached = target;
+        } else if (f->ground_check && (r.blocker == 0 || (live_walk && !r.off_map))) {
+            // A free stride blocked by a wall advances in place and retries on
+            // the next frame. A step with no support still uses the fall check.
+            reached = r.blocker == 0 ? target : start;
         } else if (flags & 0x08) {
             in_place_ = true;
             if (f->ground_check) reached = target;
@@ -557,6 +671,34 @@ void set_pose(World& w, const AnimDat& anims, ObjId id, std::uint16_t action) {
     r[npc::kAnimFrame] = 0;
 }
 
+// A drawing hint for the last tick of a two-tick walk frame. The regular
+// step still decides what happens at the next tick, including collisions.
+const AnimFrame* ActorAnimProcess::walk_render_target() const {
+    if (!started_ || !sleeping() || suspended() || sleep_until() - kernel().ticks() != 1u ||
+        action_ != static_cast<std::uint16_t>(ActorAction::kWalk)) return nullptr;
+    const Item* item = world_.get(owner());
+    const auto r = world_.npc_record(owner());
+    if (!item || r.empty() || r[npc::kAnimFlags] & 0x02 || skips_frames(world_, owner(), *item)) return nullptr;
+
+    const AnimAction* a = anims_.action(item->shape, action_);
+    if (!a || a->ticks_per_frame() != 2 || a->directions() != 8 || !a->looping()) return nullptr;
+    const std::size_t index = r[npc::kAnimFrame];
+    const AnimFrame* current = a->frame(dir_, index);
+    if (!current || current->frame != item->frame ||
+        current->mirrored != bool(item->flags & kItemFlipped)) return nullptr;
+
+    std::size_t next = index + 1;
+    const auto count = a->frame_count();
+    const bool second_half = r[npc::kAnimFlags] & 0x04;
+    if (second_half && next == count / 2) return nullptr;
+    if (!second_half && (a->flags() & 0x04) && next == count - 1) {
+        const auto* queued = next_queued();
+        if (!queued || queued->action() != action_ || queued->direction() != dir_) return nullptr;
+    }
+    if (second_half && next == count) next = (a->flags() & 0x04) ? 1 : 0;
+    return a->frame(dir_, next);
+}
+
 bool actor_busy(const Kernel& kernel, ObjId actor) {
     return kernel.count_processes(actor, ActorAnimProcess::kType) != 0;
 }
@@ -589,13 +731,17 @@ std::uint16_t remap_action(const World& world, ObjId actor, std::uint16_t action
         if (action == 0x30) return 3;
     }
     const Item* item = world.get(actor);
-    if (item && item->map_number == 40) {
+    const bool use_equipped_stance = actor == 1 && world.free_player_movement() &&
+                                     (action == 0x2E || action == 0x0B);
+    if (item && item->map_number == 40 && !use_equipped_stance) {
         for (std::size_t i = 0; i < kMap40Pairs; ++i) {
             if (kPairs[i].from == action) return kPairs[i].to;
         }
         return action;
     }
     const Item* weapon = world.get(world.active_weapon(actor));
+    if (action == 3 && actor == 1 && world.free_player_movement() && !in_combat(world, actor))
+        return action;
     if (!weapon || dtable::weapon(weapon->shape).keeps_actions()) return action;
     for (const Pair& p : kPairs) {
         if (p.from != action) continue;
@@ -620,7 +766,7 @@ void note_player_movement(World& world, std::uint16_t action, std::uint32_t now)
     case 0x01: case 0x02: window = 0x78; accuracy = 3; break;
     case 0x1C: case 0x1D: window = 0x3C; accuracy = 3; break;
     case 0x28: case 0x29: window = 0x4B; accuracy = 3; break;
-    case 0x03: case 0x17: case 0x18: case 0x19: case 0x22: case 0x23: case 0x26: case 0x27:
+    case 0x03: case 0x05: case 0x17: case 0x18: case 0x19: case 0x22: case 0x23: case 0x26: case 0x27:
     case 0x38: case 0x3A: case 0x3D: case 0x3E:
         window = 0x78;
         accuracy = 2;

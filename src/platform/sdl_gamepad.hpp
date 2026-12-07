@@ -33,6 +33,7 @@
 #include "platform/sdl_input.hpp"
 
 #include <array>
+#include <optional>
 #include <cstdint>
 #include <vector>
 
@@ -88,6 +89,10 @@ public:
     // left stick sends the keypad's screen directions (8 ways, the original's
     // absolute moves) instead of its tank bindings, and "run" is Shift alone.
     void set_directional(bool on);
+    void set_free_movement(bool on) { free_movement_ = on; }
+    void set_roll_combo(bool on) { roll_combo_ = on; }
+    bool roll_mode_held() const { return roll_held_ && roll_combo_ && directional_active(); }
+    std::optional<double> take_roll_direction();
     // The controlled NPC has its weapon out: while the right stick aims,
     // directional movement then strafes (Alt + arrow, relative to the aim).
     void set_weapon_out(bool on);
@@ -95,9 +100,13 @@ public:
     // mouse; aim_stick() gives the direction it points, for the engine to put
     // the crosshair there.
     void set_directional_aim(bool on);
+    // While steering a spider bomb, the left stick sends relative turns.
+    void set_spider_control(bool on);
     // True while the right stick is pushed in directional aiming; `deg` is its
     // direction on the screen, counter-clockwise from east.
     bool aim_stick(double* deg) const;
+    // The continuous screen angle and keypad key of the held stick.
+    bool move_stick(double* deg, std::uint8_t* scancode = nullptr) const;
 
     // Keys produced since the last call.
     std::vector<KeyEvent> take_keys();
@@ -120,15 +129,16 @@ private:
     void stick(int first_slot, Dir negative, Dir positive, int value);
     void direction(int slot, bool on);
     void refresh_arrows();
-    bool directional_active() const { return directional_ && !menu_ && !capture_; }
+    bool directional_active() const { return directional_ && !spider_control_ && !menu_ && !capture_; }
     void sync_left_stick();  // after a change of mode: the stick as arrows or as keypad moves
     void update_move();
+    bool update_roll_combo();
     // The move key currently held, with Alt first for the strafes. A new key
     // goes down before the old one goes up, unless the modifier changes: then
     // the old one and Alt are released first, so that the new key is not sent
     // with the wrong flags.
     void set_move_key(int scancode, bool extended, bool alt);
-    bool aim_directional_active() const { return directional_aim_ && !menu_ && !capture_; }
+    bool aim_directional_active() const { return directional_aim_ && !spider_control_ && !menu_ && !capture_; }
     void sync_right_stick();
     void update_aim();
     bool has_role(int slot) const;  // a direction acting as arrow key or mouse
@@ -154,7 +164,13 @@ private:
     int left_x_ = 0, left_y_ = 0;
     bool left_moved_ = false, right_moved_ = false;  // a vector stick awaiting update()
     bool directional_ = false;
+    bool free_movement_ = false;
+    bool roll_combo_ = false;
+    bool roll_held_ = false;
+    bool roll_stick_consumed_ = false;
+    std::optional<double> roll_direction_;
     bool directional_aim_ = false;
+    bool spider_control_ = false;
     bool weapon_out_ = false;  // with aim_on_: directional movement strafes
     bool aim_on_ = false;      // right stick past its threshold
     double aim_deg_ = 0;

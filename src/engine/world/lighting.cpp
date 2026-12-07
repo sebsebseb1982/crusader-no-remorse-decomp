@@ -40,6 +40,9 @@ const Vec3 kScreenRight{0.7071f, -0.7071f, 0.0f};
 const Vec3 kScreenUp{-0.3536f, -0.3536f, 0.8660f};
 // Screen pixels per lighting-space unit across the view: (x - y) / 4 = k (x - y) cos 45.
 constexpr float kPixelScale = 0.35355f;
+// A 1.5-pixel offset across or down the dimetric view, at the same height.
+constexpr Vec3 kShadowTapAcross{3, -3, 0}, kShadowTapDown{6, 6, 0};
+constexpr float kShadowPadding = 6;
 // Along a pixel's view ray, lighting-space point = A + B s, with s = x + y:
 // A = (2 sx, -2 sx, -sy kLightZScale), B = (1/2, 1/2, kLightZScale / 8).
 const Vec3 kRayStep{0.5f, 0.5f, kLightZScale / 8};
@@ -612,6 +615,7 @@ struct WorldLighting::Decoded {
     std::vector<std::int8_t> nx, ny;
     std::vector<std::pair<std::uint8_t, std::uint16_t>> histogram;
     int glow_pixels = 0;
+    bool live = false;
 };
 
 // An occluder: the item's box, cut by its sprite. Seen from the camera the
@@ -724,15 +728,19 @@ WorldLighting::~WorldLighting() = default;
 
 // @orig none: port lighting
 const WorldLighting::Decoded& WorldLighting::decode(const ShapeFrame& f) {
-    auto it = decoded_.find(&f);
-    if (it != decoded_.end()) return *it->second;
-    auto d = std::make_unique<Decoded>();
+    auto [it, fresh] = decoded_.try_emplace(&f);
+    if (!fresh && f.live_pixels.empty()) return *it->second;
+    if (fresh) it->second = std::make_unique<Decoded>();
+    auto* d = it->second.get();
+    d->live = !f.live_pixels.empty();
     d->w = f.width;
     d->h = f.height;
     const std::size_t n = static_cast<std::size_t>(d->w) * d->h;
     d->color.resize(n);
     d->nx.assign(n, 0);
     d->ny.assign(n, 0);
+    d->histogram.clear();
+    d->glow_pixels = 0;
     std::array<std::uint16_t, 256> counts{};
     for (int y = 0; y < d->h; ++y)
         for (int x = 0; x < d->w; ++x) {
@@ -765,7 +773,7 @@ const WorldLighting::Decoded& WorldLighting::decode(const ShapeFrame& f) {
             d->ny[y * d->w + x] = static_cast<std::int8_t>((1 - 2 * t) * 50);
         }
     }
-    return *decoded_.emplace(&f, std::move(d)).first->second;
+    return *d;
 }
 
 namespace {
@@ -1691,7 +1699,8 @@ void WorldLighting::gather_lights(const World& world, const LightingOptions& opt
             const float x = float(world_from_usecode(p->x)), y = float(world_from_usecode(p->y));
             const float half = info ? info->footpad_x * kFootpadXY * 0.5f : 32.0f;
             const float height = float(info ? info->footpad_z * kFootpadZ : 40);
-            const float a = static_cast<float>(world.npc_direction(1) & 15) * 0.39269908f;
+            const float heading = opt.player_lamp_heading.value_or(float(world.npc_direction(1) & 15));
+            const float a = heading * 0.39269908f;
             const Vec3 ahead{std::sin(a), -std::cos(a), 0};
             const Vec3 at = Vec3{x - half, y - half, (p->z + height * 0.9f) * kLightZScale} + ahead * (half + 8);
             PointLight lamp{at, Vec3{1.0f, 0.95f, 0.85f} * 4.5f, 1600, p->id};
@@ -1706,7 +1715,7 @@ void WorldLighting::gather_lights(const World& world, const LightingOptions& opt
 
 // Boxes that can shadow the lit area.
 // @orig none: port lighting
-void WorldLighting::gather_occluders(const World& world) {
+void WorldLighting::gather_occluders(const World& world, float shadow_padding) {
     boxes_.clear();
     per_light_.assign(lights_.size(), {});
     if (lights_.empty()) return;
@@ -1765,7 +1774,7 @@ void WorldLighting::gather_occluders(const World& world) {
         const PointLight& L = lights_[l];
         // Between a lit point (within the radius) and the source (within its
         // spread).
-        const float rx = L.radius + L.area_x, ry = L.radius + L.area_y;
+        const float rx = L.radius + L.area_x + shadow_padding, ry = L.radius + L.area_y + shadow_padding;
         for (std::uint32_t i = 0; i < boxes_.size(); ++i) {
             const Box& b = boxes_[i];
             if (b.hi.x < L.pos.x - rx || b.lo.x > L.pos.x + rx || b.hi.y < L.pos.y - ry || b.lo.y > L.pos.y + ry ||
@@ -1777,14 +1786,14 @@ void WorldLighting::gather_occluders(const World& world) {
 }
 
 // Whether a box hides light `l` from point p: the segment from just off the
-// surface to the light (to `at`, a point of a spread one, when given)
-// crosses an opaque part of it.
+// surface to the light crosses an opaque part of it. The filter translates
+// both ends of the segment by `offset`.
 // @orig none: port lighting
 bool WorldLighting::occluded(const Vec3& p, const Vec3& n, ObjId self, std::size_t light, bool sprite_cut,
-                             std::span<const std::uint32_t> boxes, const Vec3* at) const {
+                             std::span<const std::uint32_t> boxes, Vec3 offset) const {
     const PointLight& L = lights_[light];
-    const Vec3 o = p + n * 3.0f;
-    const Vec3 dir = (at ? *at : L.pos) - o;
+    const Vec3 base = p + n * 3.0f, o = base + offset;
+    const Vec3 dir = L.pos - base;
     const Vec3 inv = inverse_dir(dir);
     for (std::uint32_t bi : boxes) {
         const Box& b = boxes_[bi];
@@ -1858,11 +1867,18 @@ bool WorldLighting::box_hides(const Box& b, const Vec3& o, const Vec3& dir, cons
 // the GPU (gl_lighting.cpp seenShare).
 // @orig none: port lighting (soft shadows)
 float WorldLighting::seen_share(const Vec3& p, const Vec3& n, ObjId self, std::size_t light, bool sprite_cut,
-                                std::span<const std::uint32_t> boxes, float jitter) const {
-    const PointLight& L = lights_[light];
-    if (L.area_x <= 0 && L.area_y <= 0) return occluded(p, n, self, light, sprite_cut, boxes) ? 0.0f : 1.0f;
+                                std::span<const std::uint32_t> boxes, float jitter, bool soft_edges) const {
     if (boxes.empty()) return 1;
     const int samples = quality_.area_samples, first_samples = quality_.area_first;
+    const PointLight& L = lights_[light];
+    if (L.area_x <= 0 && L.area_y <= 0) {
+        const auto hidden_at = [&](Vec3 offset) { return int(occluded(p, n, self, light, sprite_cut, boxes, offset)); };
+        const int centre = hidden_at({});
+        if (!soft_edges) return 1.0f - centre;
+        const int edges = hidden_at(kShadowTapAcross) + hidden_at(kShadowTapAcross * -1) +
+                          hidden_at(kShadowTapDown) + hidden_at(kShadowTapDown * -1);
+        return 1.0f - (4 * centre + edges) * .125f;
+    }
     const Vec3 o = p + n * 3.0f;
     std::array<Vec3, kMaxAreaSamples> dirs, invs;
     for (int k = 0; k < samples; ++k) {
@@ -1939,7 +1955,8 @@ Vec3 WorldLighting::shade_point(int c, const Vec3& p, const Vec3& n, ObjId self,
         float w = ndl * f * f * cone;
         if (opt.shadows) {
             w *= seen_share(p, n, self, ids[k], opt.sprite_shadows,
-                            tile ? tile->occluders(k) : std::span<const std::uint32_t>(per_light_[ids[k]]), jitter);
+                            tile ? tile->occluders(k) : std::span<const std::uint32_t>(per_light_[ids[k]]), jitter,
+                            opt.soft_shadow_edges);
             if (w <= 0) continue;
         }
         light = light + L.color * w;
@@ -2092,7 +2109,7 @@ bool WorldLighting::shade(const World& world, const Surface8& screen, const Pale
         return sx + r < float(view_left_) || sx - r > float(view_left_ + width_) || sy + r < float(view_top_) ||
                sy - r > float(view_top_ + height_);
     });
-    gather_occluders(world);
+    gather_occluders(world, opt.soft_shadow_edges ? kShadowPadding : 0);
     if (opt.smoke) puff_states(puff_now_);
     else puff_now_.clear();
     times_.gather = ms_since(t0);
@@ -2205,10 +2222,11 @@ void WorldLighting::tile_lights(int x0, int y0, int x1, int y1, bool computed, c
             out.ends.push_back(static_cast<std::uint32_t>(out.boxes.size()));
             continue;
         }
-        // The rays leave a point 3 units off its surface: 4 of margin.
-        const Vec3 a{std::min(lo.x, L.pos.x - L.area_x) - 4, std::min(lo.y, L.pos.y - L.area_y) - 4,
+        // Include the offset from the surface and the soft edge taps.
+        const float xy_margin = 4 + (opt.soft_shadow_edges ? kShadowPadding : 0);
+        const Vec3 a{std::min(lo.x, L.pos.x - L.area_x) - xy_margin, std::min(lo.y, L.pos.y - L.area_y) - xy_margin,
                      std::min(lo.z, L.pos.z) - 4};
-        const Vec3 b{std::max(hi.x, L.pos.x + L.area_x) + 4, std::max(hi.y, L.pos.y + L.area_y) + 4,
+        const Vec3 b{std::max(hi.x, L.pos.x + L.area_x) + xy_margin, std::max(hi.y, L.pos.y + L.area_y) + xy_margin,
                      std::max(hi.z, L.pos.z) + 4};
         // Seen from above, the rays fill the band from the points' box to
         // the source: across it (along nx, ny, square to the line between
@@ -2220,7 +2238,7 @@ void WorldLighting::tile_lights(int x0, int y0, int x1, int y1, bool computed, c
         const float points = (hi.x - lo.x) * 0.5f * anx + (hi.y - lo.y) * 0.5f * any;
         const float source = L.area_x * anx + L.area_y * any;
         const float at_points = mx * nx + my * ny, at_source = L.pos.x * nx + L.pos.y * ny;
-        const float margin = 4 * (anx + any);
+        const float margin = xy_margin * (anx + any);
         const float span0 = std::min(at_points - points, at_source - source) - margin;
         const float span1 = std::max(at_points + points, at_source + source) + margin;
         for (std::uint32_t bi : per_light_[l]) {
@@ -2332,20 +2350,26 @@ void WorldLighting::shade_cpu(const Surface8& screen, const LightingOptions& opt
 // Where a decoded frame is in the GPU's atlas, added (to upload) if new.
 // @orig none: port lighting (GPU)
 void WorldLighting::atlas_place(const Decoded& d, LitFrame& frame) {
-    if (atlas_.count(&d)) return;
-    constexpr int kSize = LitFrame::kAtlasSize;
-    if (d.w > kSize || d.h > kSize || d.w <= 0 || d.h <= 0) return;
-    if (shelf_x_ + d.w > kSize) {
-        shelf_y_ += shelf_h_;
-        shelf_x_ = 0;
-        shelf_h_ = 0;
-    }
-    if (shelf_y_ + d.h > kSize) {
-        atlas_full_ = true;
+    auto at = atlas_.find(&d);
+    if (at == atlas_.end()) {
+        constexpr int kSize = LitFrame::kAtlasSize;
+        if (d.w > kSize || d.h > kSize || d.w <= 0 || d.h <= 0) return;
+        if (shelf_x_ + d.w > kSize) {
+            shelf_y_ += shelf_h_;
+            shelf_x_ = 0;
+            shelf_h_ = 0;
+        }
+        if (shelf_y_ + d.h > kSize) {
+            atlas_full_ = true;
+            return;
+        }
+        at = atlas_.emplace(&d, std::pair{shelf_x_, shelf_y_}).first;
+        shelf_x_ += d.w;
+        shelf_h_ = std::max(shelf_h_, d.h);
+    } else if (!d.live) {
         return;
     }
-    atlas_[&d] = {shelf_x_, shelf_y_};
-    LitFrame::Upload up{shelf_x_, shelf_y_, d.w, d.h,
+    LitFrame::Upload up{at->second.first, at->second.second, d.w, d.h,
                         std::vector<std::uint8_t>(static_cast<std::size_t>(d.w) * d.h * 4)};
     for (int i = 0; i < d.w * d.h; ++i) {
         up.rgba[i * 4] = d.color[i] >= 0 ? 255 : 0;
@@ -2354,8 +2378,6 @@ void WorldLighting::atlas_place(const Decoded& d, LitFrame& frame) {
         up.rgba[i * 4 + 3] = 255;
     }
     frame.uploads.push_back(std::move(up));
-    shelf_x_ += d.w;
-    shelf_h_ = std::max(shelf_h_, d.h);
 }
 
 // The frame for the GPU: per pixel codes, items, lights, occluders, puffs.

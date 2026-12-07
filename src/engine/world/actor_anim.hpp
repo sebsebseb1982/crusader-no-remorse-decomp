@@ -49,12 +49,23 @@ enum class ActorAction : std::uint16_t {
     kRetreat = 2,
     kRun = 3,
     kCombatStand = 4,
+    kHolsterPistol = 0x0B,
+    kHolsterLongGun = 0x10,
+    kRiseFromKneeling = 0x29,
+    kKneelingPistol = 0x2E,
+    kElectricShock = 0x37,
 };
+
+bool holstering(std::uint16_t action);
+bool is_roll(std::uint16_t action);
+bool forward_locomotion(std::uint16_t action);
+bool carries_player_heading(std::uint16_t action);
 
 // NPC record fields used by animations.
 namespace npc {
 constexpr std::size_t kDirection = 0x0C;
 constexpr std::size_t kLastAnim = 0x0D;   // u16
+constexpr std::size_t kFrameHigh = 0x0F;  // high byte of the current sprite frame
 constexpr std::size_t kAnimFrame = 0x10;
 constexpr std::size_t kFlags13 = 0x13;    // bit 0 dead, bit 2 kneeling
 constexpr std::size_t kWeapon = 0x15;     // u16, equipment slot of the active weapon (0 = none)
@@ -74,12 +85,17 @@ public:
 
     std::uint16_t action() const { return action_; }
     int direction() const { return dir_; }
+    std::optional<float> locked_heading() const {
+        return steering_ ? std::optional<float>(steering_->heading) : std::nullopt;
+    }
+    void lock_heading(float heading) { steering_ = World::PlayerSteering{heading}; }
     Pid previous() const { return previous_; }
     // Changes the direction (ANIMPRIM.C 31DA), also of a running animation.
     void set_direction(int dir);
     // True when the last step was refused by a collision (+0x3C; the process
     // then fails).
     bool blocked() const { return blocked_; }
+    const AnimFrame* walk_render_target() const;
     // 1158:2E55: a turning animation of the controlled NPC (+0x40), counted
     // in DS:288A; its end lets the aiming mode back (1158:2E66).
     void mark_turning();
@@ -100,6 +116,7 @@ private:
     std::uint16_t action_;
     int dir_;
     Pid previous_;
+    std::optional<World::PlayerSteering> steering_;
     bool started_ = false;
     bool blocked_ = false;
     bool in_place_ = false;  // +0x3B: an unstoppable action blocked, the rest plays in place

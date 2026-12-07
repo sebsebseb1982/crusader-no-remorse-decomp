@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 namespace crusader {
 
@@ -13,6 +14,7 @@ namespace {
 
 constexpr int kStickOn = 16000;   // left stick: digital threshold, with hysteresis
 constexpr int kStickOff = 10000;
+constexpr int kFirmTurn = 24000;
 constexpr int kTriggerOn = 16000;
 constexpr int kTriggerOff = 8000;
 
@@ -129,6 +131,9 @@ void Gamepad::release_all() {
     right_x_ = right_y_ = 0;
     left_x_ = left_y_ = 0;
     reversing_ = false;  // let go now, without waiting for the stick
+    roll_held_ = false;
+    roll_direction_.reset();
+    roll_stick_consumed_ = false;
     update_move();
     update_aim();
 }
@@ -208,7 +213,8 @@ void Gamepad::press_key(std::uint8_t scancode, bool extended, bool pressed, std:
 void Gamepad::refresh_arrows() {
     auto role = [&](int slot) { return active_[slot] && has_role(slot); };
     for (int d = 0; d < 4; ++d) {
-        const bool down = !capture_ && (role(kPadDpadUp + d) || role(kPadLeftStickUp + d));
+        const bool left = spider_control_ ? d >= kLeft && active_[kPadLeftStickUp + d] : role(kPadLeftStickUp + d);
+        const bool down = !capture_ && (role(kPadDpadUp + d) || left);
         if (down == arrow_down_[d]) continue;
         arrow_down_[d] = down;
         press_key(kArrows[d], true, down);
@@ -220,6 +226,7 @@ void Gamepad::refresh_arrows() {
 void Gamepad::direction(int slot, bool on) {
     active_[slot] = on;
     refresh_arrows();
+    if (spider_control_ && slot >= kPadLeftStickUp && slot <= kPadRightStickRight) return;
     press_slot(slot, on);
 }
 
@@ -258,6 +265,15 @@ void Gamepad::set_weapon_out(bool on) {
 void Gamepad::set_directional_aim(bool on) {
     if (directional_aim_ == on) return;
     directional_aim_ = on;
+    sync_right_stick();
+}
+
+void Gamepad::set_spider_control(bool on) {
+    if (spider_control_ == on) return;
+    for (int s = kPadLeftStickUp; s <= kPadRightStickRight; ++s)
+        if (active_[s]) direction(s, false);
+    spider_control_ = on;
+    sync_left_stick();
     sync_right_stick();
 }
 
@@ -323,15 +339,34 @@ void Gamepad::sync_left_stick() {
 // would play the run's stop, 0x27, first). Otherwise the key goes up. A push
 // that way within kSnapbackMs of a release is ignored, and only a firm push
 // (past kStickOn) changes the sector of a held key.
+// Free movement accepts a near-full opposite push immediately, while still
+// waiting out weaker rebounds and keeping the old key held until the new press.
+bool Gamepad::move_stick(double* deg, std::uint8_t* scancode) const {
+    if (!directional_active() || move_dir_ < 0 || !move_scancode_ || (weapon_out_ && aim_on_)) return false;
+    *deg = stick_deg_;
+    if (scancode) *scancode = static_cast<std::uint8_t>(move_scancode_);
+    return true;
+}
+
 void Gamepad::update_move() {
+    if (roll_mode_held() || roll_stick_consumed_) {
+        move_dir_ = strafe_dir_ = -1;
+        reversing_ = released_ = false;
+        set_move_key(0, false, false);
+        return;
+    }
     const double len = std::hypot(static_cast<double>(left_x_), static_cast<double>(left_y_));
     const double angle = std::atan2(-static_cast<double>(left_y_), static_cast<double>(left_x_)) * 180.0 / 3.14159265358979;
     const bool held = move_scancode_ != 0;
     bool off = !directional_active() || len <= (held ? kStickOff : kStickOn);
     if (released_ && now_ms_ - released_ms_ >= kSnapbackMs) released_ = false;
     const bool reversed = !off && angle_between(angle, stick_deg_) > kReversal;
+    const bool firm_turn = free_movement_ && !(weapon_out_ && aim_on_) && reversed && len >= kFirmTurn;
     if (!directional_active()) {
         reversing_ = false;
+    } else if (firm_turn) {
+        reversing_ = released_ = false;
+        move_dir_ = strafe_dir_ = -1;
     } else if (reversing_) {
         if (now_ms_ - reversal_ms_ < kSnapbackMs) {
             if (off || reversed) return;  // still undecided: the old key stays down
@@ -443,8 +478,19 @@ void Gamepad::button(int b, bool pressed) {
         case SDL_CONTROLLER_BUTTON_B: press_slot(kPadB, pressed); break;
         case SDL_CONTROLLER_BUTTON_X: press_slot(kPadX, pressed); break;
         case SDL_CONTROLLER_BUTTON_Y: press_slot(kPadY, pressed); break;
-        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: press_slot(kPadLeftBumper, pressed); break;
-        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: press_slot(kPadRightBumper, pressed); break;
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
+            if (!pressed || !roll_combo_ || !directional_active() || settings_->buttons[kPadLeftBumper] != kPadRollLeft)
+                press_slot(kPadLeftBumper, pressed);
+            break;
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
+            if (pressed && roll_combo_ && directional_active()) {
+                roll_held_ = true;
+            } else {
+                roll_held_ = false;
+                roll_direction_.reset();
+                press_slot(kPadRightBumper, pressed);
+            }
+            break;
         case SDL_CONTROLLER_BUTTON_LEFTSTICK: press_slot(kPadLeftStick, pressed); break;
         case SDL_CONTROLLER_BUTTON_RIGHTSTICK: press_slot(kPadRightStick, pressed); break;
         case SDL_CONTROLLER_BUTTON_START: press_slot(kPadStart, pressed); break;
@@ -502,14 +548,36 @@ std::vector<int> Gamepad::take_captured() {
     return out;
 }
 
+std::optional<double> Gamepad::take_roll_direction() {
+    return std::exchange(roll_direction_, std::nullopt);
+}
+
+bool Gamepad::update_roll_combo() {
+    if (!roll_held_ && !roll_stick_consumed_) return false;
+    if (!roll_combo_ || !directional_active()) {
+        roll_held_ = false;
+        roll_direction_.reset();
+        roll_stick_consumed_ = false;
+        return true;
+    }
+    const double length = std::hypot(double(left_x_), double(left_y_));
+    if (roll_stick_consumed_ && length <= kStickOff) roll_stick_consumed_ = false;
+    if (roll_held_ && !roll_stick_consumed_ && length > kStickOn) {
+        roll_direction_ = std::atan2(-double(left_y_), double(left_x_)) * 180.0 / 3.14159265358979;
+        roll_stick_consumed_ = true;
+    }
+    return true;
+}
+
 void Gamepad::update(std::uint32_t now_ms) {
     now_ms_ = now_ms;
+    const bool roll_read = update_roll_combo();
     // update_aim() updates the move too (the strafe follows the aim). After a
     // release, and during a turn back, the move is read every frame: a push held
     // back as a rebound is pressed once the rebound is over, and a turn back
     // is decided once its wait is over.
     if (right_moved_) update_aim();
-    else if ((left_moved_ || released_ || reversing_) && directional_active()) update_move();
+    else if ((roll_read || left_moved_ || released_ || reversing_) && directional_active()) update_move();
     left_moved_ = right_moved_ = false;
 }
 
@@ -521,7 +589,7 @@ std::vector<KeyEvent> Gamepad::take_keys() {
 }
 
 void Gamepad::mouse_motion(double seconds, int* dx, int* dy) {
-    if (aim_directional_active()) {
+    if (aim_directional_active() || spider_control_) {
         *dx = *dy = 0;
         rem_x_ = rem_y_ = 0;
         return;

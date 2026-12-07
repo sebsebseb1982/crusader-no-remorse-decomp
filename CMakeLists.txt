@@ -203,7 +203,7 @@ else()
 endif()
 
 # The game without platform code (testable headless), and its executable.
-add_library(crusader_game src/game/game.cpp)
+add_library(crusader_game src/game/game.cpp src/game/walk_interpolation.cpp src/game/voxel_silencer.cpp)
 target_link_libraries(crusader_game PUBLIC crusader_engine crusader_editor_core)
 
 # Set by the release pipeline (semantic version, without the leading "v").

@@ -65,6 +65,7 @@ public:
     void set_runs_at_any_level(bool v) { any_level_ = v; }
 
     bool sleeping() const { return sleeping_; }
+    std::uint32_t sleep_until() const { return sleep_until_; }
     // Sleeps for `ticks` kernel ticks (60 per second).
     void sleep(std::uint32_t ticks);
 

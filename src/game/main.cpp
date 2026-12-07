@@ -452,6 +452,9 @@ int main(int argc, char** argv) {
     bool walk = false, fire = false, menu = false, menu_load = false, menu_credits = false, menu_options = false, menu_gamepad = false, menu_display = false,
          menu_new = false, menu_no_limit = false, menu_news = false;
     bool offline = false, online_ask = false;
+    bool walk_interpolation = false;
+    std::filesystem::path voxel_model;
+    bool check_walk_interpolation = false;
 #ifdef __ANDROID__
     offline = true;
 #endif
@@ -514,6 +517,9 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--menu-no-limit") == 0) menu = menu_no_limit = true;
         else if (std::strcmp(argv[i], "--menu-news") == 0) menu = menu_news = true;
         else if (std::strcmp(argv[i], "--offline") == 0) offline = true;
+        else if (std::strcmp(argv[i], "--voxel-silencer") == 0 && i + 1 < argc) voxel_model = argv[++i];
+        else if (std::strcmp(argv[i], "--walk-interpolation") == 0) walk_interpolation = true;
+        else if (std::strcmp(argv[i], "--check-walk-interpolation") == 0) check_walk_interpolation = true;
         else if (std::strcmp(argv[i], "--check-online") == 0) return check_online();
         else if (std::strcmp(argv[i], "--online-from") == 0 && i + 1 < argc) online_from = argv[++i];
         else if (std::strcmp(argv[i], "--port-version") == 0 && i + 1 < argc) port_version = argv[++i];
@@ -601,6 +607,9 @@ int main(int argc, char** argv) {
             ~SdlQuitLast() { SDL_Quit(); }
         } sdl_quit_last;
         Game game(data, {}, mod);
+        game.set_walk_interpolation(walk_interpolation);
+        if (!voxel_model.empty()) game.load_voxel_silencer(voxel_model);
+        if (check_walk_interpolation) return game.check_walk_interpolation() ? 0 : 1;
         game.set_port_version(port_version);
         // The online news and update notice (port addition): in play, from
         // the network once the player agreed; --online-from reads files.
@@ -885,6 +894,8 @@ int main(int argc, char** argv) {
 #endif
         bool running = true;
         while (running) {
+            const bool voxel_mode = game.voxel_mode_enabled();
+            gamepad.set_roll_combo(voxel_mode && game.roll_combo_available());
             SDL_Event ev;
             while (SDL_PollEvent(&ev)) {
                 remap.set_play(game.mouse_in_play());
@@ -1001,20 +1012,29 @@ int main(int argc, char** argv) {
             }
 #endif
             // The controller: A/B confirm/cancel in menus, its stick moves the mouse.
+            const bool spider = voxel_mode && game.spider_control_active();
+            const bool steer_player = voxel_mode && !spider && game.world().state.controlled_npc == 1;
+            gamepad.set_free_movement(steer_player);
             gamepad.update(SDL_GetTicks());  // the sticks, now that both axes of each are in
             gamepad.set_menu(!game.mouse_in_play());
             gamepad.set_capture(game.waiting_for_pad());
-            gamepad.set_directional(game.config().directional_move);
-            gamepad.set_directional_aim(game.config().directional_aim);
+            gamepad.set_directional(!spider && (steer_player || game.config().directional_move));
+            gamepad.set_directional_aim(!spider && (steer_player || game.config().directional_aim));
+            gamepad.set_spider_control(spider && game.mouse_in_play());
             gamepad.set_weapon_out(game.weapon_out());
             double aim_deg = 0;
             const bool aim_pushed = gamepad.aim_stick(&aim_deg);  // (argument order is unspecified)
             game.set_aim_stick(aim_pushed, aim_deg);
+            double move_deg = 0;
+            std::uint8_t move_key = 0;
+            const bool move_pushed = steer_player && gamepad.move_stick(&move_deg, &move_key);
+            game.set_move_stick(move_pushed, move_deg, move_key);
             for (int b : gamepad.take_captured()) game.pad_button(b);
             for (const KeyEvent& k : gamepad.take_keys()) {
                 if (pad_debug) std::printf("[key] pad %02x%s %s\n", k.scancode, k.extended ? " ext" : "", k.pressed ? "down" : "up");
                 game.key(k.scancode, k.extended, k.pressed, k.flags, k.ascii);
             }
+            game.update_roll_input(gamepad.roll_mode_held(), gamepad.take_roll_direction());
             if (int dx, dy; (gamepad.mouse_motion(seconds, &dx, &dy), dx || dy)) {
                 game.mouse_move(game.cursor().x() + dx, game.cursor().y() + dy);
             }

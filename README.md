@@ -35,6 +35,7 @@ This repository contains **no game files**: you need your own copy of the origin
   - Smoothing: the picture is stretched to the window with bilinear filtering (soft pixels, like DOSBox's `output=opengl`) instead of sharp ones; it shows when the zoom is above ×1 or the 640×480 view fills a bigger window (`smoothscaling=true` in `CRUSADER.CFG`)
   - Autosave: the game saves itself when you pick up a keycard, open a door with a keycard or a code, open a chest with a code, start a level, and after each cutscene of the mission (a floppy disk shows in the corner). It uses its own slot, separate from your saves; load it from the last row of the load screen or press **F6**
   - No Regret moves (front roll, crouched steps): offered when your copy of *Crusader: No Regret* is found (see [No Regret moves](#no-regret-moves-front-roll-crouched-steps))
+  - Voxel Silencer (Game page): generate the voxel library from your copy of the game and enable it here. A gamepad is recommended. See [Silencer voxels](tools/silencer-voxels/README.md).
 - Fullscreen toggle: press **Alt+Enter** at any time to switch between windowed and fullscreen. The game starts the next time in the mode you left it in.
 
 ## No Regret moves (front roll, crouched steps)

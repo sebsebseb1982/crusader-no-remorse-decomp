@@ -84,6 +84,9 @@ void check_config() {
           "config frontroll erased when clear");
     GameConfig no_regret_fresh = GameConfig::parse("irq=7\r\n");
     check(!no_regret_fresh.front_roll && !no_regret_fresh.crouched_steps, "config frontroll/crouchedsteps default off");
+    GameConfig voxels = GameConfig::parse("voxelsilencer=true\r\n");
+    check(voxels.voxel_silencer && !voxels.voxel_library_available, "config voxel mode persists the preference only");
+    check(GameConfig::parse(voxels.text()).voxel_silencer, "config voxel mode round trips");
 
     // "autosave" (port addition): on by default, written only when switched off.
     GameConfig saving = GameConfig::parse("irq=7\r\n");

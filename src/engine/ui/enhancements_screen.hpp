@@ -100,7 +100,7 @@ public:
         // Effects.
         Impact, Blood, Casings, BarrelLeaks, GlassDebris, SceneryDebris, LaserSight, LaserColour,
         // Game.
-        Autosave, FixBugs, Language, Online, Christmas,
+        Autosave, FixBugs, Language, Online, Christmas, VoxelSilencer,
         // Cheats.
         RemainsLoot,
         // No Regret (only offered when No Regret's data is found).

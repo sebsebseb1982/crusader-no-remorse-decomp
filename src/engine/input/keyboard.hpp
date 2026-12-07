@@ -62,10 +62,13 @@ public:
     // (0x096, 10A8:4340) returns it, whatever the keys.
     std::uint16_t held() const { return held_; }
     void set_repeat_delay(std::uint32_t ticks) { repeat_delay_ = ticks; }
+    // A held non-extended key may repeat immediately. Zero clears the override.
+    void set_immediate_repeat(std::uint8_t scancode) { immediate_repeat_ = scancode; }
     // KERNEL.C 33E3 / 1FC1: forgets every key held (and the queue).
     void reset() {
         keys_ = {};
         held_ = 0;
+        immediate_repeat_ = 0;
     }
 
 private:
@@ -81,6 +84,7 @@ private:
     std::uint16_t flags_ = 0;
     std::uint16_t held_ = 0;
     std::uint32_t repeat_delay_ = kRepeatDelay;
+    std::uint8_t immediate_repeat_ = 0;
     Handler handler_;
 };
 

@@ -229,6 +229,17 @@ void test_keyboard_repeat() {
     CHECK(got.size() == 4 && !got[3].pressed && got[3].count == 0 && kb.down(0x48, true) == 0);
     kb.repeat(200);
     CHECK(got.size() == 4);
+
+    kb.set_immediate_repeat(0x48);
+    kb.key(0x48, false, true, 0, 0, 210);
+    kb.key(0x48, true, true, 0, 0, 210);
+    kb.key(0x49, false, true, 0, 0, 210);
+    kb.repeat(211);
+    CHECK(kb.down(0x48, false) == 2);
+    CHECK(kb.down(0x48, true) == 1 && kb.down(0x49, false) == 1);
+    kb.set_immediate_repeat(0);
+    kb.repeat(212);
+    CHECK(kb.down(0x48, false) == 2);
 }
 
 }  // namespace

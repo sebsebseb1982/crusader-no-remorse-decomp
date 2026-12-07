@@ -511,7 +511,7 @@ public:
     // (twelve arrays; free slots keep what they held last) and its lists
     // (map number, fast area, cell heads and counts, free lists, pending
     // stack). Throws if an item has an id past the table.
-    std::vector<std::uint8_t> saved_item_table() const;
+    std::vector<std::uint8_t> saved_item_table(const Item* pose_override = nullptr) const;
     std::vector<std::uint8_t> saved_item_lists() const;
     // Entry 10 (NPC_10f0_00bc): the NPC table as is.
     std::span<const std::uint8_t> npc_table() const { return npcs_; }
@@ -677,6 +677,24 @@ public:
     // line of fire (find_target, designate).
     void set_precise_aim(bool on) { precise_aim_ = on; }
     bool precise_aim() const { return precise_aim_; }
+    void set_free_player_movement(bool enabled) { free_player_movement_ = enabled; }
+    bool free_player_movement() const { return free_player_movement_; }
+    // Transient analogue input and sub-unit motion carried across strides.
+    struct PlayerSteering {
+        float heading;
+        float carry_x = 0;
+        float carry_y = 0;
+    };
+    void set_player_steering(std::optional<float> heading) {
+        if (!heading) player_steering_.reset();
+        else if (player_steering_) player_steering_->heading = *heading;
+        else player_steering_.emplace(PlayerSteering{*heading});
+    }
+    std::optional<PlayerSteering>& player_steering() { return player_steering_; }
+    void set_player_action_heading(std::optional<float> heading) { player_action_heading_ = heading; }
+    std::optional<float> player_action_heading() const { return player_action_heading_; }
+    void set_player_voxel_heading(std::optional<float> heading) { player_voxel_heading_ = heading; }
+    std::optional<float> player_voxel_heading() const { return player_voxel_heading_; }
     // Port addition, the cheat "butin des restes" (death_loot.hpp): an enemy
     // left without a body drops its loot beside its remains.
     void set_remains_loot(bool on) { remains_loot_ = on; }
@@ -877,6 +895,10 @@ private:
     void set_camera_view(std::int32_t x, std::int32_t y, std::int32_t z, int left, int top);
     bool follow_player_ = false;
     bool precise_aim_ = false;
+    bool free_player_movement_ = false;
+    std::optional<PlayerSteering> player_steering_;
+    std::optional<float> player_action_heading_;
+    std::optional<float> player_voxel_heading_;
     bool remains_loot_ = false;
     std::map<ObjId, std::uint16_t> death_loot_;
     bool fix_original_bugs_ = false;

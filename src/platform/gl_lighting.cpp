@@ -103,7 +103,9 @@ const vec3 TO_VIEWER = vec3(0.6124, 0.6124, 0.5);
 const vec3 RIGHT = vec3(0.7071, -0.7071, 0.0);
 const vec3 UP = vec3(-0.3536, -0.3536, 0.8660);
 const vec3 RAY_STEP = vec3(0.5, 0.5, K / 8.0);
-const int SHADOWS = 1, SPRITE_CUT = 2, BUMP = 4, SMOKE = 8;
+const int SHADOWS = 1, SPRITE_CUT = 2, BUMP = 4, SMOKE = 8, SOFT_EDGES = 16;
+// Offsets of 1.5 game pixels (lighting.cpp).
+const vec3 SHADOW_TAP_ACROSS = vec3(3.0, -3.0, 0.0), SHADOW_TAP_DOWN = vec3(6.0, 6.0, 0.0);
 const int TILE = 32, TILE_HEADER = 6;  // LitFrame::kTile, kTileHeader
 const vec3 LIQUID_TINT = vec3(0.35, 1.0, 0.15);
 const float LIQUID_GLOW = 2.0;
@@ -209,9 +211,7 @@ bool boxHides(int bi, vec4 b0, vec4 b1, vec3 o, vec3 dir, vec3 inv) {
     return false;
 }
 
-bool occluded(vec3 p, vec3 n, float self, vec3 lpos, float lowner, int first, int count) {
-    vec3 o = p + n * 3.0;
-    vec3 dir = lpos - o, inv = inverseDir(dir);
+bool occluded(vec3 o, vec3 dir, vec3 inv, float self, float lowner, int first, int count) {
     for (int k = 0; k < count; ++k) {
         int bi = tileAt(first + k);
         vec4 b0 = fetchf(uBoxes, bi * 4), b1 = fetchf(uBoxes, bi * 4 + 1);
@@ -258,8 +258,17 @@ vec3 sampleDir(int k, vec3 o, vec4 L0, vec4 L5, float jitter) {
 float seenShare(vec3 p, vec3 n, float self, int l, vec4 L0, float lowner, int first, int count, float jitter) {
     if (count == 0) return 1.0;
     vec4 L5 = fetchf(uLights, l * 6 + 5);
-    if (L5.x <= 0.0 && L5.y <= 0.0) return occluded(p, n, self, L0.xyz, lowner, first, count) ? 0.0 : 1.0;
     vec3 o = p + n * 3.0;
+    if (L5.x <= 0.0 && L5.y <= 0.0) {
+        vec3 dir = L0.xyz - o, inv = inverseDir(dir);
+        float centre = float(occluded(o, dir, inv, self, lowner, first, count));
+        if ((uFlags & SOFT_EDGES) == 0) return 1.0 - centre;
+        float edges = float(occluded(o + SHADOW_TAP_ACROSS, dir, inv, self, lowner, first, count))
+                    + float(occluded(o - SHADOW_TAP_ACROSS, dir, inv, self, lowner, first, count))
+                    + float(occluded(o + SHADOW_TAP_DOWN, dir, inv, self, lowner, first, count))
+                    + float(occluded(o - SHADOW_TAP_DOWN, dir, inv, self, lowner, first, count));
+        return 1.0 - (4.0 * centre + edges) * 0.125;
+    }
     uint hidden = 0u;  // by bit, the points found hidden
     int nhidden = 0;
     // The first AREA_FIRST points, then the others only where those disagree.
@@ -893,7 +902,8 @@ struct GlLighting::Impl {
         Uniform1i(p.u_width, f.width);
         Uniform1i(p.u_height, f.height);
         Uniform1i(p.u_tiles_x, f.tiles_x);
-        Uniform1i(p.u_flags, (o.shadows ? 1 : 0) | (o.sprite_shadows ? 2 : 0) | (o.bump ? 4 : 0) | (o.smoke ? 8 : 0));
+        Uniform1i(p.u_flags, (o.shadows ? 1 : 0) | (o.sprite_shadows ? 2 : 0) | (o.bump ? 4 : 0) | (o.smoke ? 8 : 0) |
+                                     (o.soft_shadow_edges ? 16 : 0));
         Uniform1f(p.u_ambient, o.ambient);
         Uniform1f(p.u_time, f.time);
         Uniform1i(p.u_half_w, half_w);
