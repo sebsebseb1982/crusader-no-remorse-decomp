@@ -677,7 +677,9 @@ public:
     // line of fire (find_target, designate).
     void set_precise_aim(bool on) { precise_aim_ = on; }
     bool precise_aim() const { return precise_aim_; }
+    // @orig none: analogue movement option
     void set_free_player_movement(bool enabled) { free_player_movement_ = enabled; }
+    // @orig none: analogue movement option
     bool free_player_movement() const { return free_player_movement_; }
     // Transient analogue input and sub-unit motion carried across strides.
     struct PlayerSteering {
@@ -685,15 +687,21 @@ public:
         float carry_x = 0;
         float carry_y = 0;
     };
+    // @orig none: analogue movement input
     void set_player_steering(std::optional<float> heading) {
         if (!heading) player_steering_.reset();
         else if (player_steering_) player_steering_->heading = *heading;
         else player_steering_.emplace(PlayerSteering{*heading});
     }
+    // @orig none: analogue movement input
     std::optional<PlayerSteering>& player_steering() { return player_steering_; }
+    // @orig none: analogue action heading
     void set_player_action_heading(std::optional<float> heading) { player_action_heading_ = heading; }
+    // @orig none: analogue action heading
     std::optional<float> player_action_heading() const { return player_action_heading_; }
+    // @orig none: voxel heading for death poses
     void set_player_voxel_heading(std::optional<float> heading) { player_voxel_heading_ = heading; }
+    // @orig none: voxel heading for death poses
     std::optional<float> player_voxel_heading() const { return player_voxel_heading_; }
     // Port addition, the cheat "butin des restes" (death_loot.hpp): an enemy
     // left without a body drops its loot beside its remains.

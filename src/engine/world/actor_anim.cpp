@@ -36,6 +36,7 @@ bool is_roll(const World& world, ObjId actor, std::uint16_t action) {
     if (action == 0x17 || action == 0x18 || action == 0x3D || action == 0x3E) return true;
     return (action == 0x35 || action == 0x1B) && is_no_regret_move(world, actor, action);
 }
+// @orig none: analogue movement
 SweepResult slide_along_wall(const World& world, const Item& item, const World::Point& start,
                              const World::Point& target, SweepResult blocked) {
     if (start.z != target.z || blocked.off_map) return blocked;
@@ -84,6 +85,7 @@ bool tested_at_start(const World& world, ObjId actor, std::uint16_t action) {
 
 }  // namespace
 
+// @orig none: analogue movement
 bool forward_locomotion(std::uint16_t action) {
     switch (action) {
         case 1: case 3: case 0x22: case 0x23: case 0x26: case 0x30: case 0x31: return true;
@@ -91,16 +93,19 @@ bool forward_locomotion(std::uint16_t action) {
     }
 }
 
+// @orig none: analogue movement
 bool holstering(std::uint16_t action) {
     return action == static_cast<std::uint16_t>(ActorAction::kHolsterPistol) ||
            action == static_cast<std::uint16_t>(ActorAction::kHolsterLongGun);
 }
 
+// @orig none: analogue movement
 bool is_roll(std::uint16_t action) {
     return action == NoRegretMoves::kFrontRoll ||
            action == 0x17 || action == 0x18 || action == 0x3D || action == 0x3E;
 }
 
+// @orig none: analogue movement
 bool carries_player_heading(std::uint16_t action) {
     return is_roll(action) || holstering(action) || action == 0x28 ||
            action == static_cast<std::uint16_t>(ActorAction::kRiseFromKneeling) ||
@@ -267,7 +272,8 @@ const AnimAction* ActorAnimProcess::start() {
     const int prior_direction = world_.npc_direction(owner()) & 15;
     const bool starts_facing_current = dir_ == kDirCurrent || dir_ == prior_direction;
     set_direction(dir_);
-    if (!steering_ && owner() == 1 && world_.state.controlled_npc == 1 && carries_player_heading(action_)) {
+    if (!steering_ && world_.free_player_movement() && owner() == 1 && world_.state.controlled_npc == 1 &&
+        carries_player_heading(action_)) {
         if (const auto heading = world_.player_action_heading()) {
             const float angle = starts_facing_current ? *heading
                 : float(dir_) + std::remainder(*heading - float(prior_direction), 16.0f);
@@ -671,34 +677,6 @@ void set_pose(World& w, const AnimDat& anims, ObjId id, std::uint16_t action) {
     r[npc::kAnimFrame] = 0;
 }
 
-// A drawing hint for the last tick of a two-tick walk frame. The regular
-// step still decides what happens at the next tick, including collisions.
-const AnimFrame* ActorAnimProcess::walk_render_target() const {
-    if (!started_ || !sleeping() || suspended() || sleep_until() - kernel().ticks() != 1u ||
-        action_ != static_cast<std::uint16_t>(ActorAction::kWalk)) return nullptr;
-    const Item* item = world_.get(owner());
-    const auto r = world_.npc_record(owner());
-    if (!item || r.empty() || r[npc::kAnimFlags] & 0x02 || skips_frames(world_, owner(), *item)) return nullptr;
-
-    const AnimAction* a = anims_.action(item->shape, action_);
-    if (!a || a->ticks_per_frame() != 2 || a->directions() != 8 || !a->looping()) return nullptr;
-    const std::size_t index = r[npc::kAnimFrame];
-    const AnimFrame* current = a->frame(dir_, index);
-    if (!current || current->frame != item->frame ||
-        current->mirrored != bool(item->flags & kItemFlipped)) return nullptr;
-
-    std::size_t next = index + 1;
-    const auto count = a->frame_count();
-    const bool second_half = r[npc::kAnimFlags] & 0x04;
-    if (second_half && next == count / 2) return nullptr;
-    if (!second_half && (a->flags() & 0x04) && next == count - 1) {
-        const auto* queued = next_queued();
-        if (!queued || queued->action() != action_ || queued->direction() != dir_) return nullptr;
-    }
-    if (second_half && next == count) next = (a->flags() & 0x04) ? 1 : 0;
-    return a->frame(dir_, next);
-}
-
 bool actor_busy(const Kernel& kernel, ObjId actor) {
     return kernel.count_processes(actor, ActorAnimProcess::kType) != 0;
 }
@@ -760,6 +738,7 @@ namespace {
 // make NPC shots less accurate for a while (see GameState::player_moved_at).
 // @orig 10F0:0245
 void note_player_movement(World& world, std::uint16_t action, std::uint32_t now) {
+    if (action == 0x05 && !world.free_player_movement()) return;
     std::uint32_t window = 0;
     std::uint16_t accuracy = 0;
     switch (action) {

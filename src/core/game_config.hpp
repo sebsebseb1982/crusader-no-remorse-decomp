@@ -52,6 +52,7 @@ public:
     bool crouched_steps = false;
     // "voxelsilencer" enables the locally generated Silencer library.
     bool voxel_silencer = false;
+    bool analogue_movement = false;
     bool voxel_library_available = false;  // session state, never stored
     // Port addition, kept as written (the port never writes it): "noregret",
     // the No Regret install folder or CD image to take the moves from, before

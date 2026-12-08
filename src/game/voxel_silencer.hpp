@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "core/shape.hpp"
 
@@ -17,6 +17,7 @@ public:
     static constexpr std::uint16_t kMissingPose = 0xffff;
     static constexpr std::size_t kActionCount = 64;
     void load(const std::filesystem::path& file);
+    // @orig none: voxel library
     std::size_t pose_count() const { return poses_.size(); }
     std::span<const std::uint16_t> clip(std::uint16_t action) const;
     // Yaw is in game direction units, with 16 units per turn.

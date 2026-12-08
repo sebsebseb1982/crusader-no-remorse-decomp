@@ -43,7 +43,6 @@
 #include <cctype>
 #include <cmath>
 #include <numbers>
-#include <cstdio>
 #include <ctime>
 #include <fstream>
 #include <iterator>
@@ -707,6 +706,7 @@ void Game::key(std::uint8_t scancode, bool extended, bool pressed, std::uint16_t
 
 namespace {
 
+// @orig none: analogue movement
 float heading_from_screen(double screen_deg) {
     // Inverse of the isometric ground projection, screen +y is up here.
     const double radians = screen_deg * (std::numbers::pi / 180.0);
@@ -717,11 +717,22 @@ float heading_from_screen(double screen_deg) {
 
 }  // namespace
 
+// @orig none: analogue movement
 void Game::set_free_movement(bool enabled) {
     free_movement_ = enabled;
     world_->set_free_player_movement(enabled);
+    player_heading_valid_ = false;
+    pending_roll_direction_.reset();
+    last_stick_heading_.reset();
+    relative_heading_.reset();
+    if (!enabled) {
+        keyboard_.set_immediate_repeat(0);
+        world_->set_player_steering(std::nullopt);
+        world_->set_player_action_heading(std::nullopt);
+    }
 }
 
+// @orig none: analogue movement
 void Game::set_move_stick(bool active, double screen_deg, std::uint8_t scancode) {
     move_stick_heading_ = active ? std::optional<float>(heading_from_screen(screen_deg)) : std::nullopt;
     // Crossing a stick sector changes the synthesized keypad key. Let it
@@ -730,11 +741,13 @@ void Game::set_move_stick(bool active, double screen_deg, std::uint8_t scancode)
     if (active) relative_heading_.reset();
 }
 
+// @orig none: analogue movement
 bool Game::roll_combo_available() const {
     return free_movement_ && no_regret_moves_.installed() && world_ && world_->state.controlled_npc == 1 &&
            is_no_regret_move(*world_, 1, NoRegretMoves::kFrontRoll);
 }
 
+// @orig none: analogue movement
 void Game::update_roll_input(bool held, std::optional<double> direction) {
     if (direction) pending_roll_direction_ = direction;
     if (!pending_roll_direction_) return;
@@ -776,11 +789,12 @@ void Game::update_roll_input(bool held, std::optional<double> direction) {
     }
 }
 
+// @orig none: analogue movement
 bool Game::spider_control_active() const {
     if (world_->state.controlled_npc != 1) return false;
     constexpr std::uint16_t spider = 0x560;  // CRU_SPID
-    const auto deploy = usecode_.event_offset(spider, 1);
-    const auto steer = usecode_.event_offset(spider, 0x20);
+    const auto deploy = static_cast<std::uint16_t>(usecode_.event_offset(spider, 1));
+    const auto steer = static_cast<std::uint16_t>(usecode_.event_offset(spider, 0x20));
     bool active = false;
     kernel_->for_each_process([&](const Process& process) {
         const auto* script = dynamic_cast<const UCProcess*>(&process);
@@ -790,6 +804,7 @@ bool Game::spider_control_active() const {
     return active;
 }
 
+// @orig none: analogue movement
 void Game::handle_control_key(const GameKeyEvent& event) {
     if (free_movement_ && spider_control_active()) {
         // CRU_SPID reads the crouching Silencer's aim. Let the original
@@ -806,6 +821,7 @@ void Game::handle_control_key(const GameKeyEvent& event) {
     if (!prepare_player_locomotion(event) && !turn_player_freely(event)) combat_->handle_key(event);
 }
 
+// @orig none: analogue movement
 bool Game::prepare_player_locomotion(const GameKeyEvent& event) {
     if (!free_movement_ || !player_may_act(*world_) || (event.flags & (kCtrl | kAlt))) return false;
     // Up walks in the current direction. The unmodified keypad directions
@@ -846,6 +862,7 @@ bool Game::prepare_player_locomotion(const GameKeyEvent& event) {
     return false;
 }
 
+// @orig none: analogue movement
 std::optional<float> Game::player_aim_heading() const {
     const auto& aim = world_->state.aim;
     if (aim.active && aim.angle >= 0 && aim.angle <= 360 && in_combat(*world_, 1))
@@ -854,6 +871,7 @@ std::optional<float> Game::player_aim_heading() const {
     return std::nullopt;
 }
 
+// @orig none: analogue movement
 bool Game::turn_player_freely(const GameKeyEvent& event) {
     if (!free_movement_ || !event.pressed || !event.extended ||
         (event.scancode != 0x4B && event.scancode != 0x4D) || (event.flags & (kCtrl | kAlt)) ||
@@ -1158,7 +1176,7 @@ void Game::save_game(int slot) {
     auto npc_table = world_->npc_table();
     std::vector<std::uint8_t> saved_npcs;
     constexpr auto roll = NoRegretMoves::kFrontRoll;
-    if (roll_combo_available() && world_->npc_word(1, npc::kLastAnim) == roll) {
+    if (no_regret_moves_.installed() && world_->npc_word(1, npc::kLastAnim) == roll) {
         const auto* item = world_->get(1);
         const auto kneel = remap_action(*world_, 1, static_cast<std::uint16_t>(ActorAction::kKneelingPistol));
         const auto* stance = anims_.action(1, kneel);
@@ -1483,7 +1501,7 @@ void Game::update(std::uint32_t elapsed_us) {
         laser_sight_.set_colour(laser_colour(config_.laser_colour));
         laser_sight_.update(laser, elapsed_us / 1e6);
     }
-    const bool can_steer = !spider && !modal() && !movie_ && world_->state.controlled_npc == 1 &&
+    const bool can_steer = free_movement_ && !spider && !modal() && !movie_ && world_->state.controlled_npc == 1 &&
                            !world_->state.avatar_in_stasis && !world_->is_dead(1);
     const auto aim_heading = can_steer ? player_aim_heading() : std::nullopt;
     if (aim_heading || (world_->npc_direction(1) & 15) != relative_direction_) relative_heading_.reset();
@@ -2630,7 +2648,7 @@ void Game::set_lighting_gpu(LightingGpu* gpu) {
     if (lighting_) lighting_->set_gpu(gpu);
 }
 
-// @orig none: port lighting
+// @orig none: voxel rendering
 void Game::load_voxel_silencer(const std::filesystem::path& path) {
     voxel_silencer_.load(path);
     config_.voxel_library_available = true;
@@ -2638,7 +2656,9 @@ void Game::load_voxel_silencer(const std::filesystem::path& path) {
     apply_voxel_config();
 }
 
+// @orig none: voxel rendering
 void Game::apply_voxel_config() {
+    if (free_movement_ != config_.analogue_movement) set_free_movement(config_.analogue_movement);
     const bool enabled = config_.voxel_silencer && config_.voxel_library_available;
     if (enabled == voxel_enabled_) return;
     if (enabled && voxel_silencer_.pose_count() == 0) {
@@ -2651,13 +2671,13 @@ void Game::apply_voxel_config() {
         }
     }
     voxel_enabled_ = enabled;
-    player_heading_valid_ = false;
-    pending_roll_direction_.reset();
-    last_stick_heading_.reset();
-    relative_heading_.reset();
-    set_free_movement(enabled);
+    if (!free_movement_) {
+        player_heading_valid_ = false;
+        last_stick_heading_.reset();
+    }
 }
 
+// @orig none: voxel rendering
 bool Game::draw_voxel_silencer(std::vector<DrawItem>& list) {
     const bool was_visible = std::exchange(voxel_was_visible_, false);
     world_->set_player_voxel_heading(std::nullopt);
@@ -2739,6 +2759,7 @@ struct WeaponAnchor {
     bool touches_body;
 };
 
+// @orig none: voxel rendering
 WeaponAnchor weapon_anchor(const WeaponOverlay::Piece& piece, const ShapeFrame& gun,
                            const ShapeFrame& body, bool mirrored) {
     int sum_x = 0, sum_y = 0, weight = 0;
@@ -2771,12 +2792,14 @@ WeaponAnchor weapon_anchor(const WeaponOverlay::Piece& piece, const ShapeFrame& 
 
 }  // namespace
 
+// @orig none: voxel rendering
 void Game::draw_player_weapon(Surface8& surface, const DrawItem& player) {
     if (player.item->id != 1 || player.item->shape != 1) return;
     const auto record = world_->npc_record(1);
     if (record.empty()) return;
     const auto action = voxel_was_visible_ ? voxel_action_ : world_->npc_word(1, npc::kLastAnim);
-    if (!in_combat(*world_, 1) && !holstering(action)) return;
+    const bool holster = action == 0x0B || ((voxel_was_visible_ || free_movement_) && action == 0x10);
+    if (!in_combat(*world_, 1) && !holster) return;
     const auto* weapon = world_->get(world_->active_weapon(1));
     const auto* header = anims_.action(1, action);
     if (!weapon || !header) return;
@@ -2785,7 +2808,7 @@ void Game::draw_player_weapon(Surface8& surface, const DrawItem& player) {
         return weapon_overlay_.piece(weapon->shape, action, *header, direction, static_cast<int>(index));
     };
     const auto overlay = [&](const std::optional<WeaponOverlay::Piece>& piece) -> const ShapeFrame* {
-        if (!piece || piece->shape == 0) return nullptr;
+        if (!piece || (piece->shape == 0 && piece->frame == 0)) return nullptr;
         const auto* shape = shapes_.get(piece->shape);
         if (!shape || piece->frame >= shape->frames().size()) return nullptr;
         const auto& frame = shape->frames()[piece->frame];
@@ -2842,6 +2865,7 @@ void Game::draw_player_weapon(Surface8& surface, const DrawItem& player) {
     gun_tip_ = drawn_gun_tip(*frame, player.sx + dx, player.sy + dy);
 }
 
+// @orig none: voxel rendering
 void Game::update_player_heading() {
     const float elapsed = std::exchange(player_heading_elapsed_, 0.0f);
     const int direction = world_->npc_direction(1) & 15;
@@ -2913,51 +2937,7 @@ void Game::update_player_heading() {
     }
 }
 
-bool Game::check_walk_interpolation() {
-    constexpr std::array directions{"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
-    const Shape* shape = shapes_.get(1);
-    const AnimAction* walk = anims_.action(1, static_cast<std::uint16_t>(ActorAction::kWalk));
-    if (!shape || !walk || walk->directions() != directions.size() || walk->frame_count() < 2) return false;
-    int total = 0;
-    for (std::size_t dir = 0; dir < directions.size(); ++dir) {
-        int built = 0;
-        for (std::size_t i = 0; i < walk->frame_count(); ++i) {
-            const std::size_t following = i + 1 < walk->frame_count() ? i + 1 : (walk->flags() & 4 ? 1 : 0);
-            const AnimFrame* a = walk->frame(static_cast<int>(2 * dir), i);
-            const AnimFrame* b = walk->frame(static_cast<int>(2 * dir), following);
-            if (!a || !b) return false;
-            if (a->frame == b->frame && a->mirrored == b->mirrored) continue;
-            const auto* frame = walk_interpolation_.midpoint(a->frame, a->mirrored, b->frame, b->mirrored,
-                                                               *shape, world_->state.game_palette);
-            if (!frame || !frame->runs_match_width()) {
-                std::fprintf(stderr, "%s step %zu: malformed interpolation between source frames %u and %u\n",
-                             directions[dir], i, a->frame, b->frame);
-                return false;
-            }
-            const auto opaque = [](const ShapeFrame& sprite) {
-                int count = 0;
-                for (int y = 0; y < sprite.height; ++y) {
-                    for (int x = 0; x < sprite.width; ++x) count += sprite.pixel(x, y) >= 0;
-                }
-                return count;
-            };
-            const int base = (opaque(shape->frames()[a->frame]) + opaque(shape->frames()[b->frame])) / 2;
-            const int middle = opaque(*frame);
-            if (middle < base * .65 || middle > base * 1.35) {
-                std::fprintf(stderr, "%s step %zu: intermediate silhouette area %d, expected about %d\n",
-                             directions[dir], i, middle, base);
-                return false;
-            }
-            ++built;
-        }
-        if (built == 0) return false;
-        total += built;
-        std::printf("  %s: %d interpolated poses checked\n", directions[dir], built);
-    }
-    std::printf("Walk interpolation: %d valid midpoints in all eight directions\n", total);
-    return true;
-}
-
+// @orig none: port lighting
 bool Game::render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb) {
     if (!config_.lighting || original_view_ || !lighting_ || !lighting_->captured()) return false;
     argb.resize(screen.pixels.size());
@@ -2970,8 +2950,7 @@ bool Game::render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb) 
         extra.insert(extra.end(), fires.begin(), fires.end());
     }
     LightingOptions options = lighting_options(config_);
-    options.soft_shadow_edges = free_movement_;
-    if (voxel_enabled_ && player_heading_valid_) options.player_lamp_heading = player_heading_;
+    if ((voxel_enabled_ || free_movement_) && player_heading_valid_) options.player_lamp_heading = player_heading_;
     options.christmas_rockets = christmas_on();
     // Port addition: the fireworks light what is round them.
     if (christmas_rockets_.active()) {
@@ -3191,32 +3170,8 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     // Port addition (the Christmas mode): the rockets in flight are baubles,
     // the energy shots candy canes.
     if (christmas_on()) christmas_rockets_.dress(list, world_->state.game_palette, kernel_->ticks());
-    if (voxel_enabled_) update_player_heading();
-    if (!draw_voxel_silencer(list) && enhanced && walk_interpolation_enabled_ && s.controlled_npc == 1 && !world_->is_dead(1) &&
-        !modal() && !movie_) {
-        const auto* anim = current_anim(*kernel_, s.controlled_npc);
-        const auto* next = anim ? anim->walk_render_target() : nullptr;
-        if (next) {
-            const auto player = std::find_if(list.begin(), list.end(), [&s](const DrawItem& d) {
-                return d.item->id == s.controlled_npc && d.item->shape == 1;
-            });
-            if (player != list.end()) {
-                if (const Shape* shape = shapes_.get(1)) {
-                    if (const auto* frame = walk_interpolation_.midpoint(
-                            player->item->frame, player->mirrored, next->frame, next->mirrored,
-                            *shape, s.game_palette)) {
-                        player->frame = frame;
-                        player->mirrored = false;
-                        player->left = player->sx - frame->xoff;
-                        player->top = player->sy - frame->yoff;
-                        player->right = player->left + frame->width;
-                        player->bottom = player->top + frame->height;
-                        ++walk_interpolation_draws_;
-                    }
-                }
-            }
-        }
-    }
+    if (voxel_enabled_ || free_movement_) update_player_heading();
+    draw_voxel_silencer(list);
 
     // Port addition: the impact and blood marks and the casings on the
     // floor, over each item just drawn; the casings in flight after their

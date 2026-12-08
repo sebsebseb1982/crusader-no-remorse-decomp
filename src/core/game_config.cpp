@@ -55,7 +55,7 @@ constexpr std::string_view kEnhancementKeys[] = {
     "drawonaim", "preciseaim", "togglerun", "impactmarks", "bloodmarks", "goremode", "casings",
     "barrelleaks", "glassdebris", "scenerydebris", "lasersight", "lasercolor", "remainsloot", "language",
     "fixoriginalbugs", "vibration", "vibrationintensity", "frontroll", "crouchedsteps", "lightingquality", "christmas",
-    "voxelsilencer"
+    "voxelsilencer", "analoguemovement"
 };
 
 // "lightingquality": low, medium, high (GameConfig::lighting_quality).
@@ -177,6 +177,7 @@ GameConfig GameConfig::parse(std::string_view text) {
         else if (key == "frontroll") c.front_roll = value == "true";
         else if (key == "crouchedsteps") c.crouched_steps = value == "true";
         else if (key == "voxelsilencer") c.voxel_silencer = value == "true";
+        else if (key == "analoguemovement") c.analogue_movement = value == "true";
         else if (key == "noregret") {
             // A path: as written (case, spaces), up to the end of the line.
             std::string_view raw = line.substr(line.find('=') + 1);
@@ -333,6 +334,8 @@ std::string GameConfig::text() const {
     else out.erase("crouchedsteps");
     if (voxel_silencer) out.set("voxelsilencer", "true");
     else out.erase("voxelsilencer");
+    if (analogue_movement) out.set("analoguemovement", "true");
+    else out.erase("analoguemovement");
     if (fullscreen) out.set("fullscreen", "true");
     else out.erase("fullscreen");
     if (!vibration) out.set("vibration", "false");

@@ -2,18 +2,11 @@
 
 from argparse import ArgumentParser
 from contextlib import nullcontext
-from multiprocessing import freeze_support
 from pathlib import Path
 from queue import Empty, SimpleQueue
 from tempfile import TemporaryDirectory
 from threading import Thread
 import sys
-import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
-
-import add_forward_roll
-import reconstruct
-import refine_jumps_and_falls
 
 
 INPUT_FILES = ("ANIM.DAT", "GAMEPAL.PAL", "SHAPES.FLX")
@@ -29,12 +22,13 @@ def static_folder(folder):
 
 
 def default_port_data():
-    if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent / "data"
     return Path(__file__).resolve().parents[2] / "data"
 
 
 def generate(remorse, regret, port_data, report):
+    import reconstruct
+    import refine_jumps_and_falls
+
     source = str(static_folder(remorse))
     optional_source = str(static_folder(regret)) if regret is not None else None
     output = port_data / "voxels"
@@ -49,6 +43,8 @@ def generate(remorse, regret, port_data, report):
         report("Refining jump and fall poses", flush=True)
         refine_jumps_and_falls.main([source, library, folder], report)
         if optional_source is not None:
+            import add_forward_roll
+
             report("Adding No Regret's forward roll", flush=True)
             add_forward_roll.main([source, optional_source, library, folder], report)
         for file in work.rglob("*"):
@@ -60,6 +56,9 @@ def generate(remorse, regret, port_data, report):
 
 
 def run_window():
+    import tkinter as tk
+    from tkinter import filedialog, messagebox, ttk
+
     root = tk.Tk()
     root.title(TITLE)
     frame = ttk.Frame(root, padding=18)
@@ -153,7 +152,7 @@ def run_cli(argv):
     parser.add_argument("remorse", type=Path)
     parser.add_argument("--regret", type=Path)
     parser.add_argument("--port-data", type=Path, default=default_port_data())
-    parser.add_argument("--log", type=Path, help="Write progress to this file when using the Windows executable")
+    parser.add_argument("--log", type=Path, help="Write progress to this file")
     args = parser.parse_args(argv)
     with args.log.open("w", encoding="utf-8") if args.log else nullcontext(sys.stdout) as stream:
         def report(message, *, flush=False):
@@ -169,7 +168,6 @@ def run_cli(argv):
 
 
 if __name__ == "__main__":
-    freeze_support()
     if len(sys.argv) > 1:
         sys.exit(run_cli(sys.argv[1:]))
     run_window()

@@ -1,4 +1,4 @@
-﻿#include "game/voxel_silencer.hpp"
+#include "game/voxel_silencer.hpp"
 
 #include "core/bytes.hpp"
 #include "core/flex.hpp"
@@ -20,11 +20,13 @@ constexpr std::array<Vector, 6> kNormal{{
 constexpr std::array<int, 4> kU{-1, 1, 1, -1};
 constexpr std::array<int, 4> kV{-1, -1, 1, 1};
 
+// @orig none: voxel rendering
 float dot(const Vector& a, const Vector& b) {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 }  // namespace
 
+// @orig none: voxel rendering
 void VoxelSilencer::load(const std::filesystem::path& file) {
     const auto bytes = read_file(file);
     const auto header = bytes.size() >= 24 ? std::string(bytes.begin(), bytes.begin() + 4) : "";
@@ -36,13 +38,13 @@ void VoxelSilencer::load(const std::filesystem::path& file) {
     const bool library = mirrored_poses || header == "SVX4";
     const bool refined = header != "SVX2";
     const auto height_bias = refined && !library ? std::bit_cast<std::int16_t>(read_u16(bytes, 6)) : std::int16_t{0};
-    pitch_ = std::bit_cast<float>(read_u32(bytes, 8));
-    shift_x_ = std::bit_cast<float>(read_u32(bytes, 12));
-    shift_y_ = std::bit_cast<float>(read_u32(bytes, 16));
-    step_ = std::bit_cast<float>(read_u32(bytes, 20));
+    const float pitch = std::bit_cast<float>(read_u32(bytes, 8));
+    const float shift_x = std::bit_cast<float>(read_u32(bytes, 12));
+    const float shift_y = std::bit_cast<float>(read_u32(bytes, 16));
+    const float step = std::bit_cast<float>(read_u32(bytes, 20));
     if (count == 0 || count > 1024 || std::abs(height_bias) > 128 ||
-        !(pitch_ > 0 && pitch_ < 1.5f) || !(step_ > 0 && step_ <= 2) ||
-        !(std::abs(shift_x_) < 40 && std::abs(shift_y_) < 40)) {
+        !(pitch > 0 && pitch < 1.5f) || !(step > 0 && step <= 2) ||
+        !(std::abs(shift_x) < 40 && std::abs(shift_y) < 40)) {
         throw std::runtime_error("unsupported Silencer voxel projection");
     }
     std::vector<Pose> poses;
@@ -112,6 +114,10 @@ void VoxelSilencer::load(const std::filesystem::path& file) {
         for (std::uint16_t pose = 1; pose < count; ++pose) clips[1].push_back(pose);
     }
     if (pos != bytes.size()) throw std::runtime_error("unexpected data after Silencer voxel model");
+    pitch_ = pitch;
+    shift_x_ = shift_x;
+    shift_y_ = shift_y;
+    step_ = step;
     poses_ = std::move(poses);
     clips_ = std::move(clips);
     rendered_pose_.reset();
@@ -123,11 +129,13 @@ void VoxelSilencer::load(const std::filesystem::path& file) {
     frame_.live_pixels = pixels_;
 }
 
+// @orig none: voxel rendering
 std::span<const std::uint16_t> VoxelSilencer::clip(std::uint16_t action) const {
     if (action >= clips_.size()) return {};
     return clips_[action];
 }
 
+// @orig none: voxel rendering
 const ShapeFrame& VoxelSilencer::render(std::size_t pose_index, float yaw, bool source_mirrored) {
     const auto& pose = poses_.at(pose_index);
     const bool mirrored = source_mirrored && pose.mirrored_views != 0;
@@ -177,9 +185,11 @@ const ShapeFrame& VoxelSilencer::render(std::size_t pose_index, float yaw, bool 
     rendered_pose_ = pose_index;
     rendered_yaw_ = yaw;
     rendered_mirrored_ = mirrored;
+    ++frame_.live_revision;
     return frame_;
 }
 
+// @orig none: voxel rendering
 void VoxelSilencer::triangle(Point a, Point b, Point c, std::uint8_t color) {
     auto edge = [](Point first, Point second, float x, float y) {
         return (second.x - first.x) * (y - first.y) - (second.y - first.y) * (x - first.x);

@@ -268,6 +268,7 @@ void Gamepad::set_directional_aim(bool on) {
     sync_right_stick();
 }
 
+// @orig none: analogue movement
 void Gamepad::set_spider_control(bool on) {
     if (spider_control_ == on) return;
     for (int s = kPadLeftStickUp; s <= kPadRightStickRight; ++s)
@@ -341,6 +342,7 @@ void Gamepad::sync_left_stick() {
 // (past kStickOn) changes the sector of a held key.
 // Free movement accepts a near-full opposite push immediately, while still
 // waiting out weaker rebounds and keeping the old key held until the new press.
+// @orig none: analogue movement
 bool Gamepad::move_stick(double* deg, std::uint8_t* scancode) const {
     if (!directional_active() || move_dir_ < 0 || !move_scancode_ || (weapon_out_ && aim_on_)) return false;
     *deg = stick_deg_;
@@ -548,10 +550,12 @@ std::vector<int> Gamepad::take_captured() {
     return out;
 }
 
+// @orig none: analogue movement
 std::optional<double> Gamepad::take_roll_direction() {
     return std::exchange(roll_direction_, std::nullopt);
 }
 
+// @orig none: analogue movement
 bool Gamepad::update_roll_combo() {
     if (!roll_held_ && !roll_stick_consumed_) return false;
     if (!roll_combo_ || !directional_active()) {

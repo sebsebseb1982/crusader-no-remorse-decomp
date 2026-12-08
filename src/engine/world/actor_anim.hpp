@@ -85,9 +85,11 @@ public:
 
     std::uint16_t action() const { return action_; }
     int direction() const { return dir_; }
+    // @orig none: analogue action heading
     std::optional<float> locked_heading() const {
         return steering_ ? std::optional<float>(steering_->heading) : std::nullopt;
     }
+    // @orig none: analogue action heading
     void lock_heading(float heading) { steering_ = World::PlayerSteering{heading}; }
     Pid previous() const { return previous_; }
     // Changes the direction (ANIMPRIM.C 31DA), also of a running animation.
@@ -95,7 +97,6 @@ public:
     // True when the last step was refused by a collision (+0x3C; the process
     // then fails).
     bool blocked() const { return blocked_; }
-    const AnimFrame* walk_render_target() const;
     // 1158:2E55: a turning animation of the controlled NPC (+0x40), counted
     // in DS:288A; its end lets the aiming mode back (1158:2E66).
     void mark_turning();

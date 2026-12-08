@@ -63,6 +63,7 @@ public:
     std::uint16_t held() const { return held_; }
     void set_repeat_delay(std::uint32_t ticks) { repeat_delay_ = ticks; }
     // A held non-extended key may repeat immediately. Zero clears the override.
+    // @orig none: analogue movement key repeat
     void set_immediate_repeat(std::uint8_t scancode) { immediate_repeat_ = scancode; }
     // KERNEL.C 33E3 / 1FC1: forgets every key held (and the queue).
     void reset() {

@@ -246,7 +246,7 @@ void place_crosshair(World& world, const AnimDat& anims) {
     const auto z = static_cast<std::uint8_t>(world.location(*npc).z + muzzle_height(world, anims, id, dir));
     if (aim.angle > 360) {
         aim.angle = (22 * dir + 5 + 270) % 360;
-        if (const auto heading = world.player_action_heading(); id == 1 && heading)
+        if (const auto heading = world.player_action_heading(); id == 1 && world.free_player_movement() && heading)
             aim.angle = static_cast<int>(std::lround(wrap_degrees(*heading * 22.5 - 90.0))) % 360;
     }
     const TrigTables& trig = world.trig();
@@ -283,7 +283,8 @@ void turn_crosshair(Kernel& kernel, World& world, const AnimDat& anims, std::uin
         // 5 degrees (2 walking only), or half the mouse rate, at most 20.
         const GameState::MouseTurn& mouse = world.state.mouse_turn;
         const int step = mouse.active ? std::min(mouse.rate >> 1, 20) : walk_only ? 2 : 5;
-        if ((scancode == kKeyLeft || scancode == kKeyRight) && aim.angle > 360)
+        const bool analogue = id == 1 && world.free_player_movement();
+        if (analogue && (scancode == kKeyLeft || scancode == kKeyRight) && aim.angle > 360)
             place_crosshair(world, anims);
         if (scancode == kKeyLeft) {
             turned = true;
@@ -293,7 +294,7 @@ void turn_crosshair(Kernel& kernel, World& world, const AnimDat& anims, std::uin
             aim.angle += step;
         }
         if (turned) {
-            aim.angle = (aim.angle % 360 + 360) % 360;
+            if (analogue) aim.angle = (aim.angle % 360 + 360) % 360;
             place_crosshair(world, anims);
             const Item* npc = world.get(id);
             const ScreenSprite* cross = world.state.screen_sprites.get(aim.crosshair);

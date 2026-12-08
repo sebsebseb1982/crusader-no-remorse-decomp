@@ -80,7 +80,7 @@ constexpr Entry kMainEntries[] = {Entry::Controls, Entry::Display, Entry::Effect
                                   Entry::Game,     Entry::Cheats,  Entry::Back};
 constexpr Entry kControlsEntries[] = {Entry::Keyboard,   Entry::Pad,         Entry::Directional, Entry::Aim,
                                       Entry::Draw,       Entry::PreciseAim,  Entry::Run,
-                                      Entry::Vibration,  Entry::VibrationIntensity, Entry::Back};
+                                      Entry::Vibration,  Entry::VibrationIntensity, Entry::AnalogueMovement, Entry::Back};
 constexpr Entry kDisplayEntries[] = {Entry::Native,     Entry::Zoom,          Entry::Smooth,  Entry::Follow,
                                      Entry::Lighting,   Entry::LightingQuality, Entry::Smoke, Entry::Flashlight,
                                      Entry::CeilingLights, Entry::Ambient,    Entry::Back};
@@ -290,6 +290,10 @@ void EnhancementsScreen::draw(Surface8& screen) const {
             name = tr("3D LIGHTING");
             on = config_->lighting;
             break;
+        case Entry::AnalogueMovement:
+            name = tr("ANALOGUE MOVEMENT");
+            on = config_->analogue_movement;
+            break;
         case Entry::VoxelSilencer:
             name = tr("VOXEL SILENCER");
             on = config_->voxel_silencer;
@@ -403,6 +407,11 @@ void EnhancementsScreen::draw(Surface8& screen) const {
         print_tinted(screen, *fonts_, (screen.width - width) / 2,
                      panel_y1 + (language_needs_restart() ? 56 : 30), note, kDimGreen);
     }
+    if (focus_ == row_of(Entry::AnalogueMovement)) {
+        const std::string note = tr("360 DEGREE MOVEMENT AND WALL SLIDING");
+        const int width = TextWriter(*fonts_, kFont).measure(note).width;
+        print_tinted(screen, *fonts_, (screen.width - width) / 2, panel_y1 + 30, note, kDimGreen);
+    }
     // The No Regret page: the keys of its moves (no_regret_moves.hpp).
     if (page_ == Page::NoRegret) {
         int y = panel_y1 + 30;
@@ -485,6 +494,7 @@ void EnhancementsScreen::activate(int row) {
     case Entry::Smooth: config_->smooth_scaling = !config_->smooth_scaling; break;
     case Entry::Follow: config_->follow_player = !config_->follow_player; break;
     case Entry::Lighting: config_->lighting = !config_->lighting; break;
+    case Entry::AnalogueMovement: config_->analogue_movement = !config_->analogue_movement; break;
     case Entry::VoxelSilencer: config_->voxel_silencer = !config_->voxel_silencer; break;
     case Entry::LightingQuality: config_->lighting_quality = (std::clamp(config_->lighting_quality, 0, 2) + 1) % 3; break;
     case Entry::Smoke: config_->volumetric_smoke = !config_->volumetric_smoke; break;

@@ -51,7 +51,6 @@
 #include "engine/world/render.hpp"
 #include "engine/world/world.hpp"
 #include "engine/world/world_mouse.hpp"
-#include "game/walk_interpolation.hpp"
 #include "game/voxel_silencer.hpp"
 
 #include <cstdint>
@@ -207,14 +206,16 @@ public:
     bool render_christmas(const Surface8& screen, std::vector<std::uint32_t>& argb, bool ready);
     // The GPU that shades the lighting (null: the processor). Kept by the caller.
     void set_lighting_gpu(LightingGpu* gpu);
-    void set_walk_interpolation(bool enabled) { walk_interpolation_enabled_ = enabled; }
-    unsigned walk_interpolation_draws() const { return walk_interpolation_draws_; }
-    bool check_walk_interpolation();
     void load_voxel_silencer(const std::filesystem::path& path);
+    // @orig none: voxel rendering option
     bool voxel_mode_enabled() const { return voxel_enabled_; }
+    // @orig none: analogue movement option
+    bool analogue_movement_enabled() const { return free_movement_; }
     bool roll_combo_available() const;
     void update_roll_input(bool held, std::optional<double> direction);
+    // @orig none: voxel renderer diagnostics
     unsigned voxel_draws() const { return voxel_draws_; }
+    // @orig none: voxel renderer diagnostics
     unsigned voxel_walk_draws() const { return voxel_walk_draws_; }
     // The 3D lighting (null until first switched on), for the tests.
     const WorldLighting* lighting() const { return lighting_.get(); }
@@ -531,9 +532,6 @@ private:
     std::optional<GunTip> gun_tip_;      // port addition (smoke), gun_tip()
     std::optional<GunTip> drawn_gun_tip(const ShapeFrame& weapon, int x, int y) const;
     // Port addition (GameConfig::lighting), made when first switched on.
-    WalkInterpolation walk_interpolation_;
-    bool walk_interpolation_enabled_ = false;
-    unsigned walk_interpolation_draws_ = 0;
     VoxelSilencer voxel_silencer_;
     std::optional<double> pending_roll_direction_;
     bool voxel_enabled_ = false;

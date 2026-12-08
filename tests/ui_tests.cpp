@@ -212,6 +212,10 @@ void test_enhancements_pages() {
         CHECK(s.page() != Page::Main && s.focus() == 0 && s.entries().back() == Entry::Back);
         CHECK(s.entries().size() <= 11 && s.row_rect(static_cast<int>(s.entries().size()) - 1).y1 < 460);
     }
+    choose(screen, Entry::Controls);
+    choose(screen, Entry::AnalogueMovement);
+    CHECK(config.analogue_movement && !config.voxel_silencer);
+    choose(screen, Entry::Back);
     // Effects: both toggles on their own.
     choose(screen, Entry::Effects);
     choose(screen, Entry::Blood);

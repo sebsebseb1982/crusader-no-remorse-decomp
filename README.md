@@ -35,7 +35,8 @@ This repository contains **no game files**: you need your own copy of the origin
   - Smoothing: the picture is stretched to the window with bilinear filtering (soft pixels, like DOSBox's `output=opengl`) instead of sharp ones; it shows when the zoom is above ×1 or the 640×480 view fills a bigger window (`smoothscaling=true` in `CRUSADER.CFG`)
   - Autosave: the game saves itself when you pick up a keycard, open a door with a keycard or a code, open a chest with a code, start a level, and after each cutscene of the mission (a floppy disk shows in the corner). It uses its own slot, separate from your saves; load it from the last row of the load screen or press **F6**
   - No Regret moves (front roll, crouched steps): offered when your copy of *Crusader: No Regret* is found (see [No Regret moves](#no-regret-moves-front-roll-crouched-steps))
-  - Voxel Silencer (Game page): generate the voxel library from your copy of the game and enable it here. A gamepad is recommended. See [Silencer voxels](tools/silencer-voxels/README.md).
+  - Voxel Silencer (Game page) renders the Silencer using a voxel library generated from your copy of the game. See [Silencer voxels](tools/silencer-voxels/README.md).
+  - Analogue Movement (Controls page) lets the Silencer move and aim at any angle. Use it with Voxel Silencer for continuous movement and turning. See [why analogue movement also needs wall sliding and spider-bomb input handling](tools/silencer-voxels/README.md#why-analogue-movement-changes-collision-and-spider-bomb-input).
 - Fullscreen toggle: press **Alt+Enter** at any time to switch between windowed and fullscreen. The game starts the next time in the mode you left it in.
 
 ## No Regret moves (front roll, crouched steps)
@@ -51,7 +52,7 @@ This repository contains **no game files**: you need your own copy of the origin
 Keys (No Regret's):
 - **Ctrl + Up**: front roll. It ends kneeling; while running, it cuts the run at once. The jump stays on keypad **/** and **Tab**.
 - Kneeling, **Alt + Up / Down / Left / Right**: a crouched step forward, back, left or right (also the gray **Home**, **End**, **Del** and **PgDn**).
-- Controller: the **Front roll** action can be given a button in the controller screen; the step-aside actions do the crouched steps while kneeling.
+- Controller: the **Front roll** action can be given a button in the controller screen; the step-aside actions do the crouched steps while kneeling. When **Analogue Movement** and **Front roll** are enabled, the default RB binding opens the [directional roll controls](tools/silencer-voxels/README.md#optional-forward-roll).
 
 With a pistol, no weapon shows in the Silencer's hands during these moves (No Regret's data draws none for it).
 

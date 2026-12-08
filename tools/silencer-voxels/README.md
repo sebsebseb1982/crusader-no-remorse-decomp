@@ -1,42 +1,47 @@
 # Silencer voxels
 
-Generate the voxel library once from your own copy of Crusader: No Remorse. The game uses the local file when **Options → Enhancements → Game → Voxel Silencer** is on. A gamepad is recommended for the smooth, analogue movement and aiming. Keyboard tank controls are still available.
+Generate the voxel library once from your copy of Crusader: No Remorse. The port reads `voxels/Silencer.svx` from its data folder. Sprites are used for poses absent from the library, including the death animations.
 
-## Windows release
+## Generate the library
 
-Open **Generate Silencer Voxels.exe** from the Windows release ZIP. Select the unpacked No Remorse game folder or its `STATIC` folder. Add a No Regret folder if you want the forward-roll poses too. The port data folder defaults to `data` beside the executable. If the port uses a different folder, select it before clicking **Generate**.
-
-The helper writes `voxels/Silencer.svx` and a browser viewer under the port data folder. Reconstruction can take tens of minutes, and the window shows progress as each pose finishes. If you only have a disc image, let the port extract it on its first launch, then run the helper. Enable **Front Roll** separately in the game to use the imported move.
-
-## From source
-
-Install Python with NumPy, OpenCV and Pillow. Run these commands from the repository root. `data/STATIC` is the unpacked No Remorse data folder, and `data/voxels` is the output folder the game checks on launch. Replace `data` with the path you pass to the game if yours is elsewhere.
+Use Python 3.11 and run these commands from the repository root. If you have a disc image, launch the port once to unpack it. Replace `data` in the commands with the path to your port data folder if it differs.
 
 ```sh
-python -m pip install numpy opencv-python Pillow
-python tools/silencer-voxels/reconstruct.py data/STATIC data/voxels
-python tools/silencer-voxels/refine_jumps_and_falls.py data/STATIC data/voxels/Silencer.svx data/voxels
+python -m pip install -r tools/silencer-voxels/requirements.txt
+python tools/silencer-voxels/generate_voxels.py data --port-data data
 ```
 
-Open `data/voxels/Silencer Voxel Viewer.html` to orbit the reconstruction and compare its poses with the original directions. Press F3 in the game to compare the standard sprite display. For a library stored elsewhere, start the game with `--voxel-silencer <path-to-Silencer.svx>`.
+Run the helper with no arguments to select folders in its window. The window requires Tk. Generation can take tens of minutes and prints progress as each pose finishes. Open `data/voxels/Silencer Voxel Viewer.html` to orbit the reconstruction and compare poses with the sprites.
 
-To build the Windows helper, use Python 3.11 on Windows and run these commands from the repository root.
+## In-game options
 
-```sh
-python -m pip install -r tools/silencer-voxels/requirements-windows.txt
-python -m PyInstaller --noconfirm --workpath build/voxel-helper-work --distpath build/voxel-helper tools/silencer-voxels/GenerateSilencerVoxels.spec
-```
+- **Voxel Silencer** on the **Game** page enables the generated model and smooth visual turns. When the 3D flashlight is enabled, its beam follows those turns. Press F3 to compare with the sprite display.
+- **Analogue Movement** on the **Controls** page lets the Silencer walk, run and aim at any angle. It enables directional gamepad movement and aiming even if the standard directional settings are off. It also lets the Silencer run with his weapon holstered. Keyboard Left and Right turn him in five-degree steps. Aim placement and angle wrap follow the continuous heading.
+
+Use both options with a gamepad for continuous movement, aiming and animation. The options are independent and both start off by default. To load a library outside the data folder, start the game with `--voxel-silencer <path-to-Silencer.svx>`.
+
+## Why analogue movement changes collision and spider-bomb input
+
+**Continuous movement.** The voxel model can face any heading, including angles between the source sprites. Giving movement and aiming the same range is what makes the continuous turns useful in play. The standard eight-direction controls remain available with either renderer.
+
+**Wall sliding.** In eight-direction movement, the original walk and run startup could try a nearby sideways position when a stride would hit scenery. Analogue movement checks the actual path of each stride, so holding an oblique angle into a wall could leave the Silencer stuck. On a blocked stride, the game tries to keep the part of the motion that runs along the wall, so the walking animation and movement can continue without a sideways jump.
+
+**Spider-bomb controls.** With directional movement enabled, the stick sends absolute movement commands. The analogue locomotion code treats those commands as a request to rise from a crouch and move, which could make the Silencer stand up and walk during spider-bomb control. The original spider script steers using the crouched Silencer's aim. While that script is active, the port suspends directional movement and aiming and routes horizontal left-stick input to the original relative turns. The Silencer stays crouched while the bomb changes direction.
 
 ## Optional forward roll
 
-If you have No Regret, follow the [No Regret setup](../../README.md#no-regret-moves-front-roll-crouched-steps) and enable **Front Roll**. To generate voxel poses for the forward roll as well, run this additional command with the path to your unpacked No Regret `STATIC` folder.
+Follow the [No Regret setup](../../README.md#no-regret-moves-front-roll-crouched-steps) to enable the move in No Remorse. For its voxel poses, give the generator an unpacked No Regret folder whose `STATIC` contains `ANIM.DAT`, `SHAPES.FLX` and `GAMEPAL.PAL`. The command below assumes that you unpacked No Regret into a folder of that name beside this repository.
 
 ```sh
-python tools/silencer-voxels/add_forward_roll.py data/STATIC noregret/STATIC data/voxels/Silencer.svx data/voxels
+python tools/silencer-voxels/generate_voxels.py data --port-data data --regret "../No Regret"
 ```
 
-With both Voxel Silencer and Front Roll enabled, hold RB and use the left stick relative to the Silencer's facing. Forward dives, left and right roll to the side, and back toggles crouch. You can keep aiming with the right stick. A roll can interrupt a strafe and will wait for a weapon draw to finish. Centre the left stick between moves. A flick during a roll queues the next move. Releasing RB cancels the queued move. The forward roll lands in the crouch pose for the equipped weapon.
+In the helper window, select that folder under **No Regret folder (optional)**. If the voxel library lacks the forward-roll poses, the game uses sprites for the move.
 
-Without No Regret data, or with Front Roll off, the controller uses its regular LB and RB bindings. The original sprite renderer supplies any poses missing from the voxel library, including the death animations.
+When No Regret data is available and both **Analogue Movement** and **Front Roll** are enabled, hold RB and flick the left stick relative to the Silencer's facing. Forward dives, left and right roll to the side, and back toggles crouch. You can keep aiming with the right stick. A roll can interrupt a strafe and waits for any weapon draw to finish. Centre the stick between moves. A flick during a roll queues the next move, and releasing RB cancels the queue. The forward roll lands in the crouch pose for the equipped weapon.
 
-The repository contains the tools and renderer. The game data, generated voxel library, browser comparison data, and original sprites stay in each player's local data folder.
+The standard LB and RB bindings apply whenever No Regret data is absent or either option is off. Game data and generated output stay in your local data folder.
+
+## Verification
+
+Run the regular test suite with `ctest --test-dir build --output-on-failure` after building. For the save compatibility test, run the built `voxel_tests` executable with two arguments in order, the No Remorse data directory and the No Regret data directory. The No Remorse data needs a mission save at `SAVEGAME/SAVEGAME.1`. The test saves a roll pose to a temporary directory and opens it without the No Regret data.

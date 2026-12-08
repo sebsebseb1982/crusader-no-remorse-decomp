@@ -89,8 +89,11 @@ public:
     // left stick sends the keypad's screen directions (8 ways, the original's
     // absolute moves) instead of its tank bindings, and "run" is Shift alone.
     void set_directional(bool on);
+    // @orig none: analogue movement option
     void set_free_movement(bool on) { free_movement_ = on; }
+    // @orig none: optional forward roll controls
     void set_roll_combo(bool on) { roll_combo_ = on; }
+    // @orig none: optional forward roll controls
     bool roll_mode_held() const { return roll_held_ && roll_combo_ && directional_active(); }
     std::optional<double> take_roll_direction();
     // The controlled NPC has its weapon out: while the right stick aims,

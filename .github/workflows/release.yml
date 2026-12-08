@@ -73,15 +73,6 @@ jobs:
       - name: Test
         if: matrix.name != 'portmaster-aarch64'
         run: ctest --test-dir build -C Release --output-on-failure
-      - uses: actions/setup-python@v6
-        if: runner.os == 'Windows'
-        with:
-          python-version: '3.11'
-      - name: Build voxel generator (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          python -m pip install -r tools/silencer-voxels/requirements-windows.txt
-          python -m PyInstaller --noconfirm --workpath build/voxel-helper-work --distpath build/voxel-helper tools/silencer-voxels/GenerateSilencerVoxels.spec
       - name: Cross-build (PortMaster)
         if: matrix.name == 'portmaster-aarch64'
         run: |
@@ -124,7 +115,6 @@ jobs:
           mkdir -p "dist/$pkg"
           if [ "$RUNNER_OS" = "Windows" ]; then
             cp build/Release/crusader-no-remorse.exe build/Release/crusader-no-remorse-editor.exe "dist/$pkg/"
-            cp "build/voxel-helper/Generate Silencer Voxels.exe" "dist/$pkg/"
           else
             cp build/crusader-no-remorse build/crusader-no-remorse-editor "dist/$pkg/"
           fi
@@ -133,8 +123,6 @@ jobs:
           mkdir "dist/$pkg/data"
           cp tools/release/PUT_GAME_DATA_HERE.txt "dist/$pkg/data/"
           cp README.md "dist/$pkg/"
-          mkdir -p "dist/$pkg/tools/silencer-voxels"
-          cp tools/silencer-voxels/README.md "dist/$pkg/tools/silencer-voxels/"
           cd dist
           if [ "$RUNNER_OS" = "Windows" ]; then
             7z a -tzip "$pkg.zip" "$pkg" > /dev/null

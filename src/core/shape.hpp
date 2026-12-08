@@ -36,6 +36,7 @@ struct ShapeFrame {
     std::vector<std::uint32_t> lines;
     // Optional live raster surface. A negative sample is transparent.
     std::span<const std::int16_t> live_pixels{};
+    std::uint64_t live_revision = 0;  // Live raster writers can increment this after a change.
 
     // Draws with the anchor at (x, y); transparent runs are skipped. With
     // `xform`, pixels go through the translucency tables (asm_blit_4).

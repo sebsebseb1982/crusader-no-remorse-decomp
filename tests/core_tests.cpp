@@ -87,6 +87,13 @@ void check_config() {
     GameConfig voxels = GameConfig::parse("voxelsilencer=true\r\n");
     check(voxels.voxel_silencer && !voxels.voxel_library_available, "config voxel mode persists the preference only");
     check(GameConfig::parse(voxels.text()).voxel_silencer, "config voxel mode round trips");
+    check(!voxels.analogue_movement, "voxel mode leaves movement alone");
+    GameConfig movement = GameConfig::parse("analoguemovement=true\r\n");
+    check(movement.analogue_movement && !movement.voxel_silencer,
+          "analogue movement can be enabled on its own");
+    const auto round_trip = GameConfig::parse(movement.text());
+    check(round_trip.analogue_movement && !round_trip.voxel_silencer,
+          "analogue movement preference round trips");
 
     // "autosave" (port addition): on by default, written only when switched off.
     GameConfig saving = GameConfig::parse("irq=7\r\n");

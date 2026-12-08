@@ -126,7 +126,6 @@ struct LightingOptions {
     float ambient = 0.45f;
     bool shadows = true;
     bool sprite_shadows = true;  // occluders cut by their sprite (else whole boxes)
-    bool soft_shadow_edges = false;
     bool bump = true;
     bool glow_lights = true;     // items with colour-cycled pixels give light
     bool fixture_lights = true;  // lamps and screens give light while whole (not their broken frames)
@@ -360,7 +359,7 @@ private:
     void point_at(int x, int y, Vec3& p, Vec3& n) const;
     void geometry(const LightingOptions& opt);
     void gather_lights(const World& world, const LightingOptions& opt, std::vector<PointLight>& lights);
-    void gather_occluders(const World& world, float shadow_padding);
+    void gather_occluders(const World& world);
     void gather_liquids(const World& world);
     void liquid_lights(std::vector<PointLight>& lights) const;
     void gather_jets(const World& world);
@@ -372,10 +371,10 @@ private:
     bool on_surface(const Vec3& p) const;
     void puff_states(std::vector<PuffState>& out) const;
     bool occluded(const Vec3& p, const Vec3& n, ObjId self, std::size_t light, bool sprite_cut,
-                  std::span<const std::uint32_t> boxes, Vec3 offset = {}) const;
+                  std::span<const std::uint32_t> boxes, const Vec3* at = nullptr) const;
     static bool box_hides(const Box& b, const Vec3& o, const Vec3& dir, const Vec3& inv, bool sprite_cut);
     float seen_share(const Vec3& p, const Vec3& n, ObjId self, std::size_t light, bool sprite_cut,
-                     std::span<const std::uint32_t> boxes, float jitter, bool soft_edges) const;
+                     std::span<const std::uint32_t> boxes, float jitter) const;
     Vec3 shade_point(int c, const Vec3& p, const Vec3& n, ObjId self, const LightingOptions& opt,
                      const std::vector<std::uint32_t>& ids, const TileLights* tile, bool liquid = false,
                      float jitter = 0.5f) const;
