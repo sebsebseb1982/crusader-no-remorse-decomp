@@ -2,6 +2,20 @@
   "format": 1,
   "news": [
     {
+      "date": "2026-12-08",
+      "min_version": "1.109.0",
+      "title": {
+        "en": "A Silencer in voxels",
+        "fr": "Un Silencer en voxels",
+        "de": "Ein Silencer aus Voxeln"
+      },
+      "body": {
+        "en": "By 5173n53r. New option in the enhancements window (game page): VOXEL SILENCER draws the Silencer as a 3D model of small cubes that turns smoothly to any heading, built from your own copy of the game the first time you switch it on (under a minute, a bar shows the progress, you can keep playing). F3 compares it with the sprites. With ANALOGUE MOVEMENT (controls page) he walks, runs and aims at any angle: best with a gamepad.",
+        "fr": "Par 5173n53r. Nouvelle option dans la fenêtre des améliorations (page jeu) : SILENCER EN VOXELS dessine le Silencer en modèle 3D fait de petits cubes, qui tourne en douceur dans toutes les directions, construit à partir de votre propre jeu la première fois que vous l'activez (moins d'une minute, une barre montre la progression, vous pouvez continuer à jouer). F3 le compare aux sprites. Avec DÉPLACEMENT ANALOGIQUE (page contrôles), il marche, court et vise sous n'importe quel angle : idéal à la manette.",
+        "de": "Von 5173n53r. Neue Option im Verbesserungsfenster (Seite Spiel): VOXEL-SILENCER zeichnet den Silencer als 3D-Modell aus kleinen Würfeln, das sich stufenlos in jede Richtung dreht. Es wird beim ersten Einschalten aus deinem eigenen Spiel erzeugt (unter einer Minute, ein Balken zeigt den Fortschritt, du kannst weiterspielen). F3 vergleicht es mit den Sprites. Mit ANALOGE BEWEGUNG (Seite Steuerung) geht, rennt und zielt er in jedem Winkel: am besten mit Gamepad."
+      }
+    },
+    {
       "date": "2026-12-01",
       "min_version": "1.95.0",
       "title": {
