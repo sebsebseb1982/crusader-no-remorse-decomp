@@ -1,7 +1,7 @@
 // crusader: runs the game from a saved game (milestone 1: the world runs, the
 // camera moves with the arrow keys).
 //
-//   crusader [data | game.iso | GAME.GOG] [--mod DIR] [--save N | --new-game | --map N [--egg E]] [-laurie] [--christmas] [--fullscreen] [--auto-save-names]  (neither: the start-up movies, then the menu) [--movie NAME | --movie-overlay NAME] [--frames N [--scroll DX DY] [--walk] [--fire] [--laser | --laser-red | --laser-green | --laser-blue [--turn N]] [--load FILE] [--use ID] [--hit ID] [--menu | --menu-load | --menu-credits | --menu-options | --menu-gamepad | --menu-display | --menu-new | --menu-no-limit] --png out.png [--wav out.wav] [--save-to FILE]]
+//   crusader [data | game.iso | GAME.GOG] [--mod DIR] [--save N | --new-game | --map N [--egg E]] [-laurie] [--christmas] [--fullscreen] [--auto-save-names]  (neither: the start-up movies, then the menu) [--movie NAME | --movie-overlay NAME] [--frames N [--scroll DX DY] [--walk] [--fire] [--laser | --laser-red | --laser-green | --laser-blue [--turn N]] [--load FILE] [--use ID] [--hit ID] [--menu | --menu-load | --menu-credits | --menu-options | --menu-gamepad | --menu-display | --menu-voxels | --menu-new | --menu-no-limit] --png out.png [--wav out.wav] [--save-to FILE]]
 //
 // With --png, runs N frames of 1/60 s without a window, moving the camera by
 // (DX, DY) usecode units per frame or making the player walk, and writes the
@@ -84,6 +84,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -95,6 +96,7 @@
 #include <stdexcept>
 #include <filesystem>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace crusader;
@@ -449,10 +451,11 @@ int main(int argc, char** argv) {
     int turn = 0;
     int fire_hold = 0;  // --fire-hold N: the fire key held for the first N frames, then released
     std::string load_file;
-    bool walk = false, fire = false, menu = false, menu_load = false, menu_credits = false, menu_options = false, menu_gamepad = false, menu_display = false,
+    bool walk = false, fire = false, menu = false, menu_load = false, menu_credits = false, menu_options = false, menu_gamepad = false, menu_display = false, menu_voxels = false,
          menu_new = false, menu_no_limit = false, menu_news = false;
     bool offline = false, online_ask = false;
     std::filesystem::path voxel_model;
+    bool generate_voxels = false;  // --generate-voxels: the Silencer voxel library generated, then exit
 #ifdef __ANDROID__
     offline = true;
 #endif
@@ -511,11 +514,13 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--menu-options") == 0) menu = menu_options = true;
         else if (std::strcmp(argv[i], "--menu-gamepad") == 0) menu = menu_options = menu_gamepad = true;
         else if (std::strcmp(argv[i], "--menu-display") == 0) menu = menu_options = menu_display = true;
+        else if (std::strcmp(argv[i], "--menu-voxels") == 0) menu = menu_options = menu_voxels = true;
         else if (std::strcmp(argv[i], "--menu-new") == 0) menu = menu_new = true;
         else if (std::strcmp(argv[i], "--menu-no-limit") == 0) menu = menu_no_limit = true;
         else if (std::strcmp(argv[i], "--menu-news") == 0) menu = menu_news = true;
         else if (std::strcmp(argv[i], "--offline") == 0) offline = true;
         else if (std::strcmp(argv[i], "--voxel-silencer") == 0 && i + 1 < argc) voxel_model = argv[++i];
+        else if (std::strcmp(argv[i], "--generate-voxels") == 0) generate_voxels = true;
         else if (std::strcmp(argv[i], "--check-online") == 0) return check_online();
         else if (std::strcmp(argv[i], "--online-from") == 0 && i + 1 < argc) online_from = argv[++i];
         else if (std::strcmp(argv[i], "--port-version") == 0 && i + 1 < argc) port_version = argv[++i];
@@ -603,7 +608,9 @@ int main(int argc, char** argv) {
             ~SdlQuitLast() { SDL_Quit(); }
         } sdl_quit_last;
         Game game(data, {}, mod);
+        if (generate_voxels) return game.generate_voxel_library_now();
         if (!voxel_model.empty()) game.load_voxel_silencer(voxel_model);
+        game.allow_voxel_generation();
         game.set_port_version(port_version);
         // The online news and update notice (port addition): in play, from
         // the network once the player agreed; --online-from reads files.
@@ -753,7 +760,7 @@ int main(int argc, char** argv) {
                 game.key(0x1C, false, true, 0, 0x0D);
                 game.key(0x1C, false, false, 0);
             }
-            if (menu_gamepad || menu_display) {  // then the enhancements button, clicked
+            if (menu_gamepad || menu_display || menu_voxels) {  // then the enhancements button, clicked
                 game.mouse_move(440, 330);
                 game.mouse_button(1, true, 440, 330);
                 game.mouse_button(1, false, 440, 330);
@@ -762,8 +769,18 @@ int main(int argc, char** argv) {
                     game.key(scancode, scancode != 0x1C, false, 0);
                 };
                 if (menu_display) press(0x50, 0);  // down to DISPLAY
+                if (menu_voxels)
+                    for (int i = 0; i < 3; ++i) press(0x50, 0);  // down to GAME
                 press(0x1C, 0x0D);                 // the page (CONTROLS first)
                 if (menu_gamepad) press(0x1C, 0x0D);  // CONTROLLER, first on it
+                if (menu_voxels) {  // VOXEL SILENCER switched on: its library generated for 5 s
+                    for (int i = 0; i < 4; ++i) press(0x50, 0);
+                    press(0x1C, 0x0D);
+                    for (int i = 0; i < 300; ++i) {
+                        game.update(kFrameUs);
+                        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+                    }
+                }
             }
             if (menu_new) {  // Enter on "new game": the difficulty screen
                 game.key(0x1C, false, true, 0, 0x0D);

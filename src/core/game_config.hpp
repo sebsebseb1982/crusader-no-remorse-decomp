@@ -54,6 +54,11 @@ public:
     bool voxel_silencer = false;
     bool analogue_movement = false;
     bool voxel_library_available = false;  // session state, never stored
+    // Session state, never stored: while the library is generated (the option
+    // switched on without one, game/voxel_generator.hpp), how far it is, 0..1,
+    // else -1; and whether the last generation failed.
+    float voxel_generation = -1;
+    bool voxel_generation_failed = false;
     // Port addition, kept as written (the port never writes it): "noregret",
     // the No Regret install folder or CD image to take the moves from, before
     // the "noregret" folders (core/no_regret.hpp).

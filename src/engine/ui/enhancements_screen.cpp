@@ -173,7 +173,6 @@ bool EnhancementsScreen::inactive(Entry entry) const {
             !config_->lighting) ||
            // The laser sight's colour, without it.
            (entry == Entry::LaserColour && !config_->laser_sight) ||
-           (entry == Entry::VoxelSilencer && !config_->voxel_library_available) ||
            // Zoom only applies to full native resolution (not 4:3 640x480 or Android's 16:9 854x480).
            (entry == Entry::Zoom && (!config_->native_resolution || (widescreen_option_ && config_->widescreen_16_9)));
 }
@@ -297,6 +296,8 @@ void EnhancementsScreen::draw(Surface8& screen) const {
         case Entry::VoxelSilencer:
             name = tr("VOXEL SILENCER");
             on = config_->voxel_silencer;
+            // Its library being generated: how far.
+            if (config_->voxel_generation >= 0) value = std::to_string(int(config_->voxel_generation * 100)) + "%";
             break;
         case Entry::LightingQuality:
             name = tr("LIGHTING QUALITY");
@@ -401,11 +402,27 @@ void EnhancementsScreen::draw(Surface8& screen) const {
         print_tinted(screen, *fonts_, (screen.width - width) / 2, panel_y1 + 30, note, kDimGreen);
     }
     if (page_ == Page::Game && focus_ == row_of(Entry::VoxelSilencer)) {
-        const std::string note = config_->voxel_library_available ? tr("GAMEPAD RECOMMENDED")
-                                                                  : tr("GENERATE THE VOXEL LIBRARY FIRST");
+        // Without its library, the option generates it from the game data
+        // (game/voxel_generator.hpp): a bar shows how far it is.
+        const bool generating = config_->voxel_generation >= 0;
+        const std::string note = generating                          ? tr("GENERATING THE VOXEL MODEL")
+                                 : config_->voxel_generation_failed  ? tr("VOXEL MODEL GENERATION FAILED")
+                                 : config_->voxel_library_available ? tr("GAMEPAD RECOMMENDED")
+                                                                     : tr("GENERATED ON FIRST USE");
         const int width = TextWriter(*fonts_, kFont).measure(note).width;
-        print_tinted(screen, *fonts_, (screen.width - width) / 2,
-                     panel_y1 + (language_needs_restart() ? 56 : 30), note, kDimGreen);
+        const int y = panel_y1 + (language_needs_restart() ? 56 : 30);
+        print_tinted(screen, *fonts_, (screen.width - width) / 2, y, note, kDimGreen);
+        if (generating) {
+            constexpr int kBarWidth = 160, kBarHeight = 6;
+            const int x0 = (screen.width - kBarWidth) / 2, y0 = y + 8;
+            const int x1 = x0 + kBarWidth - 1, y1 = y0 + kBarHeight - 1;
+            hline(screen, x0, y0, x1, kDimGreen);
+            hline(screen, x0, y1, x1, kDimGreen);
+            vline(screen, x0, y0, y1, kDimGreen);
+            vline(screen, x1, y0, y1, kDimGreen);
+            const int filled = int(std::clamp(config_->voxel_generation, 0.0f, 1.0f) * float(kBarWidth - 4));
+            if (filled > 0) fill_rect(screen, x0 + 2, y0 + 2, x0 + 1 + filled, y1 - 2, kGreen);
+        }
     }
     if (focus_ == row_of(Entry::AnalogueMovement)) {
         const std::string note = tr("360 DEGREE MOVEMENT AND WALL SLIDING");

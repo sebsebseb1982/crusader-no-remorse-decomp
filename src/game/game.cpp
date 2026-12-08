@@ -39,6 +39,8 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <thread>
 #include <cstdio>
 #include <cctype>
 #include <cmath>
@@ -2656,9 +2658,64 @@ void Game::load_voxel_silencer(const std::filesystem::path& path) {
     apply_voxel_config();
 }
 
+// @orig none: voxel rendering. What the generator reads: the game's data,
+// No Regret's if found (its forward roll), read in the generation's thread.
+std::function<VoxelGeneratorInput()> Game::voxel_generator_input() const {
+    return [anim = files_.find("STATIC/ANIM.DAT"), shapes = files_.find("STATIC/SHAPES.FLX"),
+            palette = files_.find("STATIC/GAMEPAL.PAL"), regret = std::filesystem::path(config_.no_regret_path)] {
+        return read_voxel_generator_input(anim, shapes, palette, regret);
+    };
+}
+
+// @orig none: voxel rendering
+int Game::generate_voxel_library_now() {
+    const auto output = data_ / "voxels" / "Silencer.svx";
+    VoxelGeneration generation(voxel_generator_input(), output);
+    int shown = -1;
+    while (!generation.finished()) {
+        const int percent = int(generation.progress() * 100);
+        if (percent != shown) std::fprintf(stderr, "Silencer voxel library: %d%%\n", shown = percent);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    }
+    if (!generation.succeeded()) {
+        std::fprintf(stderr, "Silencer voxel library: %s\n", generation.error().c_str());
+        return 1;
+    }
+    std::fprintf(stderr, "Silencer voxel library: %s\n", output.string().c_str());
+    return 0;
+}
+
+// @orig none: voxel rendering. The option switched on without a library
+// starts its generation; switched off, it cancels it.
+void Game::update_voxel_generation() {
+    if (voxel_generation_cancelled_ && voxel_generation_cancelled_->finished()) voxel_generation_cancelled_.reset();
+    if (voxel_generation_) {
+        if (!config_.voxel_silencer) {
+            // Not waited for: the game goes on while its thread stops.
+            voxel_generation_->cancel();
+            voxel_generation_cancelled_ = std::move(voxel_generation_);
+        } else if (voxel_generation_->finished()) {
+            if (voxel_generation_->succeeded()) {
+                config_.voxel_library_available = true;
+            } else {
+                std::fprintf(stderr, "Silencer voxel library: %s\n", voxel_generation_->error().c_str());
+                config_.voxel_silencer = false;
+                config_.voxel_generation_failed = true;
+            }
+            voxel_generation_.reset();
+        }
+    } else if (voxel_generation_allowed_ && config_.voxel_silencer && !config_.voxel_library_available &&
+               !voxel_generation_cancelled_) {
+        config_.voxel_generation_failed = false;
+        voxel_generation_ = std::make_unique<VoxelGeneration>(voxel_generator_input(), data_ / "voxels" / "Silencer.svx");
+    }
+    config_.voxel_generation = voxel_generation_ ? voxel_generation_->progress() : -1.0f;
+}
+
 // @orig none: voxel rendering
 void Game::apply_voxel_config() {
     if (free_movement_ != config_.analogue_movement) set_free_movement(config_.analogue_movement);
+    update_voxel_generation();
     const bool enabled = config_.voxel_silencer && config_.voxel_library_available;
     if (enabled == voxel_enabled_) return;
     if (enabled && voxel_silencer_.pose_count() == 0) {

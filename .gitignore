@@ -12,8 +12,6 @@ isos/*.cue
 mods/
 # Screenshots of the ceiling lights, room by room (tools/lights/shoot_rooms.py)
 /lights/
-# Generated from the player's game data by tools/silencer-voxels.
-/tools/silencer-voxels/output/
+# The Silencer voxel library, generated from the player's game data (game/voxel_generator.hpp).
 Silencer.svx
-silencer-data.js
-Viewer Poses/
+Silencer.svx.part

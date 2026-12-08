@@ -51,6 +51,7 @@
 #include "engine/world/render.hpp"
 #include "engine/world/world.hpp"
 #include "engine/world/world_mouse.hpp"
+#include "game/voxel_generator.hpp"
 #include "game/voxel_silencer.hpp"
 
 #include <cstdint>
@@ -207,6 +208,14 @@ public:
     // The GPU that shades the lighting (null: the processor). Kept by the caller.
     void set_lighting_gpu(LightingGpu* gpu);
     void load_voxel_silencer(const std::filesystem::path& path);
+    // @orig none: voxel rendering. Lets the VOXEL SILENCER option generate the
+    // library (data/voxels/Silencer.svx) when it has none: in a thread of its
+    // own, its progress in GameConfig::voxel_generation. Off by default, so
+    // that the tests never start one.
+    void allow_voxel_generation() { voxel_generation_allowed_ = true; }
+    // @orig none: voxel rendering. Generates the library now (--generate-voxels),
+    // its progress on stderr; 0 once written.
+    int generate_voxel_library_now();
     // @orig none: voxel rendering option
     bool voxel_mode_enabled() const { return voxel_enabled_; }
     // @orig none: analogue movement option
@@ -478,6 +487,8 @@ private:
     void render_view(Surface8& screen, RenderStats* stats = nullptr, bool keep_view = false);
     bool draw_voxel_silencer(std::vector<DrawItem>& list);
     void apply_voxel_config();
+    void update_voxel_generation();
+    std::function<VoxelGeneratorInput()> voxel_generator_input() const;
     void draw_player_weapon(Surface8& surface, const DrawItem& player);
     void update_player_heading();
     std::optional<float> player_aim_heading() const;
@@ -533,6 +544,9 @@ private:
     std::optional<GunTip> drawn_gun_tip(const ShapeFrame& weapon, int x, int y) const;
     // Port addition (GameConfig::lighting), made when first switched on.
     VoxelSilencer voxel_silencer_;
+    std::unique_ptr<VoxelGeneration> voxel_generation_;
+    std::unique_ptr<VoxelGeneration> voxel_generation_cancelled_;  // stopping, not waited for
+    bool voxel_generation_allowed_ = false;
     std::optional<double> pending_roll_direction_;
     bool voxel_enabled_ = false;
     bool voxel_was_visible_ = false;

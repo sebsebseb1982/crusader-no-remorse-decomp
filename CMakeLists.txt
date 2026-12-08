@@ -203,7 +203,10 @@ else()
 endif()
 
 # The game without platform code (testable headless), and its executable.
-add_library(crusader_game src/game/game.cpp src/game/voxel_silencer.cpp)
+add_library(crusader_game src/game/game.cpp src/game/voxel_silencer.cpp src/game/voxel_generator.cpp)
+# The voxel fit compares single-precision sums to thresholds: no fused multiply-add.
+set_source_files_properties(src/game/voxel_generator.cpp PROPERTIES COMPILE_OPTIONS
+  "$<$<CXX_COMPILER_ID:GNU>:-ffp-contract=off>")
 target_link_libraries(crusader_game PUBLIC crusader_engine crusader_editor_core)
 
 # Set by the release pipeline (semantic version, without the leading "v").
@@ -395,6 +398,8 @@ if(CRUSADER_GAME_DATA_TESTS)
     endforeach()
     # Crusader: No Limit missions built from the rooms of map 1 (mission.hpp).
     add_test(NAME generator_mission_tests COMMAND generator_data_tests ${CRUSADER_DATA_DIR} 1 3 --mission 1)
+    # The Silencer's voxel library generated from the data (game/voxel_generator.hpp).
+    add_test(NAME voxel_generation_tests COMMAND voxel_tests --generate ${CRUSADER_DATA_DIR})
 endif()
 
 # The US data (v1.23), when found: the same game through the US usecode and texts.
