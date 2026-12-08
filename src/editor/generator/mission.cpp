@@ -1769,6 +1769,18 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     {
         constexpr std::uint16_t kShapeBlack8 = 0x003;
         const int span = 128 / kCell;
+        // Where something stands (a wall, a door, a railing): the line of a
+        // room's walls stays bare there, a black tile never under it.
+        std::set<std::pair<int, int>> standing;
+        for (const LevelItem& i : level.items) {
+            if (i.shape >= data.shapes.size() || i.shape == kShapeBlack8) continue;
+            const ShapeInfo& sh = data.shapes[i.shape];
+            if (sh.footpad_z == 0 || sh.is(ShapeInfo::kEditor) || i.z > 96) continue;
+            const int fc1 = i.x / kCell, fr1 = i.y / kCell;
+            for (int fr = fr1 - std::max<int>(sh.footpad_y, 1) + 1; fr <= fr1; ++fr) {
+                for (int fc = fc1 - std::max<int>(sh.footpad_x, 1) + 1; fc <= fc1; ++fc) standing.insert({fr, fc});
+            }
+        }
         std::set<std::pair<int, int>> over;  // floor cells past the rooms
         for (const LevelItem& i : level.items) {
             if (i.shape >= data.shapes.size()) continue;
@@ -1785,7 +1797,8 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                                    occupied[static_cast<std::size_t>(gr * kGridCells + gc)];
                         }
                     }
-                    if (!near) over.insert({fr, fc});
+                    if (occupied[static_cast<std::size_t>(fr * kGridCells + fc)]) continue;
+                    if (!near || !standing.count({fr, fc})) over.insert({fr, fc});
                 }
             }
         }
@@ -1818,8 +1831,48 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                 }
             }
         }
-        char t[96];
-        std::snprintf(t, sizeof t, "  floor past the rooms: %zu cells, %d black tiles over it", over.size(), masks);
+        // What a narrow gap between two rooms leaves (no square with a cell's
+        // margin fits in it), and the line of the walls where no wall stands
+        // (the notch of an L, past a railing; issue #52: slivers of a floor
+        // tile in the void): a square beside what stands, never on a room.
+        auto clear_square = [&](int sr0, int sc0) {
+            for (int sr = sr0; sr < sr0 + span; ++sr) {
+                for (int sc = sc0; sc < sc0 + span; ++sc) {
+                    if (sr < 0 || sc < 0 || sr >= kGridCells || sc >= kGridCells) return false;
+                    if (occupied[static_cast<std::size_t>(sr * kGridCells + sc)] || standing.count({sr, sc})) return false;
+                }
+            }
+            return true;
+        };
+        for (const auto& [orow, ocol] : over) {
+            if (hidden.count({orow, ocol})) continue;
+            bool laid = false;
+            for (int a = 0; a < span && !laid; ++a) {
+                for (int e = 0; e < span && !laid; ++e) {
+                    const int br0 = orow - a, bc0 = ocol - e;
+                    if (!clear_square(br0, bc0)) continue;
+                    level.items.push_back(make_item(kShapeBlack8, 0, (bc0 + span) * kCell - 1, (br0 + span) * kCell - 1, 1));
+                    for (int rr = br0; rr < br0 + span; ++rr) {
+                        for (int cc = bc0; cc < bc0 + span; ++cc) hidden.insert({rr, cc});
+                    }
+                    laid = true;
+                    ++masks;
+                }
+            }
+        }
+        // Cells left that the camera sees: nothing standing in front of them
+        // along the screen's column (a wall 96 high hides 192 units behind it).
+        int left = 0, seen = 0;
+        for (const auto& c : over) {
+            if (hidden.count(c)) continue;
+            ++left;
+            bool behind = false;
+            for (int k = 1; k <= 192 / kCell && !behind; ++k) behind = standing.count({c.first + k, c.second + k}) != 0;
+            seen += behind ? 0 : 1;
+        }
+        char t[128];
+        std::snprintf(t, sizeof t, "  floor past the rooms: %zu cells, %d black tiles over it, %d cells left (%d seen)",
+                      over.size(), masks, left, seen);
         mask_note = t;
     }
 

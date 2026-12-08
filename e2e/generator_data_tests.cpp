@@ -10,6 +10,7 @@
 //  - the guards appear in their rooms, from their difficulty, and shoot;
 //  - the exit teleporter leads to the next level's start.
 // Usage: generator_data_tests <data_dir> [first_seed] [seeds] [--shots DIR] [--mission MAP]
+//        generator_data_tests <data_dir> first_seed seeds --review DIR [--views N]   (visual review, no checks)
 
 #include "core/dtable.hpp"
 #include "core/language.hpp"
@@ -17,6 +18,7 @@
 #include "core/surface.hpp"
 #include "core/flex.hpp"
 #include "editor/generator/campaign.hpp"
+#include "editor/generator/pieces.hpp"
 #include "editor/level_tools.hpp"
 #include "editor/project.hpp"
 #include "engine/usecode/usecode_file.hpp"
@@ -29,6 +31,7 @@
 #include "game/game.hpp"
 #include "test_saves.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -36,6 +39,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <random>
 #include <set>
 #include <string>
 #include <tuple>
@@ -50,6 +54,10 @@ int failures = 0;
 std::filesystem::path shots_dir;
 // --mission MAP: the levels are missions built from the rooms of that map.
 int mission_source = 0;
+// --review DIR [--views N]: random views of the missions and of the original
+// maps, for a visual review (no checks).
+std::filesystem::path review_dir;
+int review_views = 6;
 
 #define CHECK(cond)                                                                  \
     do {                                                                             \
@@ -796,9 +804,19 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
                 }
                 CHECK(!on_post);
             }
+            // The player kept alive: the room's own guards shoot at him while
+            // he waits for the camera to see him (three of them killed him
+            // first at difficulty 3, seed 6).
+            const std::uint16_t full = w.npc_hp(1);
+            auto run_alive = [&](int frames) {
+                for (int f = 0; f < frames; ++f) {
+                    game->update(kFrameUs);
+                    if (!w.is_dead(1)) w.set_npc_word(1, 0x00, full);
+                }
+            };
             const gen::Spot in = gen::entry(level, room_index);
             w.teleport(1, in.x, in.y, in.z, w.current_map());
-            run_frames(*game, 120);
+            run_alive(120);
             // The room's own guards, there on coming in.
             std::set<ObjId> there;
             for (ObjId id = 2; id <= 0xFF; ++id) {
@@ -810,7 +828,20 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
                 }
                 if (own) there.insert(id);
             }
-            // In front of each of the room's cameras, by its link.
+            // The room's own guards are sent far away (they are checked on
+            // their own): they shot at the player round the camera and
+            // destroyed it (frame 9) before it saw him (seed 6, three guards
+            // at difficulty 3).
+            for (ObjId id = 2; id <= 0xFF; ++id) {
+                const Item* a = w.get(id);
+                if (!a || a->map_number != w.current_map()) continue;
+                bool own = false;
+                for (const gen::Guard& g : level.guards) {
+                    own = own || (g.room == room_index && std::abs(a->x - g.place.x) <= 96 &&
+                                  std::abs(a->y - g.place.y) <= 96);
+                }
+                if (own) w.teleport(id, 2048, 2048, 0, w.current_map());
+            }
             std::vector<World::Point> cameras;
             w.for_each([&](const Item& i) {
                 if (i.parent != 0 || (i.quality & 0xFF) != calls.front()->link) return;
@@ -818,7 +849,14 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
                 if (cls.rfind("CAMERA", 0) == 0) cameras.push_back({i.x, i.y, i.z});
             });
             CHECK(!cameras.empty());
-            int came = 0;
+            // Each called guard, seen at its post at some time (looked for every
+            // 10 frames: a guard that comes runs at the player at once, 400
+            // units from its post within a second on seed 32).
+            std::vector<bool> seen(calls.size());
+            auto look = [&] {
+                for (std::size_t k = 0; k < calls.size(); ++k) seen[k] = seen[k] || called_near(*calls[k], &there);
+                return std::all_of(seen.begin(), seen.end(), [](bool b) { return b; });
+            };
             for (const World::Point& c : cameras) {
                 // Round it, nearer then farther, on the room's floor.
                 bool done = false;
@@ -827,13 +865,14 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
                                           std::pair{1, -1}, std::pair{0, -1}, std::pair{-1, 0}, std::pair{-1, -1}}) {
                         if (done) break;
                         w.teleport(1, c.x + d.first * r, c.y + d.second * r, in.z, w.current_map());
-                        run_frames(*game, 60);
-                        done = std::all_of(calls.begin(), calls.end(),
-                                           [&](const gen::Guard* g) { return called_near(*g, &there); });
+                        for (int q = 0; q < 6 && !done; ++q) {
+                            run_alive(10);
+                            done = look();
+                        }
                     }
                 }
             }
-            for (const gen::Guard* g : calls) came += called_near(*g, &there);
+            const int came = static_cast<int>(std::count(seen.begin(), seen.end(), true));
             // A room's alarm box, on the cameras' link: the camera rang it.
             ObjId box = 0;
             w.for_each([&](const Item& i) {
@@ -845,9 +884,9 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
                 // The player switches it off at the box.
                 const Item* bi = w.get(box);
                 if (bi) w.teleport(1, bi->x + 48, bi->y + 48, in.z, w.current_map());
-                run_frames(*game, 30);
+                run_alive(30);
                 use_item(w, box);
-                run_frames(*game, 60);
+                run_alive(60);
                 std::printf("  room %d: used, the alarm is %s\n", room_index, w.state.alert_active ? "STILL ON" : "off");
                 CHECK(!w.state.alert_active);
             }
@@ -1045,6 +1084,98 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
     std::filesystem::remove_all(armed);
 }
 
+// --review DIR (docs/GENERATEUR.md, visual review): views drawn at random on
+// the floor tiles of each generated mission, and as many on the original
+// maps, the same way (the game's renderer, a large view, after a second of
+// play), to compare them side by side.
+std::vector<std::pair<std::int32_t, std::int32_t>> floor_spots(const gen::GameData& game_data, const Level& level,
+                                                               std::vector<std::int32_t>* zs) {
+    std::vector<std::pair<std::int32_t, std::int32_t>> spots;
+    for (const LevelItem& f : level.items) {
+        if (f.shape >= game_data.shapes.size()) continue;
+        const ShapeInfo& fs = game_data.shapes[f.shape];
+        if (fs.footpad_z != 0 || fs.footpad_x < 4 || fs.footpad_y < 4 || f.shape == 0x003 || f.shape == 0x00F) continue;
+        if (fs.is(ShapeInfo::kEditor) || (f.z != 0 && f.z != 96)) continue;
+        spots.emplace_back(f.x - fs.footpad_x * 8, f.y - fs.footpad_y * 8);
+        zs->push_back(f.z);
+    }
+    return spots;
+}
+
+void review(const std::filesystem::path& data, const gen::GameData& game_data, std::uint32_t first, std::uint32_t count,
+            const std::filesystem::path& dir, int views) {
+    std::filesystem::create_directories(dir);
+    std::mt19937 rng(first);
+    auto shoot = [&](Game& game, int map, std::int32_t x, std::int32_t y, std::int32_t z, const std::string& name) {
+        World& w = game.world();
+        w.teleport(1, x, y, z, map);
+        run_frames(game, 60);
+        // The transmissions of a map's start: skipped.
+        for (int k = 0; k < 20 && (game.movie() || game.screen()); ++k) {
+            game.key(0x01, false, true, 0);
+            run_frames(game, 2);
+            game.key(0x01, false, false, 0);
+            run_frames(game, 30);
+        }
+        Surface8 view(1280, 960);
+        game.render(view);
+        // A fade (a transmission skipped) can leave the screen palette black.
+        write_png(dir / (name + ".png"), view, w.state.game_palette);
+        std::printf("  %s: map %d (%d, %d, %d)\n", name.c_str(), map, x, y, z);
+    };
+    for (std::uint32_t seed = first; seed < first + count; ++seed) {
+        const auto mod = std::filesystem::temp_directory_path() / ("crusader_generator_review_" + std::to_string(seed));
+        std::filesystem::remove_all(mod);
+        std::vector<gen::GeneratedLevel> levels;
+        {
+            Project project(data, mod);
+            std::string error;
+            levels = gen::generate_mission_levels(project, game_data, seed, mission_source, error);
+            if (levels.empty()) {
+                std::printf("seed %u: %s\n", seed, error.c_str());
+                continue;
+            }
+            project.save();
+        }
+        std::vector<std::int32_t> zs;
+        const auto spots = floor_spots(game_data, levels[0].result.level, &zs);
+        for (const std::string& note : levels[0].result.notes) {
+            if (note.find("floor past") != std::string::npos) std::printf("mission %u:%s\n", seed, note.c_str());
+        }
+        Game game(data, test_saves(data), mod);
+        game.set_start(levels[0].map, 0x1E);
+        game.new_game(1);
+        run_frames(game, 120);
+        std::printf("mission %u: %zu floor tiles\n", seed, spots.size());
+        for (int v = 0; v < views && !spots.empty(); ++v) {
+            const std::size_t k = rng() % spots.size();
+            shoot(game, levels[0].map, spots[k].first, spots[k].second, zs[k],
+                  "mission" + std::to_string(seed) + "-" + std::to_string(v));
+        }
+        std::printf("mission %u kept in %s\n", seed, mod.string().c_str());
+    }
+    // The original maps: as many views, on maps drawn among those with rooms.
+    std::vector<int> maps;
+    for (std::size_t m = 1; m < 64 && m < game_data.maps.size(); ++m) {
+        if (game_data.maps[m].items.size() > 2000) maps.push_back(static_cast<int>(m));
+    }
+    Game game(data, test_saves(data));
+    game.set_start(1, 0x1E);
+    game.new_game(1);
+    run_frames(game, 120);
+    for (std::uint32_t v = 0; v < count * static_cast<std::uint32_t>(views); ++v) {
+        const int map = maps[rng() % maps.size()];
+        std::vector<std::int32_t> zs;
+        // Flattened: most floor tiles of an original map lie in its globs.
+        Level flat;
+        flat.items = gen::flatten(game_data.maps[static_cast<std::size_t>(map)], game_data);
+        const auto spots = floor_spots(game_data, flat, &zs);
+        if (spots.empty()) continue;
+        const std::size_t k = rng() % spots.size();
+        shoot(game, map, spots[k].first, spots[k].second, zs[k], "original-" + std::to_string(v));
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1085,8 +1216,15 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(shots_dir);
         }
         if (std::string(argv[i]) == "--mission") mission_source = std::stoi(argv[i + 1]);
+        if (std::string(argv[i]) == "--review") review_dir = argv[i + 1];
+        if (std::string(argv[i]) == "--views") review_views = std::stoi(argv[i + 1]);
     }
     const gen::GameData game_data = gen::GameData::load(data);
+    if (!review_dir.empty()) {
+        if (!mission_source) mission_source = 1;
+        review(data, game_data, first, count, review_dir, review_views);
+        return 0;
+    }
     check_biomes(game_data);
     for (std::uint32_t s = first; s < first + count; ++s) check_seed(data, game_data, s);
     std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);

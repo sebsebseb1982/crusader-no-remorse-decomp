@@ -199,6 +199,34 @@ std::vector<RoomPiece> extract_rooms(const GameData& data, int map, std::int32_t
         }
     }
 
+    // The cells under a floor of the storey above (a catwalk, a mezzanine):
+    // that floor stays on its map, and what holds it up with it.
+    std::vector<std::uint8_t> roofed(N);
+    for (const LevelItem& i : items) {
+        const ShapeInfo* s = info(i.shape);
+        if (!s || !s->is(ShapeInfo::kSolid) || s->footpad_z != 0 || s->footpad_x < 2 || s->footpad_y < 2) continue;
+        if (i.z < z0 + 96 - kStep || i.z > z0 + 96 + kStep) continue;
+        // A cell around: the posts at a catwalk's edge.
+        const int c1 = i.x / kCell + 1, r1 = i.y / kCell + 1;
+        for (int r = std::max(0, r1 - s->footpad_y - 1); r <= r1 && r < H; ++r) {
+            for (int c = std::max(0, c1 - s->footpad_x - 1); c <= c1 && c < W; ++c) roofed[static_cast<std::size_t>(r * W + c)] = 1;
+        }
+    }
+
+    // And the cells under anything that stands on that storey (a girder
+    // that goes on up, a post).
+    std::vector<std::uint8_t> capped = roofed;
+    for (const LevelItem& i : items) {
+        const ShapeInfo* s = info(i.shape);
+        if (!s || s->is(ShapeInfo::kEditor) || i.z < z0 + 96 - kStep || i.z > z0 + 96 + kStep) continue;
+        const int c1 = i.x / kCell, r1 = i.y / kCell;
+        for (int r = std::max(0, r1 - std::max<int>(s->footpad_y, 1) + 1); r <= r1 && r < H; ++r) {
+            for (int c = std::max(0, c1 - std::max<int>(s->footpad_x, 1) + 1); c <= c1 && c < W; ++c) {
+                capped[static_cast<std::size_t>(r * W + c)] = 1;
+            }
+        }
+    }
+
     // The storey's walls (and doors): the inside of a room stops at them.
     std::vector<std::uint8_t> walls(N);
     for (const LevelItem& i : items) {
@@ -513,6 +541,21 @@ std::vector<RoomPiece> extract_rooms(const GameData& data, int map, std::int32_t
             std::int32_t x0 = 0, y0 = 0, z0 = 0, x1 = 0, y1 = 0, z1 = 0;
         };
         std::vector<Candidate> cand;
+        // A catwalk over part of the room (less than half of it under the
+        // storey above), not a room under another storey (its lockers and
+        // lamps reach up to that storey too).
+        bool catwalk = false;
+        {
+            int inside = 0, under = 0;
+            for (int r = b.r0; r <= b.r1; ++r) {
+                for (int c = b.c0; c <= b.c1; ++c) {
+                    if (!within(r, c)) continue;
+                    ++inside;
+                    under += roofed[static_cast<std::size_t>(r * W + c)];
+                }
+            }
+            catwalk = under > 0 && under * 2 < inside;
+        }
         auto borders = [&](int r, int c) {
             for (int a = -1; a <= 1; ++a) {
                 for (int e = -1; e <= 1; ++e) {
@@ -542,6 +585,32 @@ std::vector<RoomPiece> extract_rooms(const GameData& data, int map, std::int32_t
             int axis = 0, length = 0;
             const bool wall = s && (wall_kind(*s, axis, length) || is_door_shape(i.shape));
             const bool thin = s && (s->footpad_x <= 1 || s->footpad_y <= 1);
+            // What bears the floor of the storey above from within the room
+            // (the posts and girders of a catwalk, issue #52): that floor
+            // stays behind, they would hold up nothing.
+            // Those are beams under it (a few units high, hung near its
+            // height) and pillars up to it (2 x 2 cells at most, from the
+            // floor); a post standing on its own (no wall beside it), not one
+            // that ends a wall. Not the machines of a room under another
+            // storey: the game hides the storey above the player.
+            const bool post = s && wall && s->footpad_x <= 1 && s->footpad_y <= 1;
+            const bool beam = s && !wall && s->footpad_z <= 2 && i.z >= z0 + 64;
+            const bool pillar = s && !wall && s->footpad_x <= 2 && s->footpad_y <= 2 && i.z <= z0 + kStep;
+            if (s && catwalk && (beam || pillar || post) && !s->is(ShapeInfo::kEditor) && s->footpad_z > 0 && i.z < z0 + 96 &&
+                i.z + s->footpad_z * 8 >= z0 + 96 - kStep) {
+                bool bears = true;
+                for (int r = r0; r <= r1 && bears; ++r) {
+                    for (int c = c0; c <= c1 && bears; ++c) {
+                        bears = r >= 0 && c >= 0 && r < H && c < W && capped[static_cast<std::size_t>(r * W + c)] &&
+                                (post || within(r, c));
+                        for (int d = 0; d < 4 && bears && post; ++d) {
+                            const int nr = r + dr[d], nc = c + dc[d];
+                            bears = nr < 0 || nc < 0 || nr >= H || nc >= W || !walls[static_cast<std::size_t>(nr * W + nc)];
+                        }
+                    }
+                }
+                if (bears) continue;
+            }
             // What hangs on a wall shows on its face that the camera sees
             // (east or south): it goes with the room on that side, not with
             // the one behind the wall (a fake lift door of the next room).
