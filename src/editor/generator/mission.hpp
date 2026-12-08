@@ -51,6 +51,12 @@ struct MissionStep {
 // mission come from them, so that it keeps one look.
 std::vector<int> look_alike_maps(const GameData& data, int source_map);
 
+// The source maps of Crusader: No Limit (docs/GENERATEUR.md, "Source
+// maps"): the mission maps whose rooms give missions that pass the visual
+// review, and the one a seed draws (from bits of its own: not the plan's).
+const std::vector<int>& no_limit_sources();
+int no_limit_source(std::uint32_t seed);
+
 // The demo mission: arrival, contact, the key office off it, the locked
 // control room, machines, the climax, extraction.
 std::vector<MissionStep> demo_mission();

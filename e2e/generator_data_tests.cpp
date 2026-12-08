@@ -9,7 +9,7 @@
 //  - each lift carries the player up, and its call boxes send it up and down;
 //  - the guards appear in their rooms, from their difficulty, and shoot;
 //  - the exit teleporter leads to the next level's start.
-// Usage: generator_data_tests <data_dir> [first_seed] [seeds] [--shots DIR] [--mission MAP]
+// Usage: generator_data_tests <data_dir> [first_seed] [seeds] [--shots DIR] [--mission MAP|seed]
 //        generator_data_tests <data_dir> first_seed seeds --review DIR [--views N]   (visual review, no checks)
 
 #include "core/dtable.hpp"
@@ -18,6 +18,7 @@
 #include "core/surface.hpp"
 #include "core/flex.hpp"
 #include "editor/generator/campaign.hpp"
+#include "editor/generator/mission.hpp"
 #include "editor/generator/pieces.hpp"
 #include "editor/level_tools.hpp"
 #include "editor/project.hpp"
@@ -54,6 +55,8 @@ int failures = 0;
 std::filesystem::path shots_dir;
 // --mission MAP: the levels are missions built from the rooms of that map.
 int mission_source = 0;
+// --mission seed (-1): the source map that the game draws from each seed.
+int source_of(std::uint32_t seed) { return mission_source < 0 ? gen::no_limit_source(seed) : mission_source; }
 // --review DIR [--views N]: random views of the missions and of the original
 // maps, for a visual review (no checks).
 std::filesystem::path review_dir;
@@ -221,7 +224,7 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
     {
         Project project(data, mod);
         std::string error;
-        levels = mission_source ? gen::generate_mission_levels(project, game_data, seed, mission_source, error)
+        levels = mission_source ? gen::generate_mission_levels(project, game_data, seed, source_of(seed), error)
                                 : gen::generate_levels(project, game_data, seed, 2, -1, error);
         const std::size_t wanted = mission_source ? 1 : 2;
         CHECK(levels.size() == wanted);
@@ -356,13 +359,27 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
     // Walking, and the locks opened one by one with their keys, in the order
     // the solver opens them: each lock bars its room until its key is used.
     {
+        // One automatic door a link, counted as the level starts: a worker
+        // that walks about opens one within the first seconds, and an open
+        // door has another shape (seed 22, map 9's arrival room).
+        {
+            auto game = std::make_unique<Game>(data, test_saves(data), calm);
+            game->set_start(levels[0].map, 0x1E);
+            game->new_game(3);
+            run_frames(*game, 1);
+            std::size_t doors = 0;
+            game->world().for_each([&](const Item& i) { doors += is_auto_door(i); });
+            if (doors != auto_links.size()) {
+                std::fprintf(stderr, "seed %u: %zu automatic doors for %zu links\n", seed, doors, auto_links.size());
+            }
+            CHECK(doors == auto_links.size());
+        }
         auto game = play("walking");
         World& w = game->world();
-        std::vector<ObjId> doors;
+        std::vector<ObjId> doors;  // (still shut)
         w.for_each([&](const Item& i) {
             if (is_auto_door(i)) doors.push_back(i.id);
         });
-        CHECK(doors.size() == auto_links.size());
         for (ObjId d : doors) w.destroy(d);
         auto find = [&](std::uint16_t shape, const gen::Spot& at) {
             ObjId id = 0;
@@ -568,10 +585,14 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             run_frames(*game, 90);
             const Item* after = w.get(door);
             CHECK(!after || after->shape != before.shape || after->frame != before.frame || after->z != before.z);
-            // Open: the player walks through, to 80 units behind it.
+            // Open: the player walks through, wholly past the door's line
+            // (64 units behind it: the player is 48 units wide). Further,
+            // the room's own furniture may stand there (seeds 24, 36 and 53
+            // from map 13: a cabinet 112 units behind the door; the player
+            // walks round it).
             run_frames(*game, 60);
             const World::Point from{x, y, w.get(1)->z};
-            const World::Point to{along_x ? x : before.x - 96, along_x ? before.y - 96 : y, from.z};
+            const World::Point to{along_x ? x : before.x - 64, along_x ? before.y - 64 : y, from.z};
             const SweepResult r = try_move(w, 1, from, to, kSweepSupportOnly | kSweepStepUp);
             const Item* blocker = w.get(r.blocker);
             if (!r.ok) {
@@ -919,6 +940,17 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             });
             CHECK(gun && panel);
             if (!gun || !panel) continue;
+            // The other rooms' guns go: one of them, through an opening, may
+            // reach where the player stands (seeds 51 and 57, map 9).
+            {
+                std::set<std::uint16_t> gun_shapes;
+                for (const gen::Turret& u : level.turrets) gun_shapes.insert(u.gun_shape);
+                std::vector<ObjId> others;
+                w.for_each([&](const Item& i) {
+                    if (i.parent == 0 && gun_shapes.count(i.shape) && (i.quality & 0xFF) != t.link) others.push_back(i.id);
+                });
+                for (ObjId o : others) w.destroy(o);
+            }
             // Shot at: from the doorway, else nearer the gun (in front of it).
             const gen::Spot in = gen::entry(level, room_index);
             std::set<int> frames;
@@ -1130,7 +1162,7 @@ void review(const std::filesystem::path& data, const gen::GameData& game_data, s
         {
             Project project(data, mod);
             std::string error;
-            levels = gen::generate_mission_levels(project, game_data, seed, mission_source, error);
+            levels = gen::generate_mission_levels(project, game_data, seed, source_of(seed), error);
             if (levels.empty()) {
                 std::printf("seed %u: %s\n", seed, error.c_str());
                 continue;
@@ -1215,7 +1247,7 @@ int main(int argc, char** argv) {
             shots_dir = argv[i + 1];
             std::filesystem::create_directories(shots_dir);
         }
-        if (std::string(argv[i]) == "--mission") mission_source = std::stoi(argv[i + 1]);
+        if (std::string(argv[i]) == "--mission") mission_source = std::string(argv[i + 1]) == "seed" ? -1 : std::stoi(argv[i + 1]);
         if (std::string(argv[i]) == "--review") review_dir = argv[i + 1];
         if (std::string(argv[i]) == "--views") review_views = std::stoi(argv[i + 1]);
     }

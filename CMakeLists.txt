@@ -398,6 +398,9 @@ if(CRUSADER_GAME_DATA_TESTS)
     endforeach()
     # Crusader: No Limit missions built from the rooms of map 1 (mission.hpp).
     add_test(NAME generator_mission_tests COMMAND generator_data_tests ${CRUSADER_DATA_DIR} 1 3 --mission 1)
+    # ... and from the source map that the menu draws from the seed: seeds 6
+    # to 10 draw maps 29, 13, 3, 1 and 9, one of each look.
+    add_test(NAME generator_mission_source_tests COMMAND generator_data_tests ${CRUSADER_DATA_DIR} 6 5 --mission seed)
     # The Silencer's voxel library generated from the data (game/voxel_generator.hpp).
     add_test(NAME voxel_generation_tests COMMAND voxel_tests --generate ${CRUSADER_DATA_DIR})
 endif()

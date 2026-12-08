@@ -243,6 +243,16 @@ std::vector<int> look_alike_maps(const GameData& data, int source_map) {
     return maps;
 }
 
+const std::vector<int>& no_limit_sources() {
+    static const std::vector<int> maps{1, 3, 9, 13, 29};
+    return maps;
+}
+
+int no_limit_source(std::uint32_t seed) {
+    const std::vector<int>& maps = no_limit_sources();
+    return maps[((seed * 2246822519u) >> 16) % maps.size()];
+}
+
 const char* purpose_name(Purpose p) {
     switch (p) {
         case Purpose::kArrival: return "arrival";
@@ -1097,8 +1107,10 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     // own ways (they loiter, run, surrender). Other kinds (turrets, rare
     // robots) are left out for now.
     auto fighter = [](int type) {
-        // Not 10 (THERMATR) nor the squads 16 (GUARDSQ) and 22 (EGRENADE): alone, they never fire.
-        for (int t : {4, 8, 9, 11, 13, 15, 17, 18, 19}) {
+        // Not 10 (THERMATR) nor the squads 16 (GUARDSQ) and 22 (EGRENADE):
+        // alone, they never fire; nor the robot 13 (0x383, map 29's): at a
+        // guard's post it never fires, even 160 units from the player.
+        for (int t : {4, 8, 9, 11, 15, 17, 18, 19}) {
             if (type == t) return true;
         }
         return false;
@@ -1311,10 +1323,20 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             // Markers, floors and black tiles aside; not the invisible walls
             // (0x0E9...): a near one becomes the biome's black wall below.
             int axis = 0, length = 0;
-            if ((s.is(ShapeInfo::kEditor) && !wall_kind(s, axis, length)) || top <= 4) continue;
+            if (s.is(ShapeInfo::kEditor) && !wall_kind(s, axis, length)) continue;
             const bool mirrored = i.flags & 0x20;  // its footprint turned (render.cpp)
             const std::int32_t fx = mirrored ? s.footpad_y : s.footpad_x, fy = mirrored ? s.footpad_x : s.footpad_y;
             const std::int32_t ax1 = i.x, ay1 = i.y, ax0 = ax1 - fx * kCell, ay0 = ay1 - fy * kCell;
+            if (top <= 4) {
+                // A flat piece laid on the floor (a hazard stripe, z 1) is
+                // drawn over a card under it (seed 80, map 23's store).
+                if (i.z < 1) continue;
+                for (int q = 0; q < 5; ++q) {
+                    const auto [px, py] = points[q];
+                    covered[q] = covered[q] || (px > ax0 && px <= ax1 && py > ay0 && py <= ay1);
+                }
+                continue;
+            }
             for (int q = 0; q < 5; ++q) {
                 const auto [px, py] = points[q];
                 // The box's points on the screen column of (px, py): x - y = c.
@@ -1586,6 +1608,19 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                 clear = clear && !stands_over(x0, y0, x1, y1, 0, 80, nullptr) && !hidden(x0, y0, x1, y1, 80, nullptr);
             }
             if (!clear) continue;
+            // No hazard of the room's own by the jet: a force floor
+            // (`FFFLOOR`, striking in turn) or a death floor hurts whoever
+            // walks through the jet, the steam shut or not (seeds 16 and 39,
+            // map 9's rooms: a strip of force floor before a door).
+            const bool hazard = std::any_of(level.items.begin(), level.items.end(), [&](const LevelItem& i) {
+                if (i.shape >= data.shapes.size() || i.shape >= data.class_names.size()) return false;
+                const std::string& cls = data.class_names[i.shape];
+                if (cls.rfind("FFFLOOR", 0) != 0 && cls.rfind("DEATH", 0) != 0) return false;
+                const ShapeInfo& s = data.shapes[i.shape];
+                const std::int32_t ix0 = i.x - std::max(1, int{s.footpad_x}) * kCell + 1, iy0 = i.y - std::max(1, int{s.footpad_y}) * kCell + 1;
+                return ix0 <= x1 + 128 && x0 - 128 <= i.x && iy0 <= y1 + 128 && y0 - 128 <= i.y;
+            });
+            if (hazard) continue;
             auto by_jet = [&](std::int32_t bx0, std::int32_t by0, std::int32_t bx1, std::int32_t by1) {
                 return bx0 <= x1 + 64 && x0 - 64 <= bx1 && by0 <= y1 + 64 && y0 - 64 <= by1;
             };
@@ -1899,6 +1934,35 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             return rr >= 0 && cc >= 0 && rr < grid.H && cc < grid.W && g[static_cast<std::size_t>(rr * grid.W + cc)];
         };
         std::vector<LevelItem> gone_items;
+        // A thin thing up high that rests on another (whose top its foot
+        // touches) stands, wall or not: the boards and sides of a shelf in
+        // the middle of a room, what lies on them (seed 80, map 23's store:
+        // 78 pieces of shelves taken out, the shelves left bare).
+        auto box_of = [&](const LevelItem& i, std::int32_t& x0, std::int32_t& y0, std::int32_t& top) {
+            const ShapeInfo& s = data.shapes[i.shape];
+            x0 = i.x - std::max(1, int{s.footpad_x}) * 16;
+            y0 = i.y - std::max(1, int{s.footpad_y}) * 16;
+            top = i.z + s.footpad_z * 8;
+        };
+        std::vector<std::uint8_t> rests(level.items.size());
+        for (std::size_t k = 0; k < level.items.size(); ++k) {
+            const LevelItem& i = level.items[k];
+            if (i.shape >= data.shapes.size() || i.z < 16) continue;
+            const ShapeInfo& s = data.shapes[i.shape];
+            if (!(s.footpad_x <= 1 || s.footpad_y <= 1) || s.footpad_z > 6) continue;
+            std::int32_t x0, y0, top;
+            box_of(i, x0, y0, top);
+            for (const LevelItem& o : level.items) {
+                if (&o == &i || o.shape >= data.shapes.size() || o.shape == kShapeMonster) continue;
+                std::int32_t ox0, oy0, otop;
+                box_of(o, ox0, oy0, otop);
+                if (o.z < i.z && otop >= i.z - 2 && otop <= i.z + 2 && ox0 < i.x && x0 < o.x && oy0 < i.y && y0 < o.y) {
+                    rests[k] = 1;
+                    break;
+                }
+            }
+        }
+        const LevelItem* const first = level.items.data();
         std::erase_if(level.items, [&](const LevelItem& i) {
             if (i.shape >= data.shapes.size() || i.shape == kShapeMonster || i.shape == kShapeTriggerEgg ||
                 i.shape == kShapeTeleportEgg || i.shape == kShapeKeycard || is_door_shape(i.shape)) {
@@ -1920,7 +1984,9 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             }
             const bool thin = s.footpad_x <= 1 || s.footpad_y <= 1;
             const bool hung = i.z >= 16 && thin && s.footpad_z <= 6;
-            const bool gone = hung ? !backed : (i.z <= 8 && !borne);
+            // (remove_if reads each item where it stood: its index holds.)
+            const bool resting = rests[static_cast<std::size_t>(&i - first)] != 0;
+            const bool gone = hung ? !backed && !resting : (i.z <= 8 && !borne);
             tidied += gone;
             if (gone) gone_items.push_back(i);
             return gone;

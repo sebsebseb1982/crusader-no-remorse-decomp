@@ -35,6 +35,7 @@
 #include "engine/world/projectile.hpp"
 #include "engine/world/teleport.hpp"
 #include "editor/generator/manifest.hpp"
+#include "editor/generator/mission.hpp"
 #include "editor/level.hpp"
 #include "editor/project.hpp"
 #include "game/game.hpp"
@@ -1798,8 +1799,9 @@ void test_no_limit_menu(const std::filesystem::path& data) {
     CHECK(game.no_limit() && game.no_limit_seed() == 42 && game.mod() == mod);
     CHECK(std::filesystem::exists(mod / "STATIC/FIXED.DAT") && std::filesystem::exists(mod / "NOLIMIT.JSON"));
     const auto manifest = editor::gen::Manifest::read(mod);
+    // (The source map drawn from the seed: 13 for 42.)
     CHECK(manifest && manifest->levels.size() == 1 && manifest->levels[0].seed == 42 &&
-          manifest->levels[0].source_map == 1);
+          manifest->levels[0].source_map == editor::gen::no_limit_source(42));
     const int map = manifest ? manifest->levels[0].map : -1;
     World& w = game.world();
     CHECK(w.current_map() == map && w.state.difficulty == 2);
