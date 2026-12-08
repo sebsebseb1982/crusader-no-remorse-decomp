@@ -3,6 +3,7 @@
 #include "engine/world/actor_anim.hpp"
 #include "engine/world/aim_mode.hpp"
 #include "engine/world/no_regret_moves.hpp"
+#include "engine/world/attack.hpp"
 
 #include <algorithm>
 #include <initializer_list>
@@ -81,7 +82,9 @@ bool AvatarMover::handle_key(const GameKeyEvent& e) {
     const bool not_moving = stance_not_moving(world_, a_id);
     // The weapon itself (Actor::getActiveWeapon): its slot may be left empty.
     const bool has_weapon = world_.active_weapon(a_id) != 0;
-    const int run = has_weapon ? 0x30 : 3;
+    const bool holstered_run = a_id == 1 && world_.free_player_movement() && !in_combat(world_, a_id);
+    const int run = has_weapon && !holstered_run ? 0x30 : 3;
+    const int start_run = holstered_run ? 0x26 : 0x22;
     const bool shift = e.flags & (kLeftShift | kRightShift);
     const bool walk_only = (e.flags & kCapsLock) ? shift : !shift;  // local_1f
     const bool num_lock = e.flags & kNumLock;
@@ -115,7 +118,7 @@ bool AvatarMover::handle_key(const GameKeyEvent& e) {
         }
         if (map_40) action = 0;
         else if (kneel) action = 0x2E;
-        else if (running || run_start) action = 0x27;
+        else if (running || run_start) action = holstered_run ? 0 : 0x27;
         else if (!side_step) action = !upright && (a_id == 1 || (last != 2 && last != 0x2D)) ? 4 : 0;
         if (action == kNone) return false;
         do_anim(kernel_, world_, anims_, a_id, static_cast<std::uint16_t>(action), kDirCurrent);
@@ -210,11 +213,11 @@ bool AvatarMover::handle_key(const GameKeyEvent& e) {
                     action = 2;
                 } else if (!num_lock || !absolute) {
                     if (dir == d) {
-                        action = sc == kKeySlash ? 0x24 : (!walk_only ? 0x22 : 1);
+                        action = sc == kKeySlash ? 0x24 : (!walk_only ? start_run : 1);
                     } else if (!e.extended && !world_.state.aim.no_stand && (sc == kKeyLeft || sc == kKeyRight)) {
                         if (!upright) {
                             if (!not_moving) {
-                                action = !walk_only ? 0x22 : 1;
+                                action = !walk_only ? start_run : 1;
                             } else if (last != 7 && last != 0xC) {
                                 action = 4;
                                 stance_turn = true;
@@ -239,7 +242,7 @@ bool AvatarMover::handle_key(const GameKeyEvent& e) {
                             if (upright) action = 0;
                             else turn_crosshair_here();
                             break;
-                        case kKeyUp: action = !walk_only ? 0x22 : 1; break;
+                        case kKeyUp: action = !walk_only ? start_run : 1; break;
                         case kKeySlash: action = 0x24; break;
                         case kKeyHome: action = steps ? NoRegretMoves::kStepLeft : 0x1C; break;
                         case kKeyPgUp: action = steps ? NoRegretMoves::kStepRight : 0x1D; break;

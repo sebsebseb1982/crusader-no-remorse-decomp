@@ -212,6 +212,10 @@ void test_enhancements_pages() {
         CHECK(s.page() != Page::Main && s.focus() == 0 && s.entries().back() == Entry::Back);
         CHECK(s.entries().size() <= 11 && s.row_rect(static_cast<int>(s.entries().size()) - 1).y1 < 460);
     }
+    choose(screen, Entry::Controls);
+    choose(screen, Entry::AnalogueMovement);
+    CHECK(config.analogue_movement && !config.voxel_silencer);
+    choose(screen, Entry::Back);
     // Effects: both toggles on their own.
     choose(screen, Entry::Effects);
     choose(screen, Entry::Blood);
@@ -270,6 +274,13 @@ void test_enhancements_pages() {
     CHECK(screen.page() == Page::Main && screen.focus() == screen.row_of(Entry::Effects) && !screen.closed());
     // "retour" on a page does the same.
     choose(screen, Entry::Game);
+    choose(screen, Entry::VoxelSilencer);
+    CHECK(!config.voxel_silencer);
+    config.voxel_library_available = true;
+    choose(screen, Entry::VoxelSilencer);
+    CHECK(config.voxel_silencer);
+    choose(screen, Entry::VoxelSilencer);
+    CHECK(!config.voxel_silencer);
     choose(screen, Entry::Back);
     CHECK(screen.page() == Page::Main && screen.focus() == screen.row_of(Entry::Game));
     // Cheats: "butin des restes", off by default.

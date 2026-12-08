@@ -131,6 +131,7 @@ struct LightingOptions {
     bool fixture_lights = true;  // lamps and screens give light while whole (not their broken frames)
     bool flash_lights = true;    // flashes, explosions, shots give light
     bool player_lamp = true;     // the Silencer's lamp (item 1): a beam in front of him
+    std::optional<float> player_lamp_heading;  // continuous direction units, 16 per turn
     bool smoke = true;           // explosions and shots leave smoke, broken electric things smoulder
     bool liquids = true;         // liquids glow green and steam (the steam with smoke)
     // Port addition (christmas_rockets.hpp): the rockets in flight are

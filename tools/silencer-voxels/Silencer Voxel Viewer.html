@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Silencer Voxel Viewer</title>
+  <link rel="stylesheet" href="viewer.css">
+  <script defer src="silencer-data.js"></script>
+  <script defer src="viewer.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <p>CRUSADER · NO REMORSE</p>
+        <h1>Silencer Voxel Viewer</h1>
+      </div>
+      <button id="reset" type="button">Reset view</button>
+    </header>
+    <section class="workbench" aria-label="Model comparison">
+      <div class="orbit">
+        <canvas id="model" tabindex="0" aria-label="Rotatable voxel reconstruction of the Silencer. Use arrow keys to rotate."></canvas>
+        <p class="help">Drag to rotate · Scroll to zoom</p>
+        <p id="error" class="error" hidden></p>
+      </div>
+      <aside>
+        <label for="clip">Animation</label>
+        <select id="clip"></select>
+        <label for="pose">Pose</label>
+        <div class="pose-line">
+          <select id="pose"></select>
+          <button id="play" type="button" aria-pressed="false">Play</button>
+        </div>
+        <h2>Original sprite</h2>
+        <div class="reference"><img id="reference" alt="Original Silencer sprite"></div>
+        <div class="view-label"><span>Closest original direction</span><output id="direction"></output></div>
+        <div id="angles" class="angles" aria-label="Snap to an original angle"></div>
+      </aside>
+    </section>
+  </main>
+</body>
+</html>

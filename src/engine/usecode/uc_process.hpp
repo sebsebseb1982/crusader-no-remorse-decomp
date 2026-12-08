@@ -31,6 +31,10 @@ public:
 
     std::uint16_t class_id() const { return class_id_; }
     std::uint16_t ip() const { return ip_; }
+    // @orig none: identify the spider control script
+    bool started_at(std::uint16_t cid, std::uint16_t offset) const {
+        return offset != 0 && entry_class_ == cid && entry_offset_ == offset;
+    }
     UCStack& stack() { return stack_; }
     // The result of the last call, for an intrinsic whose result comes once
     // the process resumes (a modal gump: Gump_run_modal's return value).
@@ -50,6 +54,7 @@ private:
 
     UCMachine& machine_;
     UCStack stack_;
+    const std::uint16_t entry_class_, entry_offset_;
     std::uint16_t class_id_ = 0xFFFF;
     std::uint16_t ip_ = 0xFFFF;
     std::uint16_t bp_ = 0;
