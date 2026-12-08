@@ -203,7 +203,7 @@ else()
 endif()
 
 # The game without platform code (testable headless), and its executable.
-add_library(crusader_game src/game/game.cpp)
+add_library(crusader_game src/game/game.cpp src/game/voxel_silencer.cpp)
 target_link_libraries(crusader_game PUBLIC crusader_engine crusader_editor_core)
 
 # Set by the release pipeline (semantic version, without the leading "v").
@@ -319,6 +319,10 @@ option(CRUSADER_GAME_DATA_TESTS "Register the end-to-end tests (e2e/) that need 
 add_executable(core_tests tests/core_tests.cpp)
 target_link_libraries(core_tests PRIVATE crusader_core)
 add_test(NAME core_tests COMMAND core_tests)
+
+add_executable(voxel_tests tests/voxel_tests.cpp)
+target_link_libraries(voxel_tests PRIVATE crusader_game)
+add_test(NAME voxel_tests COMMAND voxel_tests)
 
 # The language files are up to date with the sources (scripts/update_languages.py).
 find_package(Python3 COMPONENTS Interpreter QUIET)

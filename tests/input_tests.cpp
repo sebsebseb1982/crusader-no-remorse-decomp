@@ -638,6 +638,72 @@ void test_gamepad_directional_turn_back() {
     CHECK(keys.size() == 1 && keys[0].scancode == 0x4D && !keys[0].pressed);
 }
 
+void test_gamepad_free_movement_turn_back() {
+    Gamepad pad;
+    pad.set_directional(true);
+    pad.set_free_movement(true);
+    pad.update(1000);
+    pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTX, -30000));
+    pad.take_keys();
+
+    pad.update(1016);
+    pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTX, 30000));
+    auto keys = pad.take_keys();
+    CHECK(keys.size() == 2);
+    CHECK(keys[0].scancode == 0x4D && keys[0].pressed);
+    CHECK(keys[1].scancode == 0x4B && !keys[1].pressed);
+
+    pad.update(1032);
+    pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTX, -18000));
+    CHECK(pad.take_keys().empty());
+    pad.update(1048);
+    pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTX, 0));
+    CHECK(pad.take_keys().empty());
+    pad.update(1112);
+    keys = pad.take_keys();
+    CHECK(keys.size() == 1 && keys[0].scancode == 0x4D && !keys[0].pressed);
+}
+
+void test_gamepad_held_roll_mode() {
+    Gamepad pad;
+    pad.set_directional(true);
+    for (auto bumper : {SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER}) {
+        pad.feed(button(SDL_CONTROLLERBUTTONDOWN, bumper));
+        CHECK(!pad.roll_mode_held() && !pad.take_keys().empty());
+        pad.feed(button(SDL_CONTROLLERBUTTONUP, bumper));
+        pad.take_keys();
+    }
+    pad.set_roll_combo(true);
+    pad.update(100);
+    pad.feed(button(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER));
+    pad.update(5000);
+    CHECK(pad.roll_mode_held() && !pad.take_roll_direction());
+
+    pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTX, 25000));
+    pad.update(5016);
+    CHECK(pad.take_roll_direction() == 0.0);
+    CHECK(pad.take_keys().empty());
+    pad.update(6000);
+    CHECK(!pad.take_roll_direction());
+
+    pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTX, 0));
+    pad.update(6016);
+    pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTY, -25000));
+    pad.update(6032);
+    const auto second = pad.take_roll_direction();
+    CHECK(second && std::abs(*second - 90.0) < .01 && pad.roll_mode_held());
+
+    pad.feed(button(SDL_CONTROLLERBUTTONUP, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER));
+    pad.update(6048);
+    double angle = 0;
+    CHECK(!pad.roll_mode_held() && !pad.move_stick(&angle));
+    pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTY, 0));
+    pad.update(6064);
+    pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTX, 25000));
+    pad.update(6080);
+    CHECK(!pad.take_roll_direction() && pad.move_stick(&angle));
+}
+
 // Issue #14: Shift + keypad with Num Lock on. The Raw Input reports Windows
 // gave for left Shift, keypad 8, keypad 6 down and up, 8 up, Shift up (traced
 // with SendInput): the fake Shift reports carry the keypad key's scancode,
@@ -801,6 +867,8 @@ int main() {
     test_gamepad_directional_release();
     test_gamepad_directional_snapback();
     test_gamepad_directional_turn_back();
+    test_gamepad_free_movement_turn_back();
+    test_gamepad_held_roll_mode();
     test_gamepad_mapping_fixes();
     test_key_remap();
     std::printf(failures ? "%d failure(s)\n" : "all input checks passed\n", failures);

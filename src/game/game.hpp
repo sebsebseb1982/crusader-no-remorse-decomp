@@ -51,6 +51,7 @@
 #include "engine/world/render.hpp"
 #include "engine/world/world.hpp"
 #include "engine/world/world_mouse.hpp"
+#include "game/voxel_silencer.hpp"
 
 #include <cstdint>
 #include <deque>
@@ -205,6 +206,17 @@ public:
     bool render_christmas(const Surface8& screen, std::vector<std::uint32_t>& argb, bool ready);
     // The GPU that shades the lighting (null: the processor). Kept by the caller.
     void set_lighting_gpu(LightingGpu* gpu);
+    void load_voxel_silencer(const std::filesystem::path& path);
+    // @orig none: voxel rendering option
+    bool voxel_mode_enabled() const { return voxel_enabled_; }
+    // @orig none: analogue movement option
+    bool analogue_movement_enabled() const { return free_movement_; }
+    bool roll_combo_available() const;
+    void update_roll_input(bool held, std::optional<double> direction);
+    // @orig none: voxel renderer diagnostics
+    unsigned voxel_draws() const { return voxel_draws_; }
+    // @orig none: voxel renderer diagnostics
+    unsigned voxel_walk_draws() const { return voxel_walk_draws_; }
     // The 3D lighting (null until first switched on), for the tests.
     const WorldLighting* lighting() const { return lighting_.get(); }
     // Port addition (smoke): the muzzle of the player's weapon as the last
@@ -264,6 +276,9 @@ public:
         aim_stick_ = active;
         aim_stick_deg_ = screen_deg;
     }
+    void set_move_stick(bool active, double screen_deg, std::uint8_t scancode = 0);
+    bool spider_control_active() const;
+    void set_free_movement(bool enabled);
     bool mouse_in_play() const { return !modal() && !movie_; }
     // True in play while the controlled NPC has its weapon out. The controller
     // then strafes with the left stick while the right stick aims.
@@ -461,6 +476,14 @@ private:
     // (a movie's background), under a modal screen or during a movie, the
     // view keeps its size: a screen of another size gets its centre.
     void render_view(Surface8& screen, RenderStats* stats = nullptr, bool keep_view = false);
+    bool draw_voxel_silencer(std::vector<DrawItem>& list);
+    void apply_voxel_config();
+    void draw_player_weapon(Surface8& surface, const DrawItem& player);
+    void update_player_heading();
+    std::optional<float> player_aim_heading() const;
+    bool turn_player_freely(const GameKeyEvent& event);
+    bool prepare_player_locomotion(const GameKeyEvent& event);
+    void handle_control_key(const GameKeyEvent& event);
     template <typename Draw>
     void draw_window(Surface8& screen, int x0, int y0, Draw&& draw);
     Surface8 window_;  // 640 x 480 scratch for draw_window
@@ -488,6 +511,10 @@ private:
     AnimDat anims_;
     bool aim_stick_ = false;
     double aim_stick_deg_ = 0;
+    std::optional<float> move_stick_heading_;
+    bool free_movement_ = false;
+    std::optional<float> relative_heading_;
+    int relative_direction_ = -1;
     WeaponOverlay weapon_overlay_;
     DamageMarks damage_marks_;  // port addition (GameConfig::impact_marks)
     Casings casings_;           // port addition (GameConfig::casings)
@@ -505,6 +532,25 @@ private:
     std::optional<GunTip> gun_tip_;      // port addition (smoke), gun_tip()
     std::optional<GunTip> drawn_gun_tip(const ShapeFrame& weapon, int x, int y) const;
     // Port addition (GameConfig::lighting), made when first switched on.
+    VoxelSilencer voxel_silencer_;
+    std::optional<double> pending_roll_direction_;
+    bool voxel_enabled_ = false;
+    bool voxel_was_visible_ = false;
+    std::uint16_t voxel_previous_pose_ = VoxelSilencer::kMissingPose;
+    std::uint16_t voxel_source_frame_ = 0;
+    std::uint16_t voxel_action_ = 0;
+    std::size_t voxel_action_frame_ = 0;
+    bool voxel_source_mirrored_ = false;
+    unsigned voxel_draws_ = 0;
+    unsigned voxel_walk_draws_ = 0;
+    bool player_heading_valid_ = false;
+    float player_heading_ = 0.f;
+    float player_target_heading_ = 0.f;
+    float player_turn_start_ = 0.f;
+    float player_turn_time_ = 0.f;
+    std::optional<float> last_stick_heading_;
+    int last_stick_direction_ = -1;
+    float player_heading_elapsed_ = 0.f;
     std::unique_ptr<WorldLighting> lighting_;
     LightingGpu* lighting_gpu_ = nullptr;
     Palette palette_;

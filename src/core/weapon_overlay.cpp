@@ -50,7 +50,9 @@ std::uint16_t WeaponOverlay::class_shape(int weapon_class) {
 std::optional<WeaponOverlay::Piece> WeaponOverlay::piece(std::uint16_t weapon_shape, std::uint16_t action,
                                                          const AnimAction& header, int dir, int index) const {
     const auto c = weapon_class(weapon_shape);
-    if (!c || !has(action) || header.frame_count() == 0 || !(header.flags() & 0x02)) return std::nullopt;
+    if (!c || !has(action) || index < 0 || static_cast<std::size_t>(index) >= header.frame_count() ||
+        !(header.flags() & 0x02))
+        return std::nullopt;
     const std::size_t frames = header.frame_count();
     const std::size_t dirs = header.directions();
     if (!header.sixteen_directions()) dir >>= 1;

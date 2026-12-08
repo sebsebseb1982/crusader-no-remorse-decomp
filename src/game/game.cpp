@@ -38,9 +38,11 @@
 #include "editor/project.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstdio>
 #include <cctype>
 #include <cmath>
-#include <cstdio>
+#include <numbers>
 #include <ctime>
 #include <fstream>
 #include <iterator>
@@ -50,6 +52,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 namespace crusader {
 
@@ -327,6 +330,7 @@ Game::Game(const std::filesystem::path& data, const std::filesystem::path& saves
     set_no_regret_detected(no_regret_moves_.installed());
     set_config(config_);
     reset_world();
+    apply_voxel_config();
     no_limit_dir_ = data.parent_path() / "mods";
 }
 
@@ -380,6 +384,9 @@ void Game::fire_frame(ObjId actor, int a, int b, int z) {
 // @orig none: applying the port's settings
 void Game::set_config(GameConfig config) {
     config_ = std::move(config);
+    std::error_code ec;
+    config_.voxel_library_available = voxel_silencer_.pose_count() != 0 ||
+                                      std::filesystem::is_regular_file(data_ / "voxels" / "Silencer.svx", ec);
     if (world_) world_->state.frameskip = config_.frameskip;
     // ass_init: the volumes and the filter of the configuration.
     if (audio_) {
@@ -393,6 +400,11 @@ void Game::set_config(GameConfig config) {
 
 // @orig 1028:03F6
 void Game::reset_world() {
+    voxel_was_visible_ = false;
+    pending_roll_direction_.reset();
+    player_heading_valid_ = false;
+    last_stick_heading_.reset();
+    relative_heading_.reset();
     // The sounds of the previous world go with it.
     if (audio_) {
         audio_->stop_all();
@@ -407,6 +419,7 @@ void Game::reset_world() {
     machine_ = std::make_unique<UCMachine>(*kernel_, usecode_);
     machine_->set_intrinsic_numbering(intrinsic_numbering_);
     world_ = std::make_unique<World>(typeflags_);
+    world_->set_free_player_movement(free_movement_);
     world_->state.frameskip = config_.frameskip;
     world_->state.target_designation = target_designation;
     world_->state.cheats = cheats;
@@ -496,7 +509,7 @@ void Game::reset_world() {
         return std::pair<int, int>{world_->state.view_left + ui_x_, world_->state.view_top + ui_y_};
     };
     world_mouse_ = std::make_unique<WorldMouse>(
-        *kernel_, *world_, anims_, keyboard_, [this](const GameKeyEvent& e) { combat_->handle_key(e); },
+        *kernel_, *world_, anims_, keyboard_, [this](const GameKeyEvent& e) { handle_control_key(e); },
         std::move(mouse_view));
     mouse_queue_.clear();
     kernel_->spawn<MouseDaemon>(mouse_queue_);
@@ -689,6 +702,205 @@ void Game::key(std::uint8_t scancode, bool extended, bool pressed, std::uint16_t
         return;
     }
     keyboard_.key(scancode, extended, pressed, flags, ascii, kernel_->ticks());
+}
+
+namespace {
+
+// @orig none: analogue movement
+float heading_from_screen(double screen_deg) {
+    // Inverse of the isometric ground projection, screen +y is up here.
+    const double radians = screen_deg * (std::numbers::pi / 180.0);
+    const double x = std::cos(radians) - 2.0 * std::sin(radians);
+    const double y = -std::cos(radians) - 2.0 * std::sin(radians);
+    return static_cast<float>(std::atan2(x, -y) * (8.0 / std::numbers::pi));
+}
+
+}  // namespace
+
+// @orig none: analogue movement
+void Game::set_free_movement(bool enabled) {
+    free_movement_ = enabled;
+    world_->set_free_player_movement(enabled);
+    player_heading_valid_ = false;
+    pending_roll_direction_.reset();
+    last_stick_heading_.reset();
+    relative_heading_.reset();
+    if (!enabled) {
+        keyboard_.set_immediate_repeat(0);
+        world_->set_player_steering(std::nullopt);
+        world_->set_player_action_heading(std::nullopt);
+    }
+}
+
+// @orig none: analogue movement
+void Game::set_move_stick(bool active, double screen_deg, std::uint8_t scancode) {
+    move_stick_heading_ = active ? std::optional<float>(heading_from_screen(screen_deg)) : std::nullopt;
+    // Crossing a stick sector changes the synthesized keypad key. Let it
+    // continue the next half-stride without waiting out a fresh key press.
+    keyboard_.set_immediate_repeat(active && free_movement_ && mouse_in_play() ? scancode : 0);
+    if (active) relative_heading_.reset();
+}
+
+// @orig none: analogue movement
+bool Game::roll_combo_available() const {
+    return free_movement_ && no_regret_moves_.installed() && world_ && world_->state.controlled_npc == 1 &&
+           is_no_regret_move(*world_, 1, NoRegretMoves::kFrontRoll);
+}
+
+// @orig none: analogue movement
+void Game::update_roll_input(bool held, std::optional<double> direction) {
+    if (direction) pending_roll_direction_ = direction;
+    if (!pending_roll_direction_) return;
+    const auto* player = world_->get(1);
+    if (!held || !roll_combo_available() || !mouse_in_play() || !player_may_act(*world_) ||
+        !player || player->shape != 1 || spider_control_active()) {
+        pending_roll_direction_.reset();
+        return;
+    }
+    if (const auto* active = current_anim(*kernel_, 1)) {
+        const auto action = active->action();
+        // A fresh flick near the end of a roll can start the next move as
+        // soon as the current one finishes. Releasing RB cancels the flick.
+        if (is_roll(action) || action == 0x28 || action == 0x29) return;
+        const bool armed_step = action == 2 || action == 0x2D || action == 0x1C || action == 0x1D ||
+                                action == 0x24 || action == 0x2C;
+        if (action != 0 && action != 4 && action != 0x25 && action != 0x2E && action != 0x2F &&
+            !forward_locomotion(action) && !armed_step) {
+            // Finish weapon transitions and attacks before using the queued roll.
+            // Discard the input during unrelated actions like jumping or falling.
+            if (!aim_action(action) && !holstering(action) && action != 0x0A &&
+                !is_no_regret_move(*world_, 1, action)) {
+                pending_roll_direction_.reset();
+            }
+            return;
+        }
+    }
+    const float facing = player_heading_valid_ ? player_heading_ : float(world_->npc_direction(1));
+    const float turn = std::remainder(heading_from_screen(*pending_roll_direction_) - facing, 16.0f);
+    pending_roll_direction_.reset();
+    const bool kneeling = world_->npc_record(1)[npc::kFlags13] & 0x04;
+    std::uint16_t action = NoRegretMoves::kFrontRoll;
+    if (std::abs(turn) >= 6.0f) action = kneeling ? 0x29 : 0x28;
+    else if (turn <= -2.0f) action = kneeling ? 0x17 : 0x3D;
+    else if (turn >= 2.0f) action = kneeling ? 0x18 : 0x3E;
+    const int sprite_direction = (2 * static_cast<int>(std::lround(facing * .5f))) & 15;
+    if (const Pid pid = do_anim(*kernel_, *world_, anims_, 1, action, sprite_direction, 10000, true)) {
+        if (auto* anim = dynamic_cast<ActorAnimProcess*>(kernel_->get(pid))) anim->lock_heading(facing);
+    }
+}
+
+// @orig none: analogue movement
+bool Game::spider_control_active() const {
+    if (world_->state.controlled_npc != 1) return false;
+    constexpr std::uint16_t spider = 0x560;  // CRU_SPID
+    const auto deploy = static_cast<std::uint16_t>(usecode_.event_offset(spider, 1));
+    const auto steer = static_cast<std::uint16_t>(usecode_.event_offset(spider, 0x20));
+    bool active = false;
+    kernel_->for_each_process([&](const Process& process) {
+        const auto* script = dynamic_cast<const UCProcess*>(&process);
+        active |= script && !script->terminated() &&
+            (script->started_at(spider, deploy) || script->started_at(spider, steer));
+    });
+    return active;
+}
+
+// @orig none: analogue movement
+void Game::handle_control_key(const GameKeyEvent& event) {
+    if (free_movement_ && spider_control_active()) {
+        // CRU_SPID reads the crouching Silencer's aim. Let the original
+        // relative turns change it, and stop movement keys from lifting him.
+        switch (event.scancode) {
+        case 0x4B: case 0x4D:
+            if (event.extended && event.pressed && !(event.flags & (kCtrl | kAlt))) combat_->handle_key(event);
+            return;
+        case 0x35: case 0x47: case 0x48: case 0x49: case 0x4C:
+        case 0x4F: case 0x50: case 0x51: case 0x52: case 0x53:
+            return;
+        }
+    }
+    if (!prepare_player_locomotion(event) && !turn_player_freely(event)) combat_->handle_key(event);
+}
+
+// @orig none: analogue movement
+bool Game::prepare_player_locomotion(const GameKeyEvent& event) {
+    if (!free_movement_ || !player_may_act(*world_) || (event.flags & (kCtrl | kAlt))) return false;
+    // Up walks in the current direction. The unmodified keypad directions
+    // request absolute movement. Alt-steps and the tank turns stay armed.
+    const bool forward = event.extended && event.scancode == 0x48;
+    const bool absolute = !event.extended && !(event.flags & kNumLock) &&
+        (event.scancode == 0x47 || event.scancode == 0x48 || event.scancode == 0x49 ||
+         event.scancode == 0x4B || event.scancode == 0x4D || event.scancode == 0x4F ||
+         event.scancode == 0x50 || event.scancode == 0x51);
+    if (!forward && !absolute) return false;
+
+    constexpr auto rise = static_cast<std::uint16_t>(ActorAction::kRiseFromKneeling);
+    constexpr auto holster = static_cast<std::uint16_t>(ActorAction::kHolsterPistol);
+    const auto* anim = current_anim(*kernel_, 1);
+    const auto last = world_->npc_word(1, npc::kLastAnim);
+    const auto action = anim ? anim->action() : last;
+    if (anim && (action == rise || holstering(action))) return true;
+    if (!event.pressed) return false;
+
+    const bool armed = world_->get(world_->active_weapon(1));
+    if (world_->npc_record(1)[npc::kFlags13] & 0x04) {
+        if (anim) return true;
+        if (!do_anim(*kernel_, *world_, anims_, 1, rise, kDirCurrent)) return false;
+        // The last rise frame is an upright firing pose. Use the correct
+        // holster from that pose before the held movement key repeats.
+        if (armed) do_anim(*kernel_, *world_, anims_, 1, holster, kDirCurrent, 1);
+        return true;
+    }
+    if (armed && (aim_action(action) || turn_action(action)) &&
+        (in_combat(*world_, 1) || weapon_drawn(*world_, 1))) {
+        return anim || do_anim(*kernel_, *world_, anims_, 1, holster, kDirCurrent) != 0;
+    }
+    if (last == rise && !armed) {
+        leave_aim_mode(*kernel_, *world_);
+        clear_in_combat(*kernel_, *world_, anims_, 1);
+        set_pose(*world_, anims_, 1, static_cast<std::uint16_t>(ActorAction::kStand));
+    }
+    return false;
+}
+
+// @orig none: analogue movement
+std::optional<float> Game::player_aim_heading() const {
+    const auto& aim = world_->state.aim;
+    if (aim.active && aim.angle >= 0 && aim.angle <= 360 && in_combat(*world_, 1))
+        return std::remainder((float(aim.angle) + 90.0f) / 22.5f, 16.0f);
+    if (aim_stick_ && in_combat(*world_, 1)) return heading_from_screen(aim_stick_deg_);
+    return std::nullopt;
+}
+
+// @orig none: analogue movement
+bool Game::turn_player_freely(const GameKeyEvent& event) {
+    if (!free_movement_ || !event.pressed || !event.extended ||
+        (event.scancode != 0x4B && event.scancode != 0x4D) || (event.flags & (kCtrl | kAlt)) ||
+        move_stick_heading_ || aim_stick_ || world_->state.controlled_npc != 1 ||
+        world_->state.avatar_in_stasis || world_->is_dead(1) || in_combat(*world_, 1))
+        return false;
+    const auto action = world_->npc_word(1, npc::kLastAnim);
+    if (action != 0 && !forward_locomotion(action)) return false;
+    auto* anim = current_anim(*kernel_, 1);
+    if (anim && anim->action() != 0 && !forward_locomotion(anim->action())) return false;
+    const int direction = world_->npc_direction(1) & 15;
+    const auto& mouse = world_->state.mouse_turn;
+    const float degrees = mouse.active ? std::clamp(mouse.rate * .5f, 1.0f, 20.0f) : 5.0f;
+    const float heading = last_stick_direction_ == direction ? last_stick_heading_.value_or(float(direction))
+                                                             : float(direction);
+    const float from = relative_heading_.value_or(heading);
+    const float sign = event.scancode == 0x4B ? -1.0f : 1.0f;
+    relative_heading_ = std::remainder(from + sign * degrees / 22.5f, 16.0f);
+    relative_direction_ = (2 * static_cast<int>(std::lround(*relative_heading_ * .5f))) & 15;
+    if (direction != relative_direction_) {
+        if (anim) anim->set_direction(relative_direction_);
+        else {
+            world_->npc_record(1)[npc::kDirection] = static_cast<std::uint8_t>(relative_direction_);
+            if (action == 0) set_pose(*world_, anims_, 1, 0);
+        }
+    }
+    world_->set_player_steering(relative_heading_);
+    world_->set_player_action_heading(relative_heading_);
+    return true;
 }
 
 // The controlled NPC's weapon shows while it is in combat (the flag ActorAnim
@@ -958,9 +1170,35 @@ void Game::save_game(int slot) {
     flex.add(9, name);
     flex.add(90, bytes({world_->state.alert_active ? 1u : 0u}, 1));
     flex.add(91, bytes({weasel_intro_played_ ? 1u : 0u}, 1));
-    flex.add(0, world_->saved_item_table());
+    // Saves store one pose and no animation process. Use a stock kneeling
+    // pose after importing the roll so the save can still open in No Remorse.
+    std::optional<Item> pose_override;
+    auto npc_table = world_->npc_table();
+    std::vector<std::uint8_t> saved_npcs;
+    constexpr auto roll = NoRegretMoves::kFrontRoll;
+    if (no_regret_moves_.installed() && world_->npc_word(1, npc::kLastAnim) == roll) {
+        const auto* item = world_->get(1);
+        const auto kneel = remap_action(*world_, 1, static_cast<std::uint16_t>(ActorAction::kKneelingPistol));
+        const auto* stance = anims_.action(1, kneel);
+        if (item && item->shape == 1 && stance) {
+            if (const auto* frame = stance->frame(world_->npc_direction(1), 0)) {
+                pose_override = *item;
+                pose_override->frame = frame->frame;
+                pose_override->flags &= static_cast<std::uint16_t>(~kItemFlipped);
+                if (frame->mirrored) pose_override->flags |= kItemFlipped;
+                saved_npcs.assign(npc_table.begin(), npc_table.end());
+                auto player = std::span(saved_npcs).subspan(kNpcRecordSize, kNpcRecordSize);
+                player[npc::kLastAnim] = static_cast<std::uint8_t>(kneel);
+                player[npc::kLastAnim + 1] = 0;
+                player[npc::kFrameHigh] = static_cast<std::uint8_t>(frame->frame >> 8);
+                player[npc::kAnimFrame] = 0;
+                npc_table = saved_npcs;
+            }
+        }
+    }
+    flex.add(0, world_->saved_item_table(pose_override ? &*pose_override : nullptr));
     flex.add(1, world_->saved_item_lists());
-    flex.add(10, world_->npc_table());
+    flex.add(10, npc_table);
     // Entry 20 (NPC_10f0_390d): the player block, with the state of
     // SYSTEM.C's generator taken just before (random_get_seed, DS:7E12).
     const GameState& s = world_->state;
@@ -1206,7 +1444,9 @@ void Game::new_game(int difficulty) {
 
 // @orig 11D8:31CF
 void Game::update(std::uint32_t elapsed_us) {
+    player_heading_elapsed_ = std::min(elapsed_us, 100000u) / 1000000.f;
     // The enhancements window edits config_ in place.
+    apply_voxel_config();
     no_regret_moves_.apply(anims_, weapon_overlay_, config_.front_roll, config_.crouched_steps);
     if (world_) {
         world_->set_no_regret_moves(no_regret_moves_.installed() && config_.front_roll,
@@ -1220,10 +1460,11 @@ void Game::update(std::uint32_t elapsed_us) {
     // too), with the fire key's conditions (CombatControl::handle_key): not
     // for a dead NPC, nor for the player held in stasis.
     const ObjId aim_npc = world_ ? world_->state.controlled_npc : 0;
-    if (aim_stick_ && aim_npc != 0 && !modal() && !movie_ && !world_->is_dead(aim_npc) &&
+    const bool spider = free_movement_ && spider_control_active();
+    if (!spider && aim_stick_ && aim_npc != 0 && !modal() && !movie_ && !world_->is_dead(aim_npc) &&
         !(aim_npc == 1 && world_->state.avatar_in_stasis)) {
         aim_at_angle(*kernel_, *world_, anims_, aim_stick_deg_, config_.draw_on_aim);
-    } else if (world_) {
+    } else if (!spider && world_) {
         drop_stick_crosshair(*world_);
     }
     // Outside the kernel slice: a key repeat can choose a save from within it.
@@ -1260,6 +1501,25 @@ void Game::update(std::uint32_t elapsed_us) {
         laser_sight_.set_colour(laser_colour(config_.laser_colour));
         laser_sight_.update(laser, elapsed_us / 1e6);
     }
+    const bool can_steer = free_movement_ && !spider && !modal() && !movie_ && world_->state.controlled_npc == 1 &&
+                           !world_->state.avatar_in_stasis && !world_->is_dead(1);
+    const auto aim_heading = can_steer ? player_aim_heading() : std::nullopt;
+    if (aim_heading || (world_->npc_direction(1) & 15) != relative_direction_) relative_heading_.reset();
+    const auto steering = move_stick_heading_ ? move_stick_heading_ : relative_heading_;
+    world_->set_player_steering(can_steer ? steering : std::nullopt);
+    std::optional<float> action_heading;
+    if (can_steer) {
+        const auto* anim = current_anim(*kernel_, 1);
+        const auto rise = static_cast<std::uint16_t>(ActorAction::kRiseFromKneeling);
+        if (anim && (anim->action() == rise || holstering(anim->action()))) {
+            action_heading = player_heading_valid_ ? player_heading_ : float(world_->npc_direction(1));
+        } else {
+            action_heading = aim_heading ? aim_heading : steering;
+        }
+        if (!action_heading && (world_->npc_direction(1) & 15) == last_stick_direction_)
+            action_heading = last_stick_heading_;
+    }
+    world_->set_player_action_heading(action_heading);
     if (movie_) {
         // The game is frozen while the movie plays (the original plays it
         // inside the intrinsic).
@@ -1807,8 +2067,19 @@ void Game::on_key(const GameKeyEvent& e) {
     } else {
         run_toggled_ = false;
     }
-    mover_->set_keypad_diagonals_held(config_.directional_move);
-    combat_->handle_key(ev);  // the Controller: movement, then fire keys
+    mover_->set_keypad_diagonals_held(config_.directional_move || move_stick_heading_.has_value());
+    // Absolute keypad moves choose a new direction independently of a
+    // previous relative mouse or arrow turn.
+    if (free_movement_ && !move_stick_heading_ && ev.pressed && !ev.extended && !(ev.flags & (kCtrl | kAlt | kNumLock))) {
+        switch (ev.scancode) {
+            case 0x47: case 0x48: case 0x49: case 0x4B: case 0x4D: case 0x4F: case 0x50: case 0x51:
+                relative_heading_.reset();
+                last_stick_heading_.reset();
+                world_->set_player_steering(std::nullopt);
+                break;
+        }
+    }
+    handle_control_key(ev);
     // WORLD_13e8_14b4 (World_on_key): Alt+X first, whatever the view is
     // doing (the item selection too). Escape opens the menu, except in
     // "stasis" (DS:5FFB, GameState::cru_stasis) and when DS:5FFC is not 1
@@ -2377,6 +2648,295 @@ void Game::set_lighting_gpu(LightingGpu* gpu) {
     if (lighting_) lighting_->set_gpu(gpu);
 }
 
+// @orig none: voxel rendering
+void Game::load_voxel_silencer(const std::filesystem::path& path) {
+    voxel_silencer_.load(path);
+    config_.voxel_library_available = true;
+    config_.voxel_silencer = true;
+    apply_voxel_config();
+}
+
+// @orig none: voxel rendering
+void Game::apply_voxel_config() {
+    if (free_movement_ != config_.analogue_movement) set_free_movement(config_.analogue_movement);
+    const bool enabled = config_.voxel_silencer && config_.voxel_library_available;
+    if (enabled == voxel_enabled_) return;
+    if (enabled && voxel_silencer_.pose_count() == 0) {
+        try {
+            voxel_silencer_.load(data_ / "voxels" / "Silencer.svx");
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "Silencer voxel library: %s\n", e.what());
+            config_.voxel_library_available = config_.voxel_silencer = false;
+            return;
+        }
+    }
+    voxel_enabled_ = enabled;
+    if (!free_movement_) {
+        player_heading_valid_ = false;
+        last_stick_heading_.reset();
+    }
+}
+
+// @orig none: voxel rendering
+bool Game::draw_voxel_silencer(std::vector<DrawItem>& list) {
+    const bool was_visible = std::exchange(voxel_was_visible_, false);
+    world_->set_player_voxel_heading(std::nullopt);
+    if (original_view_ || !voxel_enabled_ || world_->state.controlled_npc != 1 || world_->is_dead(1) || modal() || movie_)
+        return false;
+    const auto player = std::find_if(list.begin(), list.end(), [](const DrawItem& draw) {
+        return draw.item->id == 1 && draw.item->shape == 1;
+    });
+    if (player == list.end()) return false;
+
+    const auto record = world_->npc_record(1);
+    if (record.empty()) return false;
+    const int direction = world_->npc_direction(1) & 15;
+    const auto matches_pose = [&](const AnimAction& action, std::size_t index) {
+        // A redirected walk updates the NPC direction before it draws the
+        // next stride frame. The still-visible pose can face the old way.
+        const int step = action.sixteen_directions() ? 1 : 2;
+        for (int offset = 0; offset < 16; offset += step) {
+            const auto* source = action.frame((direction + offset) & 15, index);
+            if (source && source->frame == player->item->frame && source->mirrored == player->mirrored)
+                return true;
+        }
+        return false;
+    };
+    const std::uint16_t action = world_->npc_word(1, npc::kLastAnim);
+    const auto stand = static_cast<std::uint16_t>(ActorAction::kStand);
+    const auto walk = static_cast<std::uint16_t>(ActorAction::kWalk);
+    const auto match_clip = [&](std::uint16_t slot, std::size_t current) {
+        const auto clip = voxel_silencer_.clip(slot);
+        const auto* anim = anims_.action(1, slot);
+        if (!anim || clip.empty()) return VoxelSilencer::kMissingPose;
+        const auto match = [&](std::size_t i) {
+            if (clip[i] == VoxelSilencer::kMissingPose || !matches_pose(*anim, i)) return false;
+            voxel_action_ = slot;
+            voxel_action_frame_ = i;
+            return true;
+        };
+        if (current < clip.size() && match(current)) return clip[current];
+        // A blocked step can advance the animation record without showing
+        // that frame. Match the visible frame in the same clip instead.
+        for (std::size_t i = 0; i < clip.size(); ++i) {
+            if (match(i)) return clip[i];
+        }
+        return VoxelSilencer::kMissingPose;
+    };
+    const auto index = record[npc::kAnimFrame];
+    auto pose = match_clip(action, index);
+    if (pose == VoxelSilencer::kMissingPose && was_visible &&
+        !voxel_silencer_.clip(action).empty() &&
+        player->item->frame == voxel_source_frame_ && player->mirrored == voxel_source_mirrored_) {
+        // During a handoff the preceding clip's last frame may still be visible.
+        pose = voxel_previous_pose_;
+    }
+    if (pose == VoxelSilencer::kMissingPose) pose = match_clip(stand, 0);
+    if (pose == VoxelSilencer::kMissingPose) return false;
+    voxel_source_frame_ = player->item->frame;
+    voxel_source_mirrored_ = player->mirrored;
+    voxel_previous_pose_ = pose;
+
+    const float heading = player_heading_;
+    const ShapeFrame& frame = voxel_silencer_.render(pose, heading, player->mirrored);
+    player->frame = &frame;
+    player->mirrored = false;
+    player->left = player->sx - frame.xoff;
+    player->top = player->sy - frame.yoff;
+    player->right = player->left + frame.width;
+    player->bottom = player->top + frame.height;
+    voxel_was_visible_ = true;
+    world_->set_player_voxel_heading(heading);
+    ++voxel_draws_;
+    if (action == walk) ++voxel_walk_draws_;
+    return true;
+}
+
+namespace {
+
+struct WeaponAnchor {
+    float x, y;
+    bool touches_body;
+};
+
+// @orig none: voxel rendering
+WeaponAnchor weapon_anchor(const WeaponOverlay::Piece& piece, const ShapeFrame& gun,
+                           const ShapeFrame& body, bool mirrored) {
+    int sum_x = 0, sum_y = 0, weight = 0;
+    int all_x = 0, all_y = 0, opaque = 0;
+    const int body_xoff = mirrored ? body.width - 1 - body.xoff : body.xoff;
+    for (int y = 0; y < gun.height; ++y) {
+        for (int x = 0; x < gun.width; ++x) {
+            if (gun.pixel(x, y) < 0) continue;
+            // WPNOVLAY's anchor can lie outside the visible gun by dozens
+            // of pixels. Use the painted grip where it meets the body.
+            const int px = piece.dx - gun.xoff + x, py = piece.dy - gun.yoff + y;
+            all_x += px;
+            all_y += py;
+            ++opaque;
+            const int fx = mirrored ? body.width - 1 - (px + body_xoff) : px + body_xoff;
+            const int fy = py + body.yoff;
+            int contact = body.pixel(fx, fy) >= 0 ? 4 : 0;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                    contact += body.pixel(fx + dx, fy + dy) >= 0;
+            sum_x += px * contact;
+            sum_y += py * contact;
+            weight += contact;
+        }
+    }
+    if (weight) return {float(sum_x) / weight, float(sum_y) / weight, true};
+    if (opaque) return {float(all_x) / opaque, float(all_y) / opaque, false};
+    return {float(piece.dx - gun.xoff), float(piece.dy - gun.yoff), false};
+}
+
+}  // namespace
+
+// @orig none: voxel rendering
+void Game::draw_player_weapon(Surface8& surface, const DrawItem& player) {
+    if (player.item->id != 1 || player.item->shape != 1) return;
+    const auto record = world_->npc_record(1);
+    if (record.empty()) return;
+    const auto action = voxel_was_visible_ ? voxel_action_ : world_->npc_word(1, npc::kLastAnim);
+    const bool holster = action == 0x0B || ((voxel_was_visible_ || free_movement_) && action == 0x10);
+    if (!in_combat(*world_, 1) && !holster) return;
+    const auto* weapon = world_->get(world_->active_weapon(1));
+    const auto* header = anims_.action(1, action);
+    if (!weapon || !header) return;
+    const auto index = voxel_was_visible_ ? voxel_action_frame_ : std::size_t{record[npc::kAnimFrame]};
+    const auto piece_at = [&](int direction) {
+        return weapon_overlay_.piece(weapon->shape, action, *header, direction, static_cast<int>(index));
+    };
+    const auto overlay = [&](const std::optional<WeaponOverlay::Piece>& piece) -> const ShapeFrame* {
+        if (!piece || (piece->shape == 0 && piece->frame == 0)) return nullptr;
+        const auto* shape = shapes_.get(piece->shape);
+        if (!shape || piece->frame >= shape->frames().size()) return nullptr;
+        const auto& frame = shape->frames()[piece->frame];
+        return frame.width && frame.height ? &frame : nullptr;
+    };
+    if (!voxel_was_visible_) {
+        const auto piece = piece_at(world_->npc_direction(1));
+        if (const auto* frame = overlay(piece)) {
+            frame->draw(surface, player.sx + piece->dx, player.sy + piece->dy);
+            gun_tip_ = drawn_gun_tip(*frame, player.sx + piece->dx, player.sy + piece->dy);
+        }
+        return;
+    }
+    const int step = header->sixteen_directions() ? 1 : 2;
+    const float direction = std::fmod(player_heading_ + 16.0f, 16.0f) / step;
+    const int lower = static_cast<int>(direction), upper_dir = ((lower + 1) * step) & 15;
+    const float fraction = direction - lower;
+    const auto a = piece_at(lower * step), b = piece_at(upper_dir);
+    const auto* fa = overlay(a);
+    const auto* fb = overlay(b);
+    const auto& chosen = fraction < .5f ? a : b;
+    const auto* frame = fraction < .5f ? fa : fb;
+    if (!frame) return;
+    int dx = chosen->dx, dy = chosen->dy;
+    const auto* body = shapes_.get(1);
+    const auto* pa = header->frame(lower * step, index);
+    const auto* pb = header->frame(upper_dir, index);
+    if (fa && fb && body && pa && pb && pa->frame < body->frames().size() && pb->frame < body->frames().size()) {
+        const auto left = weapon_anchor(*a, *fa, body->frames()[pa->frame], pa->mirrored);
+        const auto right = weapon_anchor(*b, *fb, body->frames()[pb->frame], pb->mirrored);
+        const auto& from = fraction < .5f ? left : right;
+        const float x = std::lerp(left.x, right.x, fraction), y = std::lerp(left.y, right.y, fraction);
+        dx += std::lround(x - from.x);
+        dy += std::lround(y - from.y);
+        if (from.touches_body) {
+            // The reconstruction can move the glove slightly. Register the
+            // selected artwork to its nearest point on the live silhouette.
+            const int fx = std::lround(from.x + dx - chosen->dx) + player.frame->xoff;
+            const int fy = std::lround(from.y + dy - chosen->dy) + player.frame->yoff;
+            int best = 17, shift_x = 0, shift_y = 0;
+            for (int sy = -4; sy <= 4; ++sy)
+                for (int sx = -4; sx <= 4; ++sx) {
+                    const int distance = sx * sx + sy * sy;
+                    if (distance >= best || player.frame->pixel(fx + sx, fy + sy) < 0) continue;
+                    best = distance;
+                    shift_x = sx;
+                    shift_y = sy;
+                }
+            dx += shift_x;
+            dy += shift_y;
+        }
+    }
+    frame->draw(surface, player.sx + dx, player.sy + dy);
+    gun_tip_ = drawn_gun_tip(*frame, player.sx + dx, player.sy + dy);
+}
+
+// @orig none: voxel rendering
+void Game::update_player_heading() {
+    const float elapsed = std::exchange(player_heading_elapsed_, 0.0f);
+    const int direction = world_->npc_direction(1) & 15;
+    if (world_->state.controlled_npc != 1 || world_->npc_record(1).empty()) {
+        player_heading_valid_ = false;
+        last_stick_heading_.reset();
+        return;
+    }
+    if (world_->is_dead(1)) {
+        // A death can leave the aim reticle and combat stance set while the
+        // fall plays. Keep the torch steady while the sprite animation plays.
+        if (!player_heading_valid_) player_heading_ = float(direction);
+        player_heading_valid_ = true;
+        player_target_heading_ = player_turn_start_ = player_heading_;
+        player_turn_time_ = 0.0f;
+        last_stick_heading_.reset();
+        return;
+    }
+    const std::uint16_t action = world_->npc_word(1, npc::kLastAnim);
+    const bool standing = action == static_cast<std::uint16_t>(ActorAction::kStand);
+    const bool forward = forward_locomotion(action);
+    const bool kneeling_stance = action == 0x2E || action == 0x2F;
+    const bool carries_heading = carries_player_heading(action);
+    const auto* anim = (carries_heading || kneeling_stance) ? current_anim(*kernel_, 1) : nullptr;
+    const bool roll_landing = kneeling_stance && anim &&
+                              anim->action() == NoRegretMoves::kFrontRoll;
+    const bool locked = carries_heading || roll_landing;
+    const bool draw_transition = action == 0x07 || action == 0x0C;
+    std::optional<float> desired;
+    if (locked) {
+        if (anim && (roll_landing || anim->action() == action)) desired = anim->locked_heading();
+    } else {
+        desired = player_aim_heading();
+        if (const auto& steer = world_->player_steering(); !desired && steer && (forward || standing))
+            desired = steer->heading;
+    }
+    if (desired) {
+        last_stick_heading_ = desired;
+        last_stick_direction_ = direction;
+    } else if (direction != last_stick_direction_ || (!standing && !forward && !locked && !draw_transition) ||
+               (!locked && !draw_transition && in_combat(*world_, 1))) {
+        last_stick_heading_.reset();
+    }
+    const float target = last_stick_heading_.value_or(float(direction));
+    if (!player_heading_valid_) {
+        player_heading_valid_ = true;
+        player_heading_ = player_target_heading_ = player_turn_start_ = target;
+        player_turn_time_ = 0.0f;
+    }
+    if (last_stick_heading_) {
+        const float turn = std::remainder(target - player_heading_, 16.0f);
+        const float blend = std::abs(turn) < .01f ? 1.0f : 1.0f - std::exp(-28.0f * elapsed);
+        player_heading_ = std::remainder(player_heading_ + turn * blend, 16.0f);
+        player_turn_start_ = player_heading_;
+        player_target_heading_ = target;
+        player_turn_time_ = 0.0f;
+    } else {
+        if (target != player_target_heading_) {
+            player_target_heading_ = target;
+            player_turn_start_ = player_heading_;
+            player_turn_time_ = 0.0f;
+        }
+        const float turn = std::remainder(target - player_turn_start_, 16.0f);
+        const float duration = .07f + .0225f * std::abs(turn);
+        player_turn_time_ = std::min(player_turn_time_ + elapsed, duration);
+        const float progress = player_turn_time_ / duration;
+        player_heading_ = std::remainder(player_turn_start_ + turn * progress * progress * (3.0f - 2.0f * progress),
+                                         16.0f);
+    }
+}
+
 // @orig none: port lighting
 bool Game::render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb) {
     if (!config_.lighting || original_view_ || !lighting_ || !lighting_->captured()) return false;
@@ -2390,6 +2950,7 @@ bool Game::render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb) 
         extra.insert(extra.end(), fires.begin(), fires.end());
     }
     LightingOptions options = lighting_options(config_);
+    if ((voxel_enabled_ || free_movement_) && player_heading_valid_) options.player_lamp_heading = player_heading_;
     options.christmas_rockets = christmas_on();
     // Port addition: the fireworks light what is round them.
     if (christmas_rockets_.active()) {
@@ -2609,6 +3170,9 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     // Port addition (the Christmas mode): the rockets in flight are baubles,
     // the energy shots candy canes.
     if (christmas_on()) christmas_rockets_.dress(list, world_->state.game_palette, kernel_->ticks());
+    if (voxel_enabled_ || free_movement_) update_player_heading();
+    draw_voxel_silencer(list);
+
     // Port addition: the impact and blood marks and the casings on the
     // floor, over each item just drawn; the casings in flight after their
     // shooter.
@@ -2641,24 +3205,7 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
         if (marks) damage_marks_.draw(surface, d);
         if (fires && d.item->id == 0) scenery_debris_.draw_fire(surface, d);
         if (leaks) barrel_leaks_.draw(surface, d, static_cast<std::size_t>(&d - list.data()));
-        [&] {
-            if (d.item->id != 1 || d.item->shape != 1) return;
-            const auto record = world_->npc_record(1);
-            const std::uint16_t last =
-                static_cast<std::uint16_t>(record[npc::kLastAnim] | record[npc::kLastAnim + 1] << 8);
-            if (!in_combat(*world_, 1) && last != 0xB) return;
-            const Item* weapon = world_->get(world_->active_weapon(1));
-            const AnimAction* header = anims_.action(1, last);
-            if (!weapon || !header) return;
-            const auto piece =
-                weapon_overlay_.piece(weapon->shape, last, *header, world_->npc_direction(1), record[npc::kAnimFrame]);
-            if (!piece || (piece->shape == 0 && piece->frame == 0)) return;
-            const Shape* shape = shapes_.get(piece->shape);
-            if (!shape || piece->frame >= shape->frames().size()) return;
-            const ShapeFrame& frame = shape->frames()[piece->frame];
-            frame.draw(surface, d.sx + piece->dx, d.sy + piece->dy, false);
-            gun_tip_ = drawn_gun_tip(frame, d.sx + piece->dx, d.sy + piece->dy);
-        }();
+        draw_player_weapon(surface, d);
         if (casings) casings_.draw(surface, d, damage_marks_);
     };
     draw_display_list(screen, list, &xform_, after);

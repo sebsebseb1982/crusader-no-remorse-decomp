@@ -612,6 +612,8 @@ struct WorldLighting::Decoded {
     std::vector<std::int8_t> nx, ny;
     std::vector<std::pair<std::uint8_t, std::uint16_t>> histogram;
     int glow_pixels = 0;
+    bool live = false;
+    std::uint64_t live_revision = 0;
 };
 
 // An occluder: the item's box, cut by its sprite. Seen from the camera the
@@ -724,15 +726,23 @@ WorldLighting::~WorldLighting() = default;
 
 // @orig none: port lighting
 const WorldLighting::Decoded& WorldLighting::decode(const ShapeFrame& f) {
-    auto it = decoded_.find(&f);
-    if (it != decoded_.end()) return *it->second;
-    auto d = std::make_unique<Decoded>();
+    auto [it, fresh] = decoded_.try_emplace(&f);
+    const bool live = !f.live_pixels.empty();
+    if (!fresh && live == it->second->live &&
+        (!live || (f.live_revision != 0 && f.live_revision == it->second->live_revision)))
+        return *it->second;
+    if (fresh) it->second = std::make_unique<Decoded>();
+    auto* d = it->second.get();
+    d->live = live;
+    d->live_revision = f.live_revision;
     d->w = f.width;
     d->h = f.height;
     const std::size_t n = static_cast<std::size_t>(d->w) * d->h;
     d->color.resize(n);
     d->nx.assign(n, 0);
     d->ny.assign(n, 0);
+    d->histogram.clear();
+    d->glow_pixels = 0;
     std::array<std::uint16_t, 256> counts{};
     for (int y = 0; y < d->h; ++y)
         for (int x = 0; x < d->w; ++x) {
@@ -765,7 +775,7 @@ const WorldLighting::Decoded& WorldLighting::decode(const ShapeFrame& f) {
             d->ny[y * d->w + x] = static_cast<std::int8_t>((1 - 2 * t) * 50);
         }
     }
-    return *decoded_.emplace(&f, std::move(d)).first->second;
+    return *d;
 }
 
 namespace {
@@ -1691,7 +1701,8 @@ void WorldLighting::gather_lights(const World& world, const LightingOptions& opt
             const float x = float(world_from_usecode(p->x)), y = float(world_from_usecode(p->y));
             const float half = info ? info->footpad_x * kFootpadXY * 0.5f : 32.0f;
             const float height = float(info ? info->footpad_z * kFootpadZ : 40);
-            const float a = static_cast<float>(world.npc_direction(1) & 15) * 0.39269908f;
+            const float heading = opt.player_lamp_heading.value_or(float(world.npc_direction(1) & 15));
+            const float a = heading * 0.39269908f;
             const Vec3 ahead{std::sin(a), -std::cos(a), 0};
             const Vec3 at = Vec3{x - half, y - half, (p->z + height * 0.9f) * kLightZScale} + ahead * (half + 8);
             PointLight lamp{at, Vec3{1.0f, 0.95f, 0.85f} * 4.5f, 1600, p->id};
@@ -2332,20 +2343,26 @@ void WorldLighting::shade_cpu(const Surface8& screen, const LightingOptions& opt
 // Where a decoded frame is in the GPU's atlas, added (to upload) if new.
 // @orig none: port lighting (GPU)
 void WorldLighting::atlas_place(const Decoded& d, LitFrame& frame) {
-    if (atlas_.count(&d)) return;
-    constexpr int kSize = LitFrame::kAtlasSize;
-    if (d.w > kSize || d.h > kSize || d.w <= 0 || d.h <= 0) return;
-    if (shelf_x_ + d.w > kSize) {
-        shelf_y_ += shelf_h_;
-        shelf_x_ = 0;
-        shelf_h_ = 0;
-    }
-    if (shelf_y_ + d.h > kSize) {
-        atlas_full_ = true;
+    auto at = atlas_.find(&d);
+    if (at == atlas_.end()) {
+        constexpr int kSize = LitFrame::kAtlasSize;
+        if (d.w > kSize || d.h > kSize || d.w <= 0 || d.h <= 0) return;
+        if (shelf_x_ + d.w > kSize) {
+            shelf_y_ += shelf_h_;
+            shelf_x_ = 0;
+            shelf_h_ = 0;
+        }
+        if (shelf_y_ + d.h > kSize) {
+            atlas_full_ = true;
+            return;
+        }
+        at = atlas_.emplace(&d, std::pair{shelf_x_, shelf_y_}).first;
+        shelf_x_ += d.w;
+        shelf_h_ = std::max(shelf_h_, d.h);
+    } else if (!d.live) {
         return;
     }
-    atlas_[&d] = {shelf_x_, shelf_y_};
-    LitFrame::Upload up{shelf_x_, shelf_y_, d.w, d.h,
+    LitFrame::Upload up{at->second.first, at->second.second, d.w, d.h,
                         std::vector<std::uint8_t>(static_cast<std::size_t>(d.w) * d.h * 4)};
     for (int i = 0; i < d.w * d.h; ++i) {
         up.rgba[i * 4] = d.color[i] >= 0 ? 255 : 0;
@@ -2354,8 +2371,6 @@ void WorldLighting::atlas_place(const Decoded& d, LitFrame& frame) {
         up.rgba[i * 4 + 3] = 255;
     }
     frame.uploads.push_back(std::move(up));
-    shelf_x_ += d.w;
-    shelf_h_ = std::max(shelf_h_, d.h);
 }
 
 // The frame for the GPU: per pixel codes, items, lights, occluders, puffs.

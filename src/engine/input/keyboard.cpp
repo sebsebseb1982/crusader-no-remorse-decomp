@@ -27,7 +27,8 @@ void Keyboard::repeat(std::uint32_t now) {
     for (int ext = 0; ext < 2; ++ext) {
         for (std::uint8_t sc = 0; sc < 128; ++sc) {
             KeyState& k = keys_[ext][sc];
-            if (k.count == 0 || k.time + repeat_delay_ > now) continue;
+            const bool immediate = ext == 0 && immediate_repeat_ != 0 && sc == immediate_repeat_;
+            if (k.count == 0 || (!immediate && k.time + repeat_delay_ > now)) continue;
             ++k.count;
             send({0, sc, flags_, now, true, ext != 0, k.count});
         }

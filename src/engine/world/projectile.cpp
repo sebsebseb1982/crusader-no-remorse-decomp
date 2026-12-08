@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdlib>
 
 namespace crusader {
@@ -549,7 +550,14 @@ void apply_damage(Kernel& kernel, World& world, const AnimDat& anims, ObjId targ
         if (random_side) forward = crt_rnd(world, 2) == 0;
         if (forward) action = 0x14;
     }
-    do_anim(kernel, world, anims, target, action, kDirCurrent);
+    int death_direction = kDirCurrent;
+    if (target == 1 && world.state.controlled_npc == 1 && item->shape == 1) {
+        // Ordinary Silencer deaths play the eight-direction sprites. Match
+        // the last visible voxel facing when the fall starts.
+        if (const auto heading = world.player_voxel_heading())
+            death_direction = (2 * static_cast<int>(std::lround(*heading * .5f))) & 15;
+    }
+    do_anim(kernel, world, anims, target, action, death_direction);
     // Death cry of humans (with VIOLENCE=1): electrocuted (type 15) DS:273E,
     // else DS:2738 for men, DS:2742 for women.
     if (takes_full_bullet_damage(item->shape)) {
