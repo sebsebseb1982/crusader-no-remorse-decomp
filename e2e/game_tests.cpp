@@ -107,6 +107,7 @@ void test_player_walks(const std::filesystem::path& data) {
     // Keys as the keyboard interrupt sees them: E0-extended arrows.
     constexpr std::uint8_t kUp = 0x48, kRight = 0x4D;
     Game game(data, test_saves(data));
+    game.config().analogue_movement = false;  // the original moves, whatever CRUSADER.CFG says
     game.load_save(1);
     World& w = game.world();
     auto run = [&](int frames) {
@@ -2220,6 +2221,7 @@ void test_floor_pad(const std::filesystem::path& data) {
     };
     {
         Game game(data, test_saves(data));
+        game.config().analogue_movement = false;  // the original moves, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         CHECK(w.get(kPad) && w.get(kLift) && w.get(kLift)->z == 1);
@@ -2439,6 +2441,7 @@ void test_run_after_last_weapon_dropped(const std::filesystem::path& data) {
 void test_run_turn_to_keypad_diagonal(const std::filesystem::path& data) {
     for (const bool directional : {false, true}) {
         Game game(data, test_saves(data));
+        game.config().analogue_movement = false;  // the original moves, whatever CRUSADER.CFG says
         game.load_save(13);
         game.config().toggle_run = false;
         game.config().directional_move = directional;
@@ -2851,6 +2854,7 @@ void test_function_keys(const std::filesystem::path& data) {
 // Milestone 6.2: the mouse in play (world_mouse.hpp).
 void test_mouse_in_play(const std::filesystem::path& data) {
     Game game(data, test_saves(data));
+    game.config().analogue_movement = false;  // the original moves, whatever CRUSADER.CFG says
     game.load_save(1);
     World& w = game.world();
     settle(game);
@@ -5199,6 +5203,7 @@ void test_mission5_contact_comes_out(const std::filesystem::path& data) {
 void test_run_stop_stays_armed(const std::filesystem::path& data) {
     for (const bool drawn : {false, true}) {
         Game game(data, test_saves(data));
+        game.config().analogue_movement = false;  // the original moves, whatever CRUSADER.CFG says
         game.load_save(3);
         game.config().toggle_run = false;
         World& w = game.world();

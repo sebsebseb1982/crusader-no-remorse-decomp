@@ -15,7 +15,8 @@ namespace crusader {
 class VoxelSilencer {
 public:
     static constexpr std::uint16_t kMissingPose = 0xffff;
-    static constexpr std::size_t kActionCount = 64;
+    // The actions, then No Regret's crouched steps from 0x100 (kNoRegretStepClip).
+    static constexpr std::size_t kActionCount = 0x140;
     void load(const std::filesystem::path& file);
     // @orig none: voxel library
     std::size_t pose_count() const { return poses_.size(); }

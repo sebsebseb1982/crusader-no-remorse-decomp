@@ -488,6 +488,7 @@ private:
     bool draw_voxel_silencer(std::vector<DrawItem>& list);
     void apply_voxel_config();
     void update_voxel_generation();
+    bool voxel_library_outdated() const;
     std::function<VoxelGeneratorInput()> voxel_generator_input() const;
     void draw_player_weapon(Surface8& surface, const DrawItem& player);
     void update_player_heading();
@@ -547,6 +548,7 @@ private:
     std::unique_ptr<VoxelGeneration> voxel_generation_;
     std::unique_ptr<VoxelGeneration> voxel_generation_cancelled_;  // stopping, not waited for
     bool voxel_generation_allowed_ = false;
+    bool voxel_library_refreshed_ = false;  // voxel_library_outdated() acted on, this session
     std::optional<double> pending_roll_direction_;
     bool voxel_enabled_ = false;
     bool voxel_was_visible_ = false;

@@ -20,7 +20,7 @@
 // The jumps and falls are fit again from their original (not mirrored)
 // views only, keeping the sprites' anchors; the last frames of the forward
 // fall are trimmed at the floor. With No Regret's data (core/no_regret.hpp),
-// its forward roll is fit too.
+// its forward roll and its crouched steps are fit too.
 //
 // This is a port of the Python tool that came with the voxel Silencer
 // (GitHub pull request #56), calculation for calculation (single-precision
@@ -39,11 +39,16 @@
 
 namespace crusader {
 
+// The clips of No Regret's crouched steps (0x33, 0x34, 0x35, 0x1B), which
+// the port plays under No Remorse's kneeling actions of those numbers
+// (engine/world/no_regret_moves.hpp): in the library at this + action.
+constexpr std::uint16_t kNoRegretStepClip = 0x100;
+
 struct VoxelGeneratorInput {
     std::vector<std::uint8_t> anim_dat;  // STATIC/ANIM.DAT
     std::vector<std::uint8_t> silencer;  // entry 1 of STATIC/SHAPES.FLX
     std::vector<std::uint8_t> palette;   // STATIC/GAMEPAL.PAL
-    // No Regret's (optional): its forward roll.
+    // No Regret's (optional): its forward roll and crouched steps.
     std::vector<std::uint8_t> regret_anim_dat;
     std::vector<std::uint8_t> regret_silencer;
 };

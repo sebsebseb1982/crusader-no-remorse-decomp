@@ -2685,8 +2685,17 @@ int Game::generate_voxel_library_now() {
     return 0;
 }
 
+// @orig none: voxel rendering. The library in use lacks No Regret's crouched
+// steps (made before they had clips, or without No Regret) while No Regret
+// is found: a new one would have them.
+bool Game::voxel_library_outdated() const {
+    return !voxel_library_refreshed_ && no_regret_moves_.installed() && voxel_silencer_.pose_count() != 0 &&
+           voxel_silencer_.clip(kNoRegretStepClip + NoRegretMoves::kStepForward).empty();
+}
+
 // @orig none: voxel rendering. The option switched on without a library
-// starts its generation; switched off, it cancels it.
+// starts its generation, or with an outdated one (voxel_library_outdated);
+// switched off, it cancels it.
 void Game::update_voxel_generation() {
     if (voxel_generation_cancelled_ && voxel_generation_cancelled_->finished()) voxel_generation_cancelled_.reset();
     if (voxel_generation_) {
@@ -2697,15 +2706,29 @@ void Game::update_voxel_generation() {
         } else if (voxel_generation_->finished()) {
             if (voxel_generation_->succeeded()) {
                 config_.voxel_library_available = true;
+                // An outdated library in use: the new one replaces it.
+                if (voxel_silencer_.pose_count() != 0) {
+                    try {
+                        voxel_silencer_.load(data_ / "voxels" / "Silencer.svx");
+                    } catch (const std::exception& e) {
+                        std::fprintf(stderr, "Silencer voxel library: %s\n", e.what());
+                    }
+                }
             } else {
                 std::fprintf(stderr, "Silencer voxel library: %s\n", voxel_generation_->error().c_str());
-                config_.voxel_silencer = false;
-                config_.voxel_generation_failed = true;
+                // A refresh that fails keeps the library in use.
+                if (voxel_silencer_.pose_count() == 0) {
+                    config_.voxel_silencer = false;
+                    config_.voxel_generation_failed = true;
+                }
             }
             voxel_generation_.reset();
         }
-    } else if (voxel_generation_allowed_ && config_.voxel_silencer && !config_.voxel_library_available &&
-               !voxel_generation_cancelled_) {
+    } else if (voxel_generation_allowed_ && config_.voxel_silencer && !voxel_generation_cancelled_ &&
+               (!config_.voxel_library_available || voxel_library_outdated())) {
+        // A library made before No Regret's crouched steps had clips (or
+        // without No Regret found) is made again once, used until then.
+        voxel_library_refreshed_ = true;
         config_.voxel_generation_failed = false;
         voxel_generation_ = std::make_unique<VoxelGeneration>(voxel_generator_input(), data_ / "voxels" / "Silencer.svx");
     }
@@ -2762,8 +2785,14 @@ bool Game::draw_voxel_silencer(std::vector<DrawItem>& list) {
     const std::uint16_t action = world_->npc_word(1, npc::kLastAnim);
     const auto stand = static_cast<std::uint16_t>(ActorAction::kStand);
     const auto walk = static_cast<std::uint16_t>(ActorAction::kWalk);
+    // No Regret's crouched steps play under No Remorse's kneeling actions of
+    // their numbers: their own clips, else none (the sprites).
+    const auto clip_of = [&](std::uint16_t slot) {
+        const bool step = slot != NoRegretMoves::kFrontRoll && is_no_regret_move(*world_, 1, slot);
+        return voxel_silencer_.clip(step ? std::uint16_t(kNoRegretStepClip + slot) : slot);
+    };
     const auto match_clip = [&](std::uint16_t slot, std::size_t current) {
-        const auto clip = voxel_silencer_.clip(slot);
+        const auto clip = clip_of(slot);
         const auto* anim = anims_.action(1, slot);
         if (!anim || clip.empty()) return VoxelSilencer::kMissingPose;
         const auto match = [&](std::size_t i) {
@@ -2783,7 +2812,7 @@ bool Game::draw_voxel_silencer(std::vector<DrawItem>& list) {
     const auto index = record[npc::kAnimFrame];
     auto pose = match_clip(action, index);
     if (pose == VoxelSilencer::kMissingPose && was_visible &&
-        !voxel_silencer_.clip(action).empty() &&
+        !clip_of(action).empty() &&
         player->item->frame == voxel_source_frame_ && player->mirrored == voxel_source_mirrored_) {
         // During a handoff the preceding clip's last frame may still be visible.
         pose = voxel_previous_pose_;

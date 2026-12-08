@@ -127,11 +127,11 @@ void Gamepad::release_all() {
     }
     trigger(0, false);
     trigger(1, false);
+    roll_held_ = false;  // a held RB lets go without its action
     for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b) button(b, false);
     right_x_ = right_y_ = 0;
     left_x_ = left_y_ = 0;
     reversing_ = false;  // let go now, without waiting for the stick
-    roll_held_ = false;
     roll_direction_.reset();
     roll_stick_consumed_ = false;
     update_move();
@@ -480,16 +480,22 @@ void Gamepad::button(int b, bool pressed) {
         case SDL_CONTROLLER_BUTTON_B: press_slot(kPadB, pressed); break;
         case SDL_CONTROLLER_BUTTON_X: press_slot(kPadX, pressed); break;
         case SDL_CONTROLLER_BUTTON_Y: press_slot(kPadY, pressed); break;
-        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:
-            if (!pressed || !roll_combo_ || !directional_active() || settings_->buttons[kPadLeftBumper] != kPadRollLeft)
-                press_slot(kPadLeftBumper, pressed);
-            break;
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: press_slot(kPadLeftBumper, pressed); break;
         case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
+            // With the roll combo, RB held with a flick of the left stick is
+            // a move; RB let go without one is its own action (the roll right
+            // by default), sent then.
             if (pressed && roll_combo_ && directional_active()) {
                 roll_held_ = true;
-            } else {
+                roll_flicked_ = false;
+            } else if (!pressed && roll_held_) {
                 roll_held_ = false;
                 roll_direction_.reset();
+                if (!roll_flicked_) {
+                    press_slot(kPadRightBumper, true);
+                    press_slot(kPadRightBumper, false);
+                }
+            } else {
                 press_slot(kPadRightBumper, pressed);
             }
             break;
@@ -569,6 +575,7 @@ bool Gamepad::update_roll_combo() {
     if (roll_held_ && !roll_stick_consumed_ && length > kStickOn) {
         roll_direction_ = std::atan2(-double(left_y_), double(left_x_)) * 180.0 / 3.14159265358979;
         roll_stick_consumed_ = true;
+        roll_flicked_ = true;
     }
     return true;
 }

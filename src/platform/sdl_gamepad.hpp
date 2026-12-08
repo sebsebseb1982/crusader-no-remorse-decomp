@@ -171,6 +171,7 @@ private:
     bool roll_combo_ = false;
     bool roll_held_ = false;
     bool roll_stick_consumed_ = false;
+    bool roll_flicked_ = false;  // RB held has sent a move: its release sends nothing
     std::optional<double> roll_direction_;
     bool directional_aim_ = false;
     bool spider_control_ = false;

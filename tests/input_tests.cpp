@@ -675,6 +675,20 @@ void test_gamepad_held_roll_mode() {
     }
     pad.set_roll_combo(true);
     pad.update(100);
+    // With the combo, LB still rolls left at once, and RB let go without a
+    // flick rolls right (Ctrl + right) then.
+    pad.feed(button(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_LEFTSHOULDER));
+    auto left = pad.take_keys();
+    CHECK(left.size() == 2 && left[0].scancode == kScCtrl && left[1].scancode == 0x4B && left[1].pressed);
+    pad.feed(button(SDL_CONTROLLERBUTTONUP, SDL_CONTROLLER_BUTTON_LEFTSHOULDER));
+    pad.take_keys();
+    pad.feed(button(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER));
+    CHECK(pad.roll_mode_held() && pad.take_keys().empty());
+    pad.feed(button(SDL_CONTROLLERBUTTONUP, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER));
+    auto right = pad.take_keys();
+    CHECK(right.size() == 4 && right[1].scancode == 0x4D && right[1].pressed && (right[1].flags & kCtrl) &&
+          right[2].scancode == 0x4D && !right[2].pressed);
+    pad.update(200);
     pad.feed(button(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER));
     pad.update(5000);
     CHECK(pad.roll_mode_held() && !pad.take_roll_direction());
@@ -694,6 +708,7 @@ void test_gamepad_held_roll_mode() {
     CHECK(second && std::abs(*second - 90.0) < .01 && pad.roll_mode_held());
 
     pad.feed(button(SDL_CONTROLLERBUTTONUP, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER));
+    CHECK(pad.take_keys().empty());  // a move was sent: no roll right
     pad.update(6048);
     double angle = 0;
     CHECK(!pad.roll_mode_held() && !pad.move_stick(&angle));

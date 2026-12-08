@@ -40,7 +40,11 @@ constexpr std::array<std::uint16_t, 47> kClipActions{
     0x00, 0x01, 0x02, 0x03, 0x04, 0x07, 0x08, 0x0B, 0x0C, 0x0D, 0x0F, 0x10, 0x12, 0x14, 0x17, 0x18,
     0x19, 0x1A, 0x1C, 0x1D, 0x1F, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C,
     0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33, 0x34, 0x36, 0x38, 0x3A, 0x3B, 0x3D, 0x3E, 0x37};
-constexpr std::uint16_t kForwardRoll = 0x05;  // No Regret's
+// No Regret's moves (engine/world/no_regret_moves.hpp): its forward roll, kept
+// under its own action, and its crouched steps, whose actions are No
+// Remorse's kneeling ones: kept under kNoRegretStepClip + action.
+constexpr std::uint16_t kForwardRoll = 0x05;
+constexpr std::array<std::uint16_t, 5> kRegretActions{kForwardRoll, 0x34, 0x33, 0x35, 0x1B};
 constexpr std::uint16_t kFallForwards = 0x14;
 constexpr std::uint16_t kElectricShock = 0x37;
 constexpr std::array<std::uint16_t, 4> kMotionClips{0x12, 0x14, 0x38, 0x3A};
@@ -1668,9 +1672,8 @@ std::vector<std::uint8_t> generate_voxel_library(const VoxelGeneratorInput& inpu
     std::optional<Inputs> regret;
     if (!input.regret_anim_dat.empty() && !input.regret_silencer.empty()) {
         try {
-            const std::uint16_t roll[] = {kForwardRoll};
-            regret = read_inputs(input.regret_anim_dat, input.regret_silencer, roll);
-            const bool usable = regret->clips.size() == 1 &&
+            regret = read_inputs(input.regret_anim_dat, input.regret_silencer, kRegretActions);
+            const bool usable = !regret->clips.empty() && regret->clips.front().action == kForwardRoll &&
                                 std::all_of(regret->sources.begin(), regret->sources.end(),
                                             [](const Views& v) { return v.size() == 8; });
             if (!usable) regret.reset();
@@ -1732,22 +1735,31 @@ std::vector<std::uint8_t> generate_voxel_library(const VoxelGeneratorInput& inpu
         }
     }
 
-    // No Regret's forward roll.
+    // No Regret's moves: each clip whose poses all fit.
     std::vector<Clip> clips = remorse.clips;
     if (regret) {
         const std::size_t first = records.size();
-        std::vector<std::optional<std::vector<std::uint8_t>>> roll(regret->sources.size());
-        parallel_for(roll.size(), threads, cancel, [&](std::size_t i) {
-            roll[i] = fit_and_pack(int(first + i), regret->sources[i], remorse.sources[0], false, stored_pitch, kOffset,
-                                   kStep, false, palette, cancel);
+        std::vector<std::optional<std::vector<std::uint8_t>>> moves(regret->sources.size());
+        parallel_for(moves.size(), threads, cancel, [&](std::size_t i) {
+            moves[i] = fit_and_pack(int(first + i), regret->sources[i], remorse.sources[0], false, stored_pitch, kOffset,
+                                    kStep, false, palette, cancel);
             step_done();
         });
-        if (std::all_of(roll.begin(), roll.end(), [](const auto& r) { return r.has_value(); })) {
-            Clip clip = regret->clips.front();
-            for (int& p : clip.poses) p += int(first);
+        std::vector<bool> used(moves.size(), false);
+        for (Clip clip : regret->clips) {
+            if (!std::all_of(clip.poses.begin(), clip.poses.end(),
+                             [&](int p) { return moves[std::size_t(p)].has_value(); }))
+                continue;
+            for (int& p : clip.poses) {
+                used[std::size_t(p)] = true;
+                p += int(first);
+            }
+            if (clip.action != kForwardRoll) clip.action = std::uint16_t(kNoRegretStepClip + clip.action);
             clips.push_back(std::move(clip));
-            records.insert(records.end(), roll.begin(), roll.end());
         }
+        for (std::size_t i = 0; i < moves.size(); ++i)
+            if (!used[i]) moves[i].reset();
+        records.insert(records.end(), moves.begin(), moves.end());
     }
 
     // The library.
