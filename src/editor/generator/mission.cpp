@@ -1686,34 +1686,60 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             LevelItem& i = level.items[q];
             if (i.shape >= data.shapes.size() || i.z > 24) continue;  // (some rooms' walls stand on a 16-unit step)
             const auto it = black.find(i.shape);
-            if (it != black.end() && i.frame == it->second) continue;
             const ShapeInfo& sh = data.shapes[i.shape];
             int axis = 0, length = 0;
             if (!wall_kind(sh, axis, length)) continue;
             const int wc1 = i.x / kCell, wr1 = i.y / kCell, wc0 = wc1 - sh.footpad_x + 1, wr0 = wr1 - sh.footpad_y + 1;
+            // A room in front of it, along the screen's columns through it
+            // (south-east: x and y growing together keep the screen's x,
+            // (x - y) / 2), within 192 units on each axis, for more than half
+            // of its cells: that room's far wall hides the void between them
+            // (a wall 96 high hides the floor 384 units of x + y behind it),
+            // but not the top of this wall, which rises above that far wall.
+            // Black, it read as a black band between two walls (issue #52);
+            // with its face over the void, as a slab floating in it.
+            constexpr int kAhead = 192 / kCell;
+            auto clear_ahead = [&](bool along_x) {
+                int cells = 0, covered = 0;
+                for (int t = along_x ? wc0 : wr0; t <= (along_x ? wc1 : wr1); ++t) {
+                    const int r = along_x ? wr1 : t, c = along_x ? t : wc1;
+                    ++cells;
+                    for (int k = 1; k <= kAhead; ++k) {
+                        if (outlined(r + k, c + k)) {
+                            ++covered;
+                            break;
+                        }
+                    }
+                }
+                return covered * 2 <= cells;
+            };
             auto facing = [&](bool along_x) {
-                // The room on its far side (north or west), nothing within
-                // 48 units on its near side.
-                bool room = false, clear = true;
+                // The room on its far side (north or west), none in front.
+                bool room = false;
                 for (int t = along_x ? wc0 : wr0; t <= (along_x ? wc1 : wr1); ++t) {
                     room = room || (along_x ? outlined(wr0 - 1, t) : outlined(t, wc0 - 1));
-                    for (int k = 1; k <= 3; ++k) clear = clear && !(along_x ? outlined(wr1 + k, t) : outlined(t, wc1 + k));
                 }
-                return room && clear;
+                return room && clear_ahead(along_x);
             };
             const bool post = sh.footpad_x == 1 && sh.footpad_y == 1;
+            if (data.black_wall_frames.count({i.shape, i.frame})) {
+                // Black on its own map (the near side of a building there):
+                // it shows its face when a room now stands in front of it,
+                // the face being two frames before (0x01C: 0 and 3 for 2
+                // and 5).
+                const bool ahead = !clear_ahead(post || axis == kAlongX);
+                if (ahead) i.frame = i.frame >= 2 && !data.black_wall_frames.count({i.shape, static_cast<std::uint8_t>(i.frame - 2)})
+                                         ? static_cast<std::uint8_t>(i.frame - 2)
+                                         : 0;
+                continue;
+            }
             // A post at a room's near corner: the room north-west of it,
             // nothing south nor east.
             auto corner = [&] {
-                if (!outlined(wr0 - 1, wc0 - 1)) return false;
-                for (int k = 1; k <= 3; ++k) {
-                    for (int t = -1; t <= 3; ++t) {
-                        if (outlined(wr1 + k, wc0 + t) || outlined(wr0 + t, wc1 + k)) return false;
-                    }
-                }
-                return true;
+                return outlined(wr0 - 1, wc0 - 1) && clear_ahead(true);
             };
-            if (!(post ? (facing(true) || facing(false) || corner()) : facing(axis == kAlongX))) continue;
+            // (A post has one screen column: no room in front of it.)
+            if (!(post ? clear_ahead(true) && (facing(true) || facing(false) || corner()) : facing(axis == kAlongX))) continue;
             if (it != black.end()) {
                 i.frame = it->second;
                 continue;

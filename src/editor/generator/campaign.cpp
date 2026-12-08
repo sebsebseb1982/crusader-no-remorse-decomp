@@ -68,9 +68,17 @@ GameData GameData::load(const std::filesystem::path& data) {
         const Shape shape = Shape::parse(shapes.entry(s), ShapeLayout::World, true);
         for (std::size_t f = 0; f < shape.frames().size() && f < 32; ++f) {
             if (is_black({static_cast<std::uint16_t>(s), static_cast<std::uint8_t>(f)})) {
-                d.black_frames[static_cast<std::uint16_t>(s)] = static_cast<std::uint8_t>(f);
-                break;
+                d.black_frames.emplace(static_cast<std::uint16_t>(s), static_cast<std::uint8_t>(f));
+                d.black_wall_frames.insert({static_cast<std::uint16_t>(s), static_cast<std::uint8_t>(f)});
             }
+        }
+    }
+    for (std::size_t m = 1; m < 64 && m < d.maps.size(); ++m) {
+        for (const LevelItem& i : d.maps[m].items) {
+            if (i.shape >= d.shapes.size()) continue;
+            const ShapeInfo& s = d.shapes[i.shape];
+            if (s.is(ShapeInfo::kFixed) || s.is(ShapeInfo::kNpc) || s.is(ShapeInfo::kEditor)) continue;
+            if (is_black({i.shape, i.frame})) d.black_loose.insert({i.shape, i.frame});
         }
     }
     return d;

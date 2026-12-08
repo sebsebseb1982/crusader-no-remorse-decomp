@@ -103,7 +103,9 @@ std::vector<LevelItem> flatten(const Level& level, const GameData& data) {
     for (const LevelItem& item : level.items) {
         const bool glob_egg = item.shape < data.shapes.size() && data.shapes[item.shape].family == kFamilyGlobEgg;
         if (!glob_egg) {
-            out.push_back(item);
+            // A loose object drawn as a black patch on the floor (issue #52)
+            // goes: the player would see a hole until picking it up.
+            if (!data.is_black_loose(item.shape, item.frame)) out.push_back(item);
             continue;
         }
         if (item.quality == 0 || item.quality >= data.globs.size()) continue;

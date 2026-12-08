@@ -269,6 +269,55 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
         }
     }
 
+    // Nothing black where the player sees a room (issue #52): no loose
+    // object drawn as a black hole in the floor (map 6's grenades in frame
+    // 0), no wall drawn black with a room right in front of it (south or
+    // east), where it read as a black block between two rooms.
+    if (mission_source) {
+        int black_items = 0, black_walls = 0;
+        for (const LevelItem& i : level.level.items) {
+            if (game_data.is_black_loose(i.shape, i.frame)) {
+                std::fprintf(stderr, "seed %u: black object 0x%03X frame %u at (%d, %d)\n", seed, i.shape, i.frame, i.x, i.y);
+                ++black_items;
+            }
+            if (i.z > 24 || !game_data.black_wall_frames.count({i.shape, i.frame}) || i.shape >= game_data.shapes.size()) continue;
+            const ShapeInfo& s = game_data.shapes[i.shape];
+            const std::int32_t x0 = i.x - s.footpad_x * 16 + 1, y0 = i.y - s.footpad_y * 16 + 1;
+            // A room's floor (a room's box takes in the empty corner of an L):
+            // a floor tile, not hidden by a black tile nor under a wall, twice
+            // (a strip of floor narrower than a black tile, 128 units, can stay
+            // in the corner of an L, past the room's walls).
+            auto floored = [&](std::int32_t px, std::int32_t py) {
+                bool floor = false;
+                for (const LevelItem& f : level.level.items) {
+                    if (f.shape >= game_data.shapes.size() || f.z > 24) continue;
+                    const ShapeInfo& fs = game_data.shapes[f.shape];
+                    if (px <= f.x - fs.footpad_x * 16 || px > f.x || py <= f.y - fs.footpad_y * 16 || py > f.y) continue;
+                    // Under another wall (a room's wall line, its floor
+                    // running under it): not in front.
+                    if (fs.footpad_z >= 8 && (fs.footpad_x == 1 || fs.footpad_y == 1)) return false;
+                    if (f.z > 2 || fs.footpad_z != 0 || fs.footpad_x < 4 || fs.footpad_y < 4) continue;
+                    if (f.shape == 0x003) return false;  // BLACK8
+                    floor = true;
+                }
+                return floor;
+            };
+            // In front of it along the screen's column through its middle
+            // (south-east, x and y growing together), 24 and 120 units on each
+            // axis.
+            const bool along_x = s.footpad_x >= s.footpad_y;
+            const std::int32_t mx = along_x ? (x0 + i.x) / 2 : i.x, my = along_x ? i.y : (y0 + i.y) / 2;
+            const bool ahead = floored(mx + 24, my + 24) && floored(mx + 120, my + 120);
+            if (ahead) {
+                std::fprintf(stderr, "seed %u: black wall 0x%03X frame %u at (%d, %d) with a room in front\n", seed,
+                             i.shape, i.frame, i.x, i.y);
+                ++black_walls;
+            }
+        }
+        std::printf("  black objects: %d, black walls with a room in front: %d\n", black_items, black_walls);
+        CHECK(black_items == 0 && black_walls == 0);
+    }
+
     // Each check on a new game: the walking search widens the fast area, and
     // an opened door changes shape.
     auto play = [&](const char* what, bool guards = false, int difficulty = 3) {

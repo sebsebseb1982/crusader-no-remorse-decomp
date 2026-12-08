@@ -14,7 +14,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace crusader::editor::gen {
@@ -30,6 +32,15 @@ struct GameData {
     // By wall shape (walls and posts, 96 high): its frame drawn as a black
     // frame, for a building's near side; absent when it has none.
     std::map<std::uint16_t, std::uint8_t> black_frames;
+    // Every black frame of the walls (0x01C has two: 2 and 5, each two
+    // frames after its faces).
+    std::set<std::pair<std::uint16_t, std::uint8_t>> black_wall_frames;
+    // Loose objects (not fixed, no NPC) whose frame, as the mission maps
+    // place them, is black (issue #52): the concussion, nerve gas and EMP
+    // grenades of map 6 lie in frame 0, a diamond of colour 8 that the game
+    // draws as a black hole in the floor until the player picks them up.
+    std::set<std::pair<std::uint16_t, std::uint8_t>> black_loose;
+    bool is_black_loose(std::uint16_t shape, std::uint8_t frame) const { return black_loose.count({shape, frame}) != 0; }
     static GameData load(const std::filesystem::path& data);
 };
 
