@@ -1985,6 +1985,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         // black or not.
         struct Cell {
             bool x = false, y = false, black_x = false, black_y = false;
+            std::pair<std::uint16_t, std::uint8_t> black{};  // a black piece there
         };
         std::map<std::pair<int, int>, Cell> cells;
         for (const LevelItem& i : level.items) {
@@ -2003,6 +2004,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                     c.y = c.y || ay;
                     c.black_x = c.black_x || (ax && black);
                     c.black_y = c.black_y || (ay && black);
+                    if (black && !c.black.first) c.black = {i.shape, i.frame};
                 }
             }
         }
@@ -2020,15 +2022,99 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             // south-east corner.
             if (c.black_y && !at(rr - 1, cc).y && !at(rr - 1, cc).x && at(rr - 1, cc - 1).x) gaps.insert({rr - 1, cc});
             if (c.black_x && !at(rr, cc - 1).x && !at(rr, cc - 1).y && at(rr - 1, cc - 1).y) gaps.insert({rr, cc - 1});
+            // The south-east corner, both walls black, one of them ending a
+            // cell or more short of the other (its corner post had no black
+            // frame and went with the near walls' pass): through the slot
+            // between the two black walls, 96 high, a strip of floor and
+            // what stood behind it showed, a grey and red pole hanging below
+            // the room (seed 211: map 29's deck corner 0x4C7).
+            auto empty = [&](int r, int k) {
+                const Cell e = at(r, k);
+                return !e.x && !e.y;
+            };
+            for (int k = 1; k <= 3; ++k) {
+                bool clear = true;
+                for (int t = 1; t <= k && clear; ++t) clear = empty(rr, cc + t);
+                if (!clear) break;
+                if (c.black_x && at(rr - 1, cc + k).black_y) {  // the wall along x short
+                    for (int t = 1; t <= k; ++t) gaps.insert({rr, cc + t});
+                    break;
+                }
+            }
+            for (int k = 1; k <= 3; ++k) {
+                bool clear = true;
+                for (int t = 1; t <= k && clear; ++t) clear = empty(rr + t, cc);
+                if (!clear) break;
+                if (c.black_y && at(rr + k, cc - 1).black_x) {  // the wall along y short
+                    for (int t = 1; t <= k; ++t) gaps.insert({rr + t, cc});
+                    break;
+                }
+            }
+            // A gap in a black near wall's line, to the void (an opening of
+            // the original room that leads nowhere now): the floor past the
+            // room showed through it, a pole hanging below the room (seed
+            // 211, map 29's east side under a lintel).
+            auto room_at = [&](int r, int k) {
+                return r >= 0 && k >= 0 && r < kGridCells && k < kGridCells &&
+                       occupied[static_cast<std::size_t>(r * kGridCells + k)];
+            };
+            for (int k = 1; k <= 3 && c.black_y; ++k) {
+                bool clear = true;
+                for (int t = 1; t <= k && clear; ++t) clear = empty(rr + t, cc) && !room_at(rr + t, cc + 1);
+                if (!clear) break;
+                if (at(rr + k + 1, cc).black_y) {
+                    for (int t = 1; t <= k; ++t) gaps.insert({rr + t, cc});
+                    break;
+                }
+            }
+            for (int k = 1; k <= 3 && c.black_x; ++k) {
+                bool clear = true;
+                for (int t = 1; t <= k && clear; ++t) clear = empty(rr, cc + t) && !room_at(rr + 1, cc + t);
+                if (!clear) break;
+                if (at(rr, cc + k + 1).black_x) {
+                    for (int t = 1; t <= k; ++t) gaps.insert({rr, cc + t});
+                    break;
+                }
+            }
         }
-        if (filler.shape) {
+        // The black post whose top edge is nearest in colour to the black
+        // wall beside the gap: the biome's post, or the marble 0x028, showed
+        // a light grey cap between brown-topped stone walls (seed 211).
+        std::vector<std::pair<std::uint16_t, std::uint8_t>> posts;
+        for (const auto& [piece, rgb] : data.black_tops) {
+            const ShapeInfo& sh = data.shapes[piece.first];
+            int axis = 0, length = 0;
+            if (sh.footpad_x == 1 && sh.footpad_y == 1 && wall_kind(sh, axis, length)) posts.push_back(piece);
+        }
+        auto matching = [&](int rr, int cc) {
+            LevelItem p = filler;
+            for (const auto& [dr, dc] : {std::pair{-1, 0}, std::pair{0, -1}, std::pair{1, 0}, std::pair{0, 1}}) {
+                const auto beside = at(rr + dr, cc + dc).black;
+                const auto top = data.black_tops.find(beside);
+                if (!beside.first || top == data.black_tops.end()) continue;
+                int best = -1;
+                for (const auto& post : posts) {
+                    const Rgb& a = top->second;
+                    const Rgb& b = data.black_tops.at(post);
+                    const int d = (a.r - b.r) * (a.r - b.r) + (a.g - b.g) * (a.g - b.g) + (a.b - b.b) * (a.b - b.b);
+                    if (best < 0 || d < best) {
+                        best = d;
+                        p = make_item(post.first, post.second, 0, 0, 0);
+                    }
+                }
+                break;
+            }
+            return p;
+        };
+        if (filler.shape || !posts.empty()) {
             for (const auto& [rr, cc] : gaps) {
                 // Not on a room's floor.
                 if (rr < 0 || cc < 0 || rr >= kGridCells || cc >= kGridCells ||
                     occupied[static_cast<std::size_t>(rr * kGridCells + cc)]) {
                     continue;
                 }
-                LevelItem p = filler;
+                LevelItem p = matching(rr, cc);
+                if (!p.shape) continue;
                 p.uid = new_uid();
                 p.x = (cc + 1) * kCell - 1;
                 p.y = (rr + 1) * kCell - 1;

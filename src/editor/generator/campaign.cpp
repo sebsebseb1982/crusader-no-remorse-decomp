@@ -70,6 +70,22 @@ GameData GameData::load(const std::filesystem::path& data) {
             if (is_black({static_cast<std::uint16_t>(s), static_cast<std::uint8_t>(f)})) {
                 d.black_frames.emplace(static_cast<std::uint16_t>(s), static_cast<std::uint8_t>(f));
                 d.black_wall_frames.insert({static_cast<std::uint16_t>(s), static_cast<std::uint8_t>(f)});
+                // The colour of its top edge: each column's first opaque
+                // pixel, averaged.
+                const ShapeFrame& fr = shape.frames()[f];
+                int r = 0, g = 0, b = 0, n = 0;
+                for (int x = 0; x < fr.width; ++x) {
+                    for (int y = 0; y < fr.height; ++y) {
+                        const int c = fr.pixel(x, y);
+                        if (c < 0) continue;
+                        r += palette.colors[c].r, g += palette.colors[c].g, b += palette.colors[c].b, ++n;
+                        break;
+                    }
+                }
+                if (n) {
+                    d.black_tops[{static_cast<std::uint16_t>(s), static_cast<std::uint8_t>(f)}] =
+                        Rgb{static_cast<std::uint8_t>(r / n), static_cast<std::uint8_t>(g / n), static_cast<std::uint8_t>(b / n)};
+                }
             }
         }
     }

@@ -4,6 +4,7 @@
 // takes a free map of FIXED.DAT, and its exit teleporter leads to the next
 // level's start; the last one leads back to the first.
 
+#include "core/palette.hpp"
 #include "core/typeflags.hpp"
 #include "editor/generator/biome.hpp"
 #include "editor/generator/generator.hpp"
@@ -35,6 +36,10 @@ struct GameData {
     // Every black frame of the walls (0x01C has two: 2 and 5, each two
     // frames after its faces).
     std::set<std::pair<std::uint16_t, std::uint8_t>> black_wall_frames;
+    // The colour of each black frame's thin top edge (the stone walls'
+    // brown, the marble post's light grey), to close a corner with a post
+    // that matches the black wall beside it.
+    std::map<std::pair<std::uint16_t, std::uint8_t>, Rgb> black_tops;
     // Loose objects (not fixed, no NPC) whose frame, as the mission maps
     // place them, is black (issue #52): the concussion, nerve gas and EMP
     // grenades of map 6 lie in frame 0, a diamond of colour 8 that the game
