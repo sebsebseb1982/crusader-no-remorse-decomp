@@ -35,6 +35,7 @@ constexpr std::uint8_t kTriggerState1 = 8;  // map number bit 3: acts in state 1
 constexpr std::uint16_t kShapeAlarmBox = 0x477;
 constexpr std::uint16_t kShapePanelNS = 0x0A1, kShapePanelEW = 0x0A2;  // PANELNS, PANELEW: use calls TRIGGER
 constexpr std::uint16_t kShapePipeBlock = 0x03C;  // a valve stands on it
+constexpr std::uint16_t kShapeRelay = 0x4B1;      // 2 x 2 x 0, invisible: TRIGGER's second state
 constexpr int kFirstLink = 32;
 
 bool is_door_shape(std::uint16_t s) {
@@ -975,7 +976,12 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                 i.map_number = door_relink[i.map_number];
             } else if (i.shape == kShapeTeleportEgg || i.shape == kShapeMonsterEgg || dropped_class(cls)) {
                 continue;
-            } else if (scripted(i.shape) && i.quality_low()) {
+            } else if ((scripted(i.shape) || i.shape == kShapeRelay || i.shape == kShapeMarker) && i.quality_low()) {
+                // The TRIGGER relays and the markers of what a TRIGGER switched
+                // off have no script, but a link all the same: kept with the
+                // number they had, they answered a new link that drew it (on
+                // seed 75, map 1's relay 0x22, an action 3 that switches
+                // objects off, sat on the link of a camera's called guards).
                 const auto it = relink.find(i.quality_low());
                 if (it == relink.end()) continue;  // linked to something outside the room
                 i.quality = static_cast<std::uint16_t>((i.quality & 0xFF00) | it->second);

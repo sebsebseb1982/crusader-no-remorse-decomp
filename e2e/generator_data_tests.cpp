@@ -837,7 +837,34 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             };
             const gen::Spot in = gen::entry(level, room_index);
             w.teleport(1, in.x, in.y, in.z, w.current_map());
-            run_alive(120);
+            // A guard the camera calls stands on its post for a few frames,
+            // then runs at the player. The camera may see him from the doorway
+            // already (seed 75: both came at frame 110 of 120): those are
+            // spotted on coming in, and kept from being sent away below. (Its
+            // MONSTER place gone: not an own guard running across the post.)
+            std::vector<bool> seen(calls.size());
+            std::set<ObjId> called;
+            auto post_used = [&](const gen::Guard& g) {
+                bool left = false;
+                w.for_each([&](const Item& i) {
+                    left = left || (i.shape == 0x4D0 && i.frame == 0 && (i.quality & 0xFF) == g.link &&
+                                    std::abs(i.x - g.place.x) <= 24 && std::abs(i.y - g.place.y) <= 24);
+                });
+                return !left;
+            };
+            for (int f = 0; f < 120; ++f) {
+                run_alive(1);
+                for (std::size_t k = 0; k < calls.size(); ++k) {
+                    if (!post_used(*calls[k])) continue;
+                    for (ObjId id = 2; id <= 0xFF; ++id) {
+                        const Item* a = w.get(id);
+                        if (a && std::abs(a->x - calls[k]->place.x) <= 24 && std::abs(a->y - calls[k]->place.y) <= 24) {
+                            seen[k] = true;
+                            called.insert(id);
+                        }
+                    }
+                }
+            }
             // The room's own guards, there on coming in.
             std::set<ObjId> there;
             for (ObjId id = 2; id <= 0xFF; ++id) {
@@ -847,15 +874,16 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
                 for (const gen::Guard& g : level.guards) {
                     own = own || (std::abs(a->x - g.place.x) <= 24 && std::abs(a->y - g.place.y) <= 24);
                 }
-                if (own) there.insert(id);
+                if (own && !called.count(id)) there.insert(id);
             }
             // The room's own guards are sent far away (they are checked on
             // their own): they shot at the player round the camera and
             // destroyed it (frame 9) before it saw him (seed 6, three guards
-            // at difficulty 3).
+            // at difficulty 3). (Not the called ones: their posts are 96 units
+            // from an own guard's in x and y on seed 75.)
             for (ObjId id = 2; id <= 0xFF; ++id) {
                 const Item* a = w.get(id);
-                if (!a || a->map_number != w.current_map()) continue;
+                if (!a || a->map_number != w.current_map() || called.count(id)) continue;
                 bool own = false;
                 for (const gen::Guard& g : level.guards) {
                     own = own || (g.room == room_index && std::abs(a->x - g.place.x) <= 96 &&
@@ -873,7 +901,6 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             // Each called guard, seen at its post at some time (looked for every
             // 10 frames: a guard that comes runs at the player at once, 400
             // units from its post within a second on seed 32).
-            std::vector<bool> seen(calls.size());
             auto look = [&] {
                 for (std::size_t k = 0; k < calls.size(); ++k) seen[k] = seen[k] || called_near(*calls[k], &there);
                 return std::all_of(seen.begin(), seen.end(), [](bool b) { return b; });
