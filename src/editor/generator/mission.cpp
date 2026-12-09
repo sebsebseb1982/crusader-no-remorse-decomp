@@ -2131,6 +2131,43 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     std::string mask_note;
     {
         const int span = 128 / kCell;
+        // A thing (not a wall, no script, low) through a black near wall:
+        // cut at the room's edge, its last cells in the wall's, it drew in
+        // front of the black wall (their boxes cross), a brown bar in the
+        // void (seed 213: the bottom rail 0x14F of a laser gate of map 15,
+        // from its key room to the gate past it).
+        std::set<std::pair<int, int>> black_cells;
+        for (const LevelItem& i : level.items) {
+            if (i.shape >= data.shapes.size() || i.z > 24) continue;
+            const ShapeInfo& sh = data.shapes[i.shape];
+            int axis = 0, length = 0;
+            if (!wall_kind(sh, axis, length)) continue;
+            const auto bf = data.black_frames.find(i.shape);
+            if (!data.black_wall_frames.count({i.shape, i.frame}) && !(bf != data.black_frames.end() && bf->second == i.frame)) {
+                continue;
+            }
+            const int c1 = i.x / kCell, r1 = i.y / kCell;
+            for (int rr = r1 - sh.footpad_y + 1; rr <= r1; ++rr) {
+                for (int cc = c1 - sh.footpad_x + 1; cc <= c1; ++cc) black_cells.insert({rr, cc});
+            }
+        }
+        int strays = 0;
+        std::erase_if(level.items, [&](const LevelItem& i) {
+            if (i.shape >= data.shapes.size() || i.npc_number || i.z > 8 || scripted(i.shape)) return false;
+            const ShapeInfo& sh = data.shapes[i.shape];
+            int axis = 0, length = 0;
+            if (sh.footpad_z == 0 || sh.is(ShapeInfo::kEditor) || wall_kind(sh, axis, length)) return false;
+            const int fc1 = i.x / kCell, fr1 = i.y / kCell;
+            for (int fr = fr1 - std::max<int>(sh.footpad_y, 1) + 1; fr <= fr1; ++fr) {
+                for (int fc = fc1 - std::max<int>(sh.footpad_x, 1) + 1; fc <= fc1; ++fc) {
+                    if (black_cells.count({fr, fc})) {
+                        ++strays;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        });
         // Where something stands (a wall, a door, a railing): the line of a
         // room's walls stays bare there, a black tile never under it.
         std::set<std::pair<int, int>> standing;
@@ -2248,8 +2285,9 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         }
         char t[192];
         std::snprintf(t, sizeof t,
-                      "  floor past the rooms: %zu cells, %d black tiles over it, %d cells left (%d seen)",
-                      over.size(), masks, left, seen);
+                      "  floor past the rooms: %d things through a black wall gone, %zu cells, %d black tiles over it, %d cells left "
+                      "(%d seen)",
+                      strays, over.size(), masks, left, seen);
         mask_note = t;
     }
 
