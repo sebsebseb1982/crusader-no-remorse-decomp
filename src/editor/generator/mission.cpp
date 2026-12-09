@@ -35,6 +35,7 @@ constexpr std::uint8_t kTriggerState1 = 8;  // map number bit 3: acts in state 1
 constexpr std::uint16_t kShapeAlarmBox = 0x477;
 constexpr std::uint16_t kShapePanelNS = 0x0A1, kShapePanelEW = 0x0A2;  // PANELNS, PANELEW: use calls TRIGGER
 constexpr std::uint16_t kShapePipeBlock = 0x03C;  // a valve stands on it
+constexpr std::uint16_t kShapeBlack8 = 0x003;     // a black tile (128 x 128), the void's
 constexpr std::uint16_t kShapeRelay = 0x4B1;      // 2 x 2 x 0, invisible: TRIGGER's second state
 constexpr int kFirstLink = 32;
 
@@ -1144,8 +1145,8 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             const Rect box = placed[k].box();
             for (std::size_t q = room_items[k].first; q < room_items[k].second; ++q) {
                 if (!walls[q].wall || (walls[q].fx == 1 && walls[q].fy == 1)) continue;
-                const Run r = run_of(walls[q], box);
-                over[q] = r.a0 < r.b0 - kCell || r.a1 >= r.b1 + kCell;
+                const Run span = run_of(walls[q], box);
+                over[q] = span.a0 < span.b0 - kCell || span.a1 >= span.b1 + kCell;
             }
         }
         std::vector<std::uint8_t> gone(walls.size());
@@ -1156,15 +1157,15 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             for (std::size_t q = room_items[k].first; q < room_items[k].second; ++q) {
                 if (!over[q]) continue;
                 const Wall& w = walls[q];
-                const Run r = run_of(w, box);
-                bool covered = r.a0 < r.b1 && r.a1 >= r.b0;
-                for (std::int32_t c = std::max(r.a0, r.b0); c < std::min(r.a1 + 1, r.b1) && covered; c += kCell) {
+                const Run span = run_of(w, box);
+                bool covered = span.a0 < span.b1 && span.a1 >= span.b0;
+                for (std::int32_t c = std::max(span.a0, span.b0); c < std::min(span.a1 + 1, span.b1) && covered; c += kCell) {
                     bool by_other = false;
                     for (std::size_t o = 0; o < walls.size() && !by_other; ++o) {
                         const Wall& t = walls[o];
                         if (o == q || !t.wall || over[o] || std::abs(t.z - w.z) > 8) continue;
-                        if ((r.along_x ? t.fy : t.fx) != 1 || std::abs(r.along_x ? t.y - w.y : t.x - w.x) >= kCell) continue;
-                        const std::int32_t t1 = r.along_x ? t.x : t.y, t0 = t1 - (r.along_x ? t.fx : t.fy) * kCell + 1;
+                        if ((span.along_x ? t.fy : t.fx) != 1 || std::abs(span.along_x ? t.y - w.y : t.x - w.x) >= kCell) continue;
+                        const std::int32_t t1 = span.along_x ? t.x : t.y, t0 = t1 - (span.along_x ? t.fx : t.fy) * kCell + 1;
                         by_other = c >= t0 && c <= t1;
                     }
                     covered = by_other;
@@ -1178,9 +1179,9 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                 if (data.black_wall_frames.count({item.shape, item.frame})) continue;
                 // Its end(s) past the room and its wall: in no other room.
                 bool in_void = false;
-                for (std::int32_t c = r.a0; c <= r.a1; c += kCell) {
-                    if (c >= r.b0 - kCell && c < r.b1 + kCell) continue;
-                    const std::int32_t cx = r.along_x ? c : w.x, cy = r.along_x ? w.y : c;
+                for (std::int32_t c = span.a0; c <= span.a1; c += kCell) {
+                    if (c >= span.b0 - kCell && c < span.b1 + kCell) continue;
+                    const std::int32_t cx = span.along_x ? c : w.x, cy = span.along_x ? w.y : c;
                     bool other = false;
                     for (std::size_t o = 0; o < n && !other; ++o) {
                         const Rect ob = placed[o].box();
@@ -1189,9 +1190,9 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                     in_void = in_void || !other;
                 }
                 if (!in_void) continue;
-                const std::int32_t lo = std::max(r.a0, r.b0 - kCell), hi = std::min(r.a1 + 1, r.b1 + kCell);
-                const std::int32_t in0 = std::max(lo, r.b0), in1 = std::min(hi, r.b1);
-                const int axis = r.along_x ? kAlongX : kAlongY;
+                const std::int32_t lo = std::max(span.a0, span.b0 - kCell), hi = std::min(span.a1 + 1, span.b1 + kCell);
+                const std::int32_t in0 = std::max(lo, span.b0), in1 = std::min(hi, span.b1);
+                const int axis = span.along_x ? kAlongX : kAlongY;
                 auto buildable = [&](std::int32_t from, std::int32_t to) {
                     return to >= from && (to - from) % kUnit == 0 && biome.can_build(kBack, axis, (to - from) / kUnit);
                 };
@@ -1203,12 +1204,12 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                 // faces the void, not the end of a wall seen edge on.
                 // (None where a wall of the room across already stands.)
                 Level run;
-                const std::int32_t line = r.along_x ? w.y : w.x;
+                const std::int32_t line = span.along_x ? w.y : w.x;
                 auto held = [&](std::int32_t c) {
                     for (std::size_t o = 0; o < walls.size(); ++o) {
                         const Wall& t = walls[o];
                         if (o == q || !t.wall || gone[o] || std::abs(t.z - w.z) > 8) continue;
-                        const std::int32_t cx = r.along_x ? c : line, cy = r.along_x ? line : c;
+                        const std::int32_t cx = span.along_x ? c : line, cy = span.along_x ? line : c;
                         if (cx <= t.x && cx > t.x - t.fx * kCell && cy <= t.y && cy > t.y - t.fy * kCell) return true;
                     }
                     return false;
@@ -1917,8 +1918,13 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             }
             // A post at a room's near corner: the room north-west of it,
             // nothing south nor east.
+            // Or the room south-west of it (north-east of it): the end of a
+            // far wall at the corner where the near wall turns off black,
+            // lit, it stood alone in the void (seed 206: the extraction's
+            // north-east corner, a 0x01B post).
             auto corner = [&] {
-                return outlined(wr0 - 1, wc0 - 1) && clear_ahead(true);
+                return (outlined(wr0 - 1, wc0 - 1) || outlined(wr1 + 1, wc0 - 1) || outlined(wr0 - 1, wc1 + 1)) &&
+                       clear_ahead(true);
             };
             // (A post has one screen column: no room in front of it.)
             if (!(post ? clear_ahead(true) && (facing(true) || facing(false) || corner()) : facing(axis == kAlongX))) continue;
@@ -1936,10 +1942,99 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                 i.frame = front.frame;
             } else if (post) {
                 bare[q] = 1;
+            } else if (const auto other = std::find_if(black.begin(), black.end(),
+                                                       [&](const auto& b) {
+                                                           const ShapeInfo& bs = data.shapes[b.first];
+                                                           return bs.footpad_x == sh.footpad_x && bs.footpad_y == sh.footpad_y &&
+                                                                  bs.footpad_z == sh.footpad_z;
+                                                       });
+                       other != black.end()) {
+                // Else any black wall of its size: left with its face, it
+                // hung in the void below the room's floor edge, the rest of
+                // the wall black (seed 206: the extraction's east side, from
+                // map 5, a 0x029 and a 0x009 among 0x01C and 0x027 frames 2).
+                i.shape = other->first;
+                i.frame = other->second;
             }
         }
         for (std::size_t q = level.items.size(); q-- > 0;) {
             if (bare[q]) level.items.erase(level.items.begin() + static_cast<std::ptrdiff_t>(q));
+        }
+    }
+    // A room's corner where a black near wall meets the end of the wall
+    // across it, with neither standing in the corner cell: through the gap
+    // the end of the other wall showed, a light sliver below the black
+    // wall's top (seed 207: map 16's transit, its north wall ending at a
+    // marble post, its east side black). A black post closes it, as the
+    // designers' corners are.
+    int corner_posts = 0;
+    {
+        const Piece post = biome.walls[kFront][kAlongX][0];
+        auto black_of = [&](std::uint16_t shape) -> int {
+            const auto it = data.black_frames.find(shape);
+            return it == data.black_frames.end() ? -1 : it->second;
+        };
+        LevelItem filler;
+        filler.shape = 0;
+        if (post.valid() && black_of(post.shape) >= 0) {
+            filler = make_item(post.shape, static_cast<std::uint8_t>(black_of(post.shape)), 0, 0, 0);
+        } else if (black_of(0x028) >= 0) {
+            filler = make_item(0x028, static_cast<std::uint8_t>(black_of(0x028)), 0, 0, 0);
+        }
+        // The wall cells on the floor's storey: along x or y (a post both),
+        // black or not.
+        struct Cell {
+            bool x = false, y = false, black_x = false, black_y = false;
+        };
+        std::map<std::pair<int, int>, Cell> cells;
+        for (const LevelItem& i : level.items) {
+            if (i.shape >= data.shapes.size() || i.z > 24) continue;
+            const ShapeInfo& sh = data.shapes[i.shape];
+            int axis = 0, length = 0;
+            if (!wall_kind(sh, axis, length)) continue;
+            const bool black = data.black_wall_frames.count({i.shape, i.frame}) || black_of(i.shape) == i.frame;
+            const bool is_post = sh.footpad_x == 1 && sh.footpad_y == 1;
+            const int c1 = i.x / kCell, r1 = i.y / kCell;
+            for (int rr = r1 - sh.footpad_y + 1; rr <= r1; ++rr) {
+                for (int cc = c1 - sh.footpad_x + 1; cc <= c1; ++cc) {
+                    Cell& c = cells[{rr, cc}];
+                    const bool ax = is_post || sh.footpad_y == 1, ay = is_post || sh.footpad_x == 1;
+                    c.x = c.x || ax;
+                    c.y = c.y || ay;
+                    c.black_x = c.black_x || (ax && black);
+                    c.black_y = c.black_y || (ay && black);
+                }
+            }
+        }
+        auto at = [&](int rr, int cc) {
+            const auto it = cells.find({rr, cc});
+            return it == cells.end() ? Cell{} : it->second;
+        };
+        std::set<std::pair<int, int>> gaps;
+        for (const auto& [rc, c] : cells) {
+            const auto [rr, cc] = rc;
+            // The cell past the end of a black wall along y (north of it)
+            // with a wall along x ending west of it: a north-east corner;
+            // past a black wall along x (west of it) with a wall along y
+            // ending north of it: a south-west corner; both black: the
+            // south-east corner.
+            if (c.black_y && !at(rr - 1, cc).y && !at(rr - 1, cc).x && at(rr - 1, cc - 1).x) gaps.insert({rr - 1, cc});
+            if (c.black_x && !at(rr, cc - 1).x && !at(rr, cc - 1).y && at(rr - 1, cc - 1).y) gaps.insert({rr, cc - 1});
+        }
+        if (filler.shape) {
+            for (const auto& [rr, cc] : gaps) {
+                // Not on a room's floor.
+                if (rr < 0 || cc < 0 || rr >= kGridCells || cc >= kGridCells ||
+                    occupied[static_cast<std::size_t>(rr * kGridCells + cc)]) {
+                    continue;
+                }
+                LevelItem p = filler;
+                p.uid = new_uid();
+                p.x = (cc + 1) * kCell - 1;
+                p.y = (rr + 1) * kCell - 1;
+                level.items.push_back(p);
+                ++corner_posts;
+            }
         }
     }
 
@@ -1949,7 +2044,6 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     // round a building, without touching a room.
     std::string mask_note;
     {
-        constexpr std::uint16_t kShapeBlack8 = 0x003;
         const int span = 128 / kCell;
         // Where something stands (a wall, a door, a railing): the line of a
         // room's walls stays bare there, a black tile never under it.
@@ -1983,6 +2077,20 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                     if (!near || !standing.count({fr, fc})) over.insert({fr, fc});
                 }
             }
+        }
+        // The cell past a masked floor's near edges (south, east): a black
+        // tile, a unit above the floor, left its edge's last row of pixels
+        // showing, a thin line in the void (seed 205).
+        {
+            std::set<std::pair<int, int>> rim;
+            for (const auto& [orow, ocol] : over) {
+                for (const auto& [rr, cc] : {std::pair{orow + 1, ocol}, std::pair{orow, ocol + 1}, std::pair{orow + 1, ocol + 1}}) {
+                    if (rr >= kGridCells || cc >= kGridCells || over.count({rr, cc})) continue;
+                    if (occupied[static_cast<std::size_t>(rr * kGridCells + cc)] || standing.count({rr, cc})) continue;
+                    rim.insert({rr, cc});
+                }
+            }
+            over.insert(rim.begin(), rim.end());
         }
         auto free_square = [&](int sr0, int sc0) {  // no room nor its wall line under it
             for (int sr = sr0 - 1; sr <= sr0 + span; ++sr) {
@@ -2052,8 +2160,9 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             for (int k = 1; k <= 192 / kCell && !behind; ++k) behind = standing.count({c.first + k, c.second + k}) != 0;
             seen += behind ? 0 : 1;
         }
-        char t[128];
-        std::snprintf(t, sizeof t, "  floor past the rooms: %zu cells, %d black tiles over it, %d cells left (%d seen)",
+        char t[192];
+        std::snprintf(t, sizeof t,
+                      "  floor past the rooms: %zu cells, %d black tiles over it, %d cells left (%d seen)",
                       over.size(), masks, left, seen);
         mask_note = t;
     }
@@ -2117,7 +2226,9 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             }
             const ShapeInfo& s = data.shapes[i.shape];
             int axis = 0, length = 0;
-            if (is_floor_tile(s) || wall_kind(s, axis, length)) return false;
+            // (Nor the black tiles over the void: past a masked floor's edge,
+            // they stand on no floor.)
+            if (is_floor_tile(s) || wall_kind(s, axis, length) || i.shape == kShapeBlack8) return false;
             // (Flat ones, a decal or a sign, count one cell.)
             const int c1 = i.x / kCell, r1 = i.y / kCell;
             const int c0 = c1 - std::max(1, int{s.footpad_x}) + 1, r0 = r1 - std::max(1, int{s.footpad_y}) + 1;
@@ -2196,7 +2307,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                   options.plan.empty() ? "" : " ", options.plan.c_str(), options.seed, options.source_map, sources.c_str(), r.rooms.size(), r.locks.size(),
                   level.record_count(), tidied);
     r.notes.push_back(note);
-    r.notes.push_back(mask_note + overhang_note);
+    r.notes.push_back(mask_note + overhang_note + (corner_posts ? ", " + std::to_string(corner_posts) + " corner posts" : std::string()));
     for (std::size_t k = 0; k < n; ++k) {
         int guards = 0;
         for (const LevelItem& i : level.items) {

@@ -1248,27 +1248,6 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (!have_test_saves(data)) return 1;
-    if (const char* probe = std::getenv("PROBE_STEAM")) {  // TEMP
-        Game game(data, test_saves(data));
-        game.set_start(1, 0x1E);
-        game.new_game(1);
-        World& w = game.world();
-        for (int k = 0; k < 6; ++k) {
-            run_frames(game, 60);
-            game.key(0x01, false, true, 0);
-            run_frames(game, 2);
-            game.key(0x01, false, false, 0);
-        }
-        run_frames(game, 120);
-        w.teleport(1, 27887 + 16, 28255 + 96, 0, w.current_map());
-        for (int q = 0; q < 3; ++q) {
-            run_frames(game, 9);
-            Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
-            game.render(screen);
-            write_png(std::filesystem::path(probe) / ("orig" + std::to_string(q) + ".png"), screen, game.palette());
-        }
-        return 0;
-    }
     const std::uint32_t first = argc > 2 ? static_cast<std::uint32_t>(std::stoul(argv[2])) : 1;
     const std::uint32_t count = argc > 3 ? static_cast<std::uint32_t>(std::stoul(argv[3])) : 6;
     for (int i = 4; i + 1 < argc; ++i) {
