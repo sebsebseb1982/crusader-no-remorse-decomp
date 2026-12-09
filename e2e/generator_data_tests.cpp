@@ -237,7 +237,9 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
     // The same levels without their guards (MONSTER pairs) nor their wall
     // guns, for the checks of the mechanisms: the guards and the guns are
     // checked on their own; the guns without the guards (`armed`).
-    auto is_gun = [](const LevelItem& i) { return i.shape == 0x108 || i.shape == 0x113 || i.shape == 0x4C8; };
+    auto is_gun = [&](const LevelItem& i) {
+        return i.shape < game_data.class_names.size() && gen::is_wall_gun(game_data.class_names[i.shape]);
+    };
     const auto calm = std::filesystem::temp_directory_path() / ("crusader_generator_tests_calm_" + std::to_string(seed));
     const auto armed = std::filesystem::temp_directory_path() / ("crusader_generator_tests_armed_" + std::to_string(seed));
     for (const bool guns : {false, true}) {
@@ -1059,7 +1061,7 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
         // From the room's side of the jet, a walk through it toward the door.
         constexpr std::uint8_t kUp = 0x48;
         auto walk_through = [&](int frames) {
-            const int far = std::getenv("FROM_D") ? std::atoi(std::getenv("FROM_D")) : 64;  // TEMP
+            constexpr int far = 64;
             const gen::Spot from = st.along_x ? gen::Spot{st.jet.x - 16, st.jet.y + far, 0}
                                               : gen::Spot{st.jet.x + far, st.jet.y - 16, 0};
             w.teleport(1, from.x, from.y, 0, w.current_map());

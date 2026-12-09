@@ -89,7 +89,9 @@ Result generate_mission(const GameData& data, const std::vector<MissionStep>& st
 // From the start, the player's box (3 x 3 cells of 16 units) walks over the
 // level's walkable cells and doors (WalkGrid) to each room's entrance, to
 // the exit and to each key. Empty when it does, else what it cannot reach.
-// `failed_room`, when given, receives the room that cannot be reached (-1: none).
-std::string check_walkable(const Result& result, const GameData& data, int* failed_room = nullptr);
+// `failed_room`, when given, receives the room that cannot be reached (-1: none);
+// `failed_panel`, whether what cannot be reached is its gun panel.
+std::string check_walkable(const Result& result, const GameData& data, int* failed_room = nullptr,
+                           bool* failed_panel = nullptr);
 
 }  // namespace crusader::editor::gen

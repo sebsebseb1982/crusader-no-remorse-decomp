@@ -46,7 +46,8 @@ struct Opening {
 enum PieceTag { kStorage = 0, kOffice, kMachines, kSecurity, kTagCount };
 const char* tag_name(int tag);
 
-// A wall gun: it turns to the player and fires while in the fast area (WALLGUN).
+// A wall gun: it turns to the player and fires while in the fast area (WALLGUN),
+// by its class (GATGUN*, WALGUN*, GOVGUN*: one script; BASEGUN).
 bool is_wall_gun(const std::string& class_name);
 
 struct RoomPiece {

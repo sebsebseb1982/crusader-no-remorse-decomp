@@ -50,7 +50,7 @@ int tag_of(const std::string& name) {
     for (const char* p : {"TRANSFOR", "GENERATR", "WSHOCK", "SHOCK", "CONV", "RECH", "STEAM", "VALVE", "HOVER"}) {
         if (starts(name, p)) return kMachines;
     }
-    for (const char* p : {"CAMERA", "SURCAM", "ALARM", "MALRM", "GATGUN", "WALGUN", "BASEGUN", "LAZER", "FLORMINE"}) {
+    for (const char* p : {"CAMERA", "SURCAM", "ALARM", "MALRM", "GATGUN", "WALGUN", "GOVGUN", "BASEGUN", "LAZER", "FLORMINE"}) {
         if (starts(name, p)) return kSecurity;
     }
     return -1;
@@ -69,7 +69,13 @@ const char* tag_name(int tag) {
 }
 
 bool is_wall_gun(const std::string& class_name) {
-    return starts(class_name, "GATGUNEW") || starts(class_name, "GATGUNNS") || starts(class_name, "BASEGUN");
+    // WALGUN* and GOVGUN* have GATGUN*'s very script (WALLGUN): other looks
+    // of the same gun. Left out, a WALGUNEW kept its own mode, 0, and fired
+    // with no panel to stop it (seed 103 from map 15, by a steam jet).
+    for (const char* p : {"GATGUNEW", "GATGUNNS", "WALGUNEW", "WALGUNNS", "GOVGUNEW", "GOVGUNNS", "BASEGUN"}) {
+        if (starts(class_name, p)) return true;
+    }
+    return false;
 }
 
 bool RoomPiece::cell(std::int32_t x, std::int32_t y) const {

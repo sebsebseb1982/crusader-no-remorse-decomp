@@ -330,10 +330,11 @@ namespace {
 // A piece of the source map, by its storey and origin.
 using PieceKey = std::tuple<std::int32_t, std::int32_t, std::int32_t>;
 Result build_mission(const GameData& data, const std::vector<MissionStep>& steps, const MissionOptions& options,
-                     const std::set<PieceKey>& banned);
+                     const std::set<PieceKey>& banned, const std::set<PieceKey>& unarmed);
 }  // namespace
 
-std::string check_walkable(const Result& r, const GameData& data, int* failed_room) {
+std::string check_walkable(const Result& r, const GameData& data, int* failed_room, bool* failed_panel) {
+    if (failed_panel) *failed_panel = false;
     if (r.rooms.empty()) return "no room";
     const WalkGrid g = walk_grid(r.level.items, data, 0);
     // Cells where the player's box fits, with a margin: their 4 x 4 cells
@@ -416,6 +417,7 @@ std::string check_walkable(const Result& r, const GameData& data, int* failed_ro
     for (const Turret& t : r.turrets) {
         if (!reached(t.front)) {
             if (failed_room) *failed_room = t.room;
+            if (failed_panel) *failed_panel = true;
             return "the gun panel of room " + std::to_string(t.room) + " cannot be walked to";
         }
     }
@@ -452,26 +454,31 @@ Result generate_mission(const GameData& data, const std::vector<MissionStep>& st
     // furniture blocks) is drawn again, without the room that failed.
     std::vector<std::string> refused;
     std::set<PieceKey> banned;
+    // Rooms whose gun panel could not be walked to: drawn again without their
+    // guns, not left out (map 29 has few rooms: seeds 15 and 41 found no
+    // climax once two were left out).
+    std::set<PieceKey> unarmed;
     for (int attempt = 0; attempt < 40; ++attempt) {
         MissionOptions o = options;
         o.seed = options.seed + static_cast<std::uint32_t>(attempt) * 7919u;
-        Result r = build_mission(data, steps, o, banned);
+        Result r = build_mission(data, steps, o, banned, unarmed);
         if (r.rooms.empty()) {
             std::vector<MissionStep> other = steps;
             for (MissionStep& s : other) {
                 if (s.alt_parent >= 0) s.parent = s.alt_parent;
             }
-            r = build_mission(data, other, o, banned);
+            r = build_mission(data, other, o, banned, unarmed);
         }
         if (r.rooms.empty()) {
             refused.push_back(r.notes.empty() ? "no layout" : r.notes.front());
             continue;
         }
         int failed = -1;
-        const std::string problem = check_walkable(r, data, &failed);
+        bool panel = false;
+        const std::string problem = check_walkable(r, data, &failed, &panel);
         if (failed >= 0) {
             const Spot src = r.rooms[static_cast<std::size_t>(failed)].source;
-            banned.insert({src.z, src.x, src.y});
+            (panel ? unarmed : banned).insert({src.z, src.x, src.y});
         }
         if (problem.empty()) {
             for (const std::string& p : refused) r.notes.push_back("  layout drawn again: " + p);
@@ -488,7 +495,7 @@ Result generate_mission(const GameData& data, const std::vector<MissionStep>& st
 namespace {
 
 Result build_mission(const GameData& data, const std::vector<MissionStep>& steps, const MissionOptions& options,
-                     const std::set<PieceKey>& banned) {
+                     const std::set<PieceKey>& banned, const std::set<PieceKey>& unarmed) {
     Result r;
     Rng rng(options.seed);
     // The rooms of the source map and of the maps that look like it (those
@@ -792,8 +799,9 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         auto live_gun = [&](const LevelItem& i) {
             return is_wall_gun(name(i.shape)) && i.quality_high() != 99 && i.quality_high() != 199 && !in_cut(i);
         };
+        const bool may_arm = !arrival && !unarmed.count({piece.z, piece.x0, piece.y0});
         for (const LevelItem& i : piece.items) {
-            if (!arrival && live_gun(i)) {
+            if (may_arm && live_gun(i)) {
                 gun_shape = i.shape;
                 break;
             }
