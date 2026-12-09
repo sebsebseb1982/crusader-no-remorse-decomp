@@ -868,6 +868,29 @@ void test_key_remap() {
     remap.set_play(true);
     out = remap.key(ev(0x11, false, false));
     CHECK(out.size() == 1 && out[0].scancode == 0x11 && !out[0].pressed);
+
+    // Issue #57: the wheel and the drop. Unbound, a turn of the wheel sends nothing.
+    mouse.clear();
+    CHECK(!remap.wheel(true, &mouse) && !remap.wheel(false, &mouse) && mouse.empty());
+    keys.assign(kKeyPrevWeapon, kInputMouse + kMouseWheelUp);
+    keys.assign(kKeyNextWeapon, kInputMouse + kMouseWheelDown);
+    mouse.clear();
+    CHECK(remap.wheel(true, &mouse) && mouse.size() == 2 && mouse[0].scancode == 0x10 && mouse[0].pressed &&
+          mouse[0].ascii == 'q' && mouse[1].scancode == 0x10 && !mouse[1].pressed);
+    mouse.clear();
+    CHECK(remap.wheel(false, &mouse) && mouse.size() == 2 && mouse[0].scancode == 0x11 && mouse[0].pressed &&
+          !mouse[1].pressed);
+    // Out of play (a menu): the wheel is left alone.
+    remap.set_play(false);
+    mouse.clear();
+    CHECK(!remap.wheel(true, &mouse) && mouse.empty());
+    remap.set_play(true);
+    // Drop weapon on G: Ctrl down, D, then both up.
+    keys.assign(kKeyDropWeapon, 0x22);
+    out = remap.key(ev(0x22, false, true, 0, 'g'));
+    CHECK(out.size() == 2 && out[0].scancode == 0x1D && out[1].scancode == 0x20 && (out[1].flags & kCtrl));
+    out = remap.key(ev(0x22, false, false));
+    CHECK(out.size() == 2 && out[0].scancode == 0x20 && !out[0].pressed && out[1].scancode == 0x1D && !out[1].pressed);
 }
 
 int main() {

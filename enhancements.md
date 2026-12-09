@@ -277,12 +277,13 @@ A wrong mapping is fixed with SDL's own `SDL_GAMECONTROLLERCONFIG` variable (or 
 The original's keys are fixed. The port lets the player move each action of play to another key or to a mouse button.
 
 ### 2b.1 Actions
-The screen lists 27 actions, each with one input (a key or a mouse button):
+The screen lists 28 actions, each with one input (a key, a mouse button or a turn of the mouse wheel):
 - the moves: forward, backward, turn left, turn right;
 - fire;
 - the original's three modifiers: SHIFT / MAJ (run), CTRL (roll, kneel), ALT (step aside, walk while aiming);
 - the combinations: run (Shift + up), roll left / right (Ctrl + left / right), step left / right (Alt + left / right), kneel or stand (Ctrl + down), front roll (Ctrl + up);
 - jump, previous / next weapon, previous / next item, use item, medical kit, select object, enter, flashlight, detonate bomb;
+- drop weapon: Ctrl + D, the active weapon dropped at the player's feet (GitHub issue #57). Its row shows CTRL + D while D is on no action; with D on a direction (WASD) the combination is lost, so bind the action to a key of its own;
 - original display: switches between the original display and the enhanced one (section 11), on F3 by default.
 
 ### 2b.2 Defaults and unbound inputs
@@ -301,7 +302,7 @@ The screen lists 27 actions, each with one input (a key or a mouse button):
 - Opened from the first row (KEYBOARD AND MOUSE / CLAVIER ET SOURIS) of the Enhancements screen's CONTROLS / CONTROLES page.
 - One row per action, 14 px apart: the action on the left, its input on the right, then "defaults" and "back". The keys that type a character are named after the player's keyboard layout (an AZERTY keyboard shows A where a QWERTY one shows Q); the others by name (SPACE / ESPACE, LEFT ARROW / FLECHE GAUCHE...).
 - **Binding**: clicking an action's value, or pressing Enter on it, makes the screen wait (PRESS A KEY...).
-  - The next key or mouse button (left, right, middle, side buttons) is bound. It does not reach the game.
+  - The next key, mouse button (left, right, middle, side buttons) or turn of the mouse wheel (up or down) is bound. A bound wheel presses and releases the action's key at each notch in play (previous / next weapon, previous / next item...); unbound, it does nothing. It does not reach the game.
   - The action the input was on loses it (an input does one thing).
   - Escape or **10 seconds** without input cancel the wait, so Escape cannot be bound. F11 and Alt+Enter keep their roles (performance overlay, fullscreen).
 - **Delete** unbinds the focused action.
@@ -1083,7 +1084,7 @@ The original reads much of its data from the CD and needs it in the drive. The p
 | `padmap` | see section 2.4 | controller config ≠ default. 24 comma-separated action numbers; `-1` = default role; values clamped |
 | `padaim` | 3, clamped to 1..5 | same |
 | `paddeadzone` | 2, clamped to 0..4 | same |
-| `keymap` | the original keys (section 2b) | keyboard and mouse bindings ≠ default. 27 comma-separated inputs, in the screen's order: a key's set 1 scancode (+ 128 for an E0 key), 256 + n for mouse button n, 0 for none; other values give 0 |
+| `keymap` | the original keys (section 2b) | keyboard and mouse bindings ≠ default. 28 comma-separated inputs, in the screen's order: a key's set 1 scancode (+ 128 for an E0 key), 256 + n for mouse button n (6 wheel up, 7 wheel down), 0 for none; other values give 0 |
 
 The old `padbuttons` key, from an earlier format, is removed on write.
 

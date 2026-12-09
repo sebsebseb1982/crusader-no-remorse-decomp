@@ -12,12 +12,12 @@ namespace {
 
 // The controller screen's layout (gamepad_screen.cpp), wider: the German
 // names and the combinations ("CTRL + FLECHE GAUCHE") need the room.
-constexpr int kPanelX0 = 8, kPanelY0 = 10, kPanelX1 = 631, kPanelY1 = 462;
+constexpr int kPanelX0 = 8, kPanelY0 = 10, kPanelX1 = 631, kPanelY1 = 477;
 constexpr int kTitleY = 34;
 constexpr int kRowX0 = 20, kRowX1 = 619, kRowY0 = 44, kRowStep = 14, kRowHeight = 13;
 constexpr int kValueX0 = 326;
 constexpr int kLabelX = kRowX0 + 8, kTextDrop = 11;  // glyphs hang from their baseline
-constexpr int kHintY = 456;
+constexpr int kHintY = 471;
 constexpr int kHintFont = 7;
 constexpr std::uint8_t kFrameColour = 0x57, kGreen = 0x0C, kDimGreen = 0x75;
 constexpr std::uint16_t kDelete = 0x153;
@@ -48,8 +48,11 @@ std::string KeyboardScreen::value_of(int action) const {
     const PadAction& k = kKeyActions[static_cast<std::size_t>(action)];
     const int modifier = modifier_action(k.modifier);
     const int plain = plain_action(k.scancode, k.extended);
-    if (modifier < 0 || plain < 0) return tr("NONE");
-    const int a = keys.inputs[static_cast<std::size_t>(modifier)], b = keys.inputs[static_cast<std::size_t>(plain)];
+    if (modifier < 0) return tr("NONE");
+    // A key that is no action's (D of "drop weapon") is its own while no action has it.
+    const int own = crusader::key_input(k.scancode, k.extended);
+    const int a = keys.inputs[static_cast<std::size_t>(modifier)];
+    const int b = plain >= 0 ? keys.inputs[static_cast<std::size_t>(plain)] : keys.action_of(own) < 0 ? own : kInputNone;
     if (a == kInputNone || b == kInputNone) return tr("NONE");
     // The modifier on its own key is named short ("CTRL", not "CTRL GAUCHE"), for room.
     const PadAction& m = kKeyActions[static_cast<std::size_t>(modifier)];

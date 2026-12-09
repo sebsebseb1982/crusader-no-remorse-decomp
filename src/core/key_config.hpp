@@ -14,7 +14,8 @@
 //
 // An input is a number: a key's PC set 1 scancode, + 0x80 for an E0 key
 // (arrows, right Ctrl...); 0x100 + n for mouse button n (1 left, 2 right,
-// 3 middle, 4 and 5 the side buttons); 0 for none.
+// 3 middle, 4 and 5 the side buttons, 6 wheel up, 7 wheel down: a turn of the
+// wheel is a press and a release at once); 0 for none.
 
 #include "core/pad_config.hpp"
 
@@ -25,7 +26,8 @@ namespace crusader {
 
 constexpr int kInputNone = 0;
 constexpr int kInputMouse = 0x100;
-constexpr int kMouseButtons = 5;
+constexpr int kMouseButtons = 7;
+constexpr int kMouseWheelUp = 6, kMouseWheelDown = 7;
 
 constexpr int key_input(int scancode, bool extended) { return (scancode & 0x7F) | (extended ? 0x80 : 0); }
 constexpr bool is_mouse_input(int input) { return input > kInputMouse && input <= kInputMouse + kMouseButtons; }
@@ -42,6 +44,9 @@ enum KeyActionId : int {
     // Port addition: the original display / the enhanced one
     // (Game::toggle_original_view).
     kKeyOriginalView,
+    // Ctrl + D, the active weapon dropped (GitHub issue #57): with D on a
+    // direction (WASD) the combination cannot be typed any more.
+    kKeyDropWeapon,
     kKeyActionCount,
 };
 
@@ -49,6 +54,8 @@ enum KeyActionId : int {
 // original. Game::key takes it for itself. (Not F12, Steam's screenshot key:
 // GitHub issue #51.)
 constexpr std::uint8_t kScOriginalView = 0x3D;
+// D, with Ctrl: the original's drop of the active weapon.
+constexpr std::uint8_t kScDrop = 0x20;
 
 // The keys they send: those of the controller's actions (the same labels),
 // the original's three modifiers, Shift (run), Ctrl (roll, kneel) and Alt
@@ -81,6 +88,7 @@ constexpr std::array<PadAction, kKeyActionCount> kKeyActions = {{
     kPadActions[kPadFlashlight],
     kPadActions[kPadDetonate],
     {"ORIGINAL DISPLAY", kScOriginalView, false, 0},
+    {"DROP WEAPON", kScDrop, false, 0, kScCtrl},
 }};
 
 // The action of `modifier` (a PadAction's modifier scancode), -1 for none.

@@ -28,6 +28,8 @@ std::string input_label(int input) {
         case 2: return tr("RIGHT MOUSE BUTTON");
         case 3: return tr("MIDDLE MOUSE BUTTON");
         case 4: return tr("MOUSE BUTTON 4");
+        case kMouseWheelUp: return tr("MOUSE WHEEL UP");
+        case kMouseWheelDown: return tr("MOUSE WHEEL DOWN");
         default: return tr("MOUSE BUTTON 5");
         }
     }

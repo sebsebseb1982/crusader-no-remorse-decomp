@@ -37,6 +37,10 @@ public:
     // true when it is taken over, its key events then in `out`; false when
     // the game gets the button as it is.
     bool mouse_button(int button, bool pressed, std::vector<KeyEvent>* out);
+    // A turn of the mouse wheel (`up`: away from the player), one notch: bound
+    // to an action it presses and releases the action's key at once (the keys
+    // in `out`, true); otherwise nothing is sent and the game ignores it.
+    bool wheel(bool up, std::vector<KeyEvent>* out);
 
 private:
     struct Sent {

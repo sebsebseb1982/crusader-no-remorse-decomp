@@ -955,6 +955,21 @@ int main(int argc, char** argv) {
                             continue;
                         }
                     }
+                    if (ev.type == SDL_MOUSEWHEEL && ev.wheel.y != 0) {
+                        game.key_input(kInputMouse + ((ev.wheel.y > 0) != (ev.wheel.direction == SDL_MOUSEWHEEL_FLIPPED)
+                                                          ? kMouseWheelUp : kMouseWheelDown));
+                        continue;
+                    }
+                }
+                // The wheel, bound to an action: one key press per notch (issue #57).
+                if (ev.type == SDL_MOUSEWHEEL && ev.wheel.y != 0) {
+                    const bool up = (ev.wheel.y > 0) != (ev.wheel.direction == SDL_MOUSEWHEEL_FLIPPED);
+                    for (int n = std::min(std::abs(ev.wheel.y), 4); n > 0; --n) {
+                        std::vector<KeyEvent> keys;
+                        if (!remap.wheel(up, &keys)) break;
+                        for (const KeyEvent& r : keys) game.key(r.scancode, r.extended, r.pressed, r.flags, r.ascii);
+                    }
+                    continue;
                 }
                 if (auto k = translate_key(ev)) {
                     if (pad_debug) std::printf("[key] sdl keyboard %02x%s %s%s\n", k->scancode, k->extended ? " ext" : "", k->pressed ? "down" : "up", k->shift() ? " shift" : "");

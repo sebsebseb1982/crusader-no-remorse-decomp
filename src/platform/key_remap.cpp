@@ -111,4 +111,13 @@ bool KeyRemap::mouse_button(int button, bool pressed, std::vector<KeyEvent>* out
     return sent_[static_cast<std::size_t>(input)].key != 0;
 }
 
+// @orig none: port-only key bindings (GitHub issue #57)
+bool KeyRemap::wheel(bool up, std::vector<KeyEvent>* out) {
+    const int input = kInputMouse + (up ? kMouseWheelUp : kMouseWheelDown);
+    if (!play_ || settings_->action_of(input) < 0) return false;
+    press(input, nullptr, out);
+    release(input, nullptr, out);
+    return true;
+}
+
 }  // namespace crusader
