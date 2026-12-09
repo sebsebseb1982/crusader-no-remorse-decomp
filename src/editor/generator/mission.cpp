@@ -684,6 +684,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     // block, the player's spot in front of it), for the steam.
     std::vector<std::vector<std::pair<LevelItem, Spot>>> valve_spots(n);
     std::vector<std::uint8_t> alarm_link(n, 0);  // by room: the link of its cameras and the guards they call
+    std::vector<std::pair<std::size_t, std::size_t>> room_items(n);  // by room: its items in level.items
     int next_card = options.first_card;
     Level& level = r.level;
     for (std::size_t k = 0; k < n; ++k) {
@@ -938,6 +939,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             front.y += p.dy;
             valve_spots[k].push_back({block, front});
         }
+        room_items[k].first = level.items.size();
         for (const LevelItem& src : piece.items) {
             if (in_cut(src)) continue;
             LevelItem i = src;
@@ -1088,6 +1090,137 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                     }
                 }
             }
+        }
+        room_items[k].second = level.items.size();
+    }
+    // A wall of the next room on the original map, laid on the line of the
+    // room's own wall and running on past its corner: within the room the
+    // walls of that line hide it, its end stands in the void (seed 101 from
+    // map 15: a 256 wall on the line of the room's north wall, 48 units past
+    // its corner post; the wall of that line there was the south wall of the
+    // room placed north of it). It goes when other walls of its line, the
+    // room's or a neighbour's, cover all of it that lies within the room.
+    // A wall of the room's own that runs on into the void (no room there),
+    // a stub past the room's corner (seed 2: a 64 wall, 32 units past the
+    // east wall; seed 1: a 32 piece of the south wall wholly past the
+    // corner): the biome's walls in its place within the room, and a post
+    // in the corner cell. (Black walls stay: in the void they do not show.
+    // Walls that run on into another room stay: walls between two rooms.)
+    std::string overhang_note;
+    {
+        struct Wall {
+            bool wall = false;
+            std::int32_t x = 0, y = 0, z = 0, fx = 0, fy = 0;  // far corner, footprint in cells
+        };
+        std::vector<Wall> walls(level.items.size());
+        for (std::size_t q = 0; q < walls.size(); ++q) {
+            const LevelItem& i = level.items[q];
+            const ShapeInfo* sh = i.shape < data.shapes.size() ? &data.shapes[i.shape] : nullptr;
+            int axis = 0, length = 0;
+            if (sh && wall_kind(*sh, axis, length)) walls[q] = {true, i.x, i.y, i.z, sh->footpad_x, sh->footpad_y};
+        }
+        // Along its line: its first and last unit, and its room's.
+        struct Run {
+            bool along_x;
+            std::int32_t a0, a1, b0, b1;
+        };
+        auto run_of = [&](const Wall& w, const Rect& box) {
+            const bool along_x = w.fy == 1;
+            const std::int32_t a1 = along_x ? w.x : w.y, a0 = a1 - (along_x ? w.fx : w.fy) * kCell + 1;
+            return Run{along_x, a0, a1, along_x ? box.x0 : box.y0, along_x ? box.x1 : box.y1};
+        };
+        // Those that run on past their room (give or take a wall), which
+        // cover nothing.
+        std::vector<std::uint8_t> over(walls.size());
+        for (std::size_t k = 0; k < n; ++k) {
+            const Rect box = placed[k].box();
+            for (std::size_t q = room_items[k].first; q < room_items[k].second; ++q) {
+                if (!walls[q].wall || (walls[q].fx == 1 && walls[q].fy == 1)) continue;
+                const Run r = run_of(walls[q], box);
+                over[q] = r.a0 < r.b0 - kCell || r.a1 >= r.b1 + kCell;
+            }
+        }
+        std::vector<std::uint8_t> gone(walls.size());
+        std::vector<LevelItem> shortened;  // where a wall goes, the biome's within the room
+        int covered_count = 0, short_count = 0;
+        for (std::size_t k = 0; k < n; ++k) {
+            const Rect box = placed[k].box();
+            for (std::size_t q = room_items[k].first; q < room_items[k].second; ++q) {
+                if (!over[q]) continue;
+                const Wall& w = walls[q];
+                const Run r = run_of(w, box);
+                bool covered = r.a0 < r.b1 && r.a1 >= r.b0;
+                for (std::int32_t c = std::max(r.a0, r.b0); c < std::min(r.a1 + 1, r.b1) && covered; c += kCell) {
+                    bool by_other = false;
+                    for (std::size_t o = 0; o < walls.size() && !by_other; ++o) {
+                        const Wall& t = walls[o];
+                        if (o == q || !t.wall || over[o] || std::abs(t.z - w.z) > 8) continue;
+                        if ((r.along_x ? t.fy : t.fx) != 1 || std::abs(r.along_x ? t.y - w.y : t.x - w.x) >= kCell) continue;
+                        const std::int32_t t1 = r.along_x ? t.x : t.y, t0 = t1 - (r.along_x ? t.fx : t.fy) * kCell + 1;
+                        by_other = c >= t0 && c <= t1;
+                    }
+                    covered = by_other;
+                }
+                if (covered) {
+                    gone[q] = 1;
+                    ++covered_count;
+                    continue;
+                }
+                const LevelItem& item = level.items[q];
+                if (data.black_wall_frames.count({item.shape, item.frame})) continue;
+                // Its end(s) past the room and its wall: in no other room.
+                bool in_void = false;
+                for (std::int32_t c = r.a0; c <= r.a1; c += kCell) {
+                    if (c >= r.b0 - kCell && c < r.b1 + kCell) continue;
+                    const std::int32_t cx = r.along_x ? c : w.x, cy = r.along_x ? w.y : c;
+                    bool other = false;
+                    for (std::size_t o = 0; o < n && !other; ++o) {
+                        const Rect ob = placed[o].box();
+                        other = o != k && cx >= ob.x0 - kCell && cx < ob.x1 + kCell && cy >= ob.y0 - kCell && cy < ob.y1 + kCell;
+                    }
+                    in_void = in_void || !other;
+                }
+                if (!in_void) continue;
+                const std::int32_t lo = std::max(r.a0, r.b0 - kCell), hi = std::min(r.a1 + 1, r.b1 + kCell);
+                const std::int32_t in0 = std::max(lo, r.b0), in1 = std::min(hi, r.b1);
+                const int axis = r.along_x ? kAlongX : kAlongY;
+                auto buildable = [&](std::int32_t from, std::int32_t to) {
+                    return to >= from && (to - from) % kUnit == 0 && biome.can_build(kBack, axis, (to - from) / kUnit);
+                };
+                if (hi <= lo || !buildable(lo, in0) || !buildable(in0, std::max(in0, in1)) || !buildable(std::max(in0, in1), hi)) {
+                    continue;
+                }
+                // The corner cells (the room's wall line across) apart: a
+                // post there, which the near walls' pass makes black when it
+                // faces the void, not the end of a wall seen edge on.
+                // (None where a wall of the room across already stands.)
+                Level run;
+                const std::int32_t line = r.along_x ? w.y : w.x;
+                auto held = [&](std::int32_t c) {
+                    for (std::size_t o = 0; o < walls.size(); ++o) {
+                        const Wall& t = walls[o];
+                        if (o == q || !t.wall || gone[o] || std::abs(t.z - w.z) > 8) continue;
+                        const std::int32_t cx = r.along_x ? c : line, cy = r.along_x ? line : c;
+                        if (cx <= t.x && cx > t.x - t.fx * kCell && cy <= t.y && cy > t.y - t.fy * kCell) return true;
+                    }
+                    return false;
+                };
+                if (lo < in0 && !held(lo)) wall_run(run, biome, kBack, axis, line, lo, in0, w.z);
+                if (in0 < in1) wall_run(run, biome, kBack, axis, line, in0, in1, w.z);
+                const std::int32_t past = std::max(in0, in1);
+                if (past < hi && !held(past)) wall_run(run, biome, kBack, axis, line, past, hi, w.z);
+                shortened.insert(shortened.end(), run.items.begin(), run.items.end());
+                gone[q] = 1;
+                ++short_count;
+            }
+        }
+        for (std::size_t q = walls.size(); q-- > 0;) {
+            if (gone[q]) level.items.erase(level.items.begin() + static_cast<std::ptrdiff_t>(q));
+        }
+        level.items.insert(level.items.end(), shortened.begin(), shortened.end());
+        if (covered_count || short_count) {
+            overhang_note = ", walls past their room: " + std::to_string(covered_count) + " doubled, " +
+                            std::to_string(short_count) + " shortened";
         }
     }
     // Where the player comes into each room: 80 units inside the opening its
@@ -2055,7 +2188,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                   options.plan.empty() ? "" : " ", options.plan.c_str(), options.seed, options.source_map, sources.c_str(), r.rooms.size(), r.locks.size(),
                   level.record_count(), tidied);
     r.notes.push_back(note);
-    r.notes.push_back(mask_note);
+    r.notes.push_back(mask_note + overhang_note);
     for (std::size_t k = 0; k < n; ++k) {
         int guards = 0;
         for (const LevelItem& i : level.items) {
