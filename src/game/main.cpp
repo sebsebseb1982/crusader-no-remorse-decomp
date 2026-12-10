@@ -86,6 +86,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <exception>
@@ -824,6 +825,13 @@ int main(int argc, char** argv) {
         game.set_config_file(data / "CRUSADER.CFG");
         // The window mode the player last chose with Alt+Enter (issue #40).
         if (game.config().fullscreen) fullscreen = true;
+        // Gamescope (Steam Deck Gaming mode, issue #58) has no window manager:
+        // the window is never maximised, stays 640 x 480 x 2 and is shown 4:3
+        // whatever the resolution. Fullscreen takes the size of its output.
+        if (const char* desktop = std::getenv("XDG_CURRENT_DESKTOP");
+            std::getenv("GAMESCOPE_WAYLAND_DISPLAY") || (desktop && std::strstr(desktop, "gamescope"))) {
+            fullscreen = true;
+        }
 #ifdef __ANDROID__
         SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
