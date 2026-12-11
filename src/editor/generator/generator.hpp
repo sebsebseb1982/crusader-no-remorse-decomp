@@ -93,6 +93,9 @@ struct Lock {
     Spot barrier, key, reader;  // positions (reader: the card reader or the keypad)
     Spot code_box, desk;        // keypad doors: the VALUEBOX, the monitor's desk
     std::uint8_t message = 0;   // keypad doors: the monitor's text (TEXTFILE)
+    // Missions: where the player stands to use the key (a switch or a panel
+    // on a wall, a monitor on a desk); (0, 0): at the key itself (a card).
+    Spot front;
 };
 
 // A passage between two rooms: a corridor with a door at each end.

@@ -37,6 +37,15 @@ constexpr std::uint16_t kShapePanelNS = 0x0A1, kShapePanelEW = 0x0A2;  // PANELN
 constexpr std::uint16_t kShapePipeBlock = 0x03C;  // a valve stands on it
 constexpr std::uint16_t kShapeBlack8 = 0x003;     // a black tile (128 x 128), the void's
 constexpr std::uint16_t kShapeRelay = 0x4B1;      // 2 x 2 x 0, invisible: TRIGGER's second state
+constexpr std::uint16_t kShapeSwitchNS = 0x2A3, kShapeSwitchEW = 0x061;  // SWITCHNS 2 x 1 x 4, SWITCHEW 1 x 2 x 4
+constexpr std::uint16_t kShapeEwallNS = 0x32A, kShapeEwallEW = 0x329;    // EWALLNS 6 x 0, EWALLEW 0 x 6
+constexpr std::uint16_t kShapeKeypadNS = 0x44B, kShapeKeypadEW = 0x44C;  // 1 x 1 x 2
+constexpr std::uint16_t kShapeValueBox = 0x251;                          // the code (0: drawn as the map loads)
+constexpr std::uint16_t kShapeMonitorNS = 0x102, kShapeMonitorEW = 0x165;  // 4 x 2 x 3, 2 x 4 x 3
+constexpr std::uint8_t kCodeMessages[] = {10, 18, 19};  // TEXTFILE texts that give a code
+// TRIGGER (and a monitor's search for its VALUEBOX) looks no farther than
+// global 0x40 * 32 = 3,200 units (docs/GENERATEUR.md, milestone 2).
+constexpr std::int32_t kTriggerReach = 3000;
 constexpr int kFirstLink = 32;
 
 bool is_door_shape(std::uint16_t s) {
@@ -337,7 +346,19 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
 std::string check_walkable(const Result& r, const GameData& data, int* failed_room, bool* failed_panel) {
     if (failed_panel) *failed_panel = false;
     if (r.rooms.empty()) return "no room";
-    const WalkGrid g = walk_grid(r.level.items, data, 0);
+    WalkGrid g = walk_grid(r.level.items, data, 0);
+    // A lock's barrier (a door, an energy wall) is a way through once open.
+    auto barrier_cells = [&](const Lock& lock, auto each) {
+        if (lock.barrier_shape >= data.shapes.size()) return;
+        const ShapeInfo& s = data.shapes[lock.barrier_shape];
+        const int c1 = lock.barrier.x / kCell, r1 = lock.barrier.y / kCell;
+        for (int rr = std::max(0, r1 - std::max(1, int{s.footpad_y}) + 1); rr <= r1 && rr < g.H; ++rr) {
+            for (int cc = std::max(0, c1 - std::max(1, int{s.footpad_x}) + 1); cc <= c1 && cc < g.W; ++cc) {
+                each(static_cast<std::size_t>(rr * g.W + cc));
+            }
+        }
+    };
+    for (const Lock& lock : r.locks) barrier_cells(lock, [&](std::size_t k) { g.door[k] = 1; });
     // Cells where the player's box fits, with a margin: their 4 x 4 cells
     // (the player is 48 units wide; the engine's moves need a little more
     // than the grid's cells say) walkable or doors (they open), unless shut
@@ -409,7 +430,7 @@ std::string check_walkable(const Result& r, const GameData& data, int* failed_ro
     // Each key, where it lies (a room's cells may hold a corner that the
     // player's box cannot get into).
     for (const Lock& lock : r.locks) {
-        if (!reached(lock.key)) {
+        if (!reached(lock.front.x ? lock.front : lock.key)) {
             if (failed_room) *failed_room = lock.key_room;
             return "the key of room " + std::to_string(lock.room) + " cannot be walked to";
         }
@@ -433,14 +454,7 @@ std::string check_walkable(const Result& r, const GameData& data, int* failed_ro
     // other way round, through rooms that ended up side by side).
     for (const Lock& lock : r.locks) {
         std::fill(shut.begin(), shut.end(), std::uint8_t{0});
-        if (lock.barrier_shape >= data.shapes.size()) continue;
-        const ShapeInfo& s = data.shapes[lock.barrier_shape];
-        const int c1 = lock.barrier.x / kCell, r1 = lock.barrier.y / kCell;
-        for (int rr = std::max(0, r1 - s.footpad_y + 1); rr <= r1 && rr < g.H; ++rr) {
-            for (int cc = std::max(0, c1 - s.footpad_x + 1); cc <= c1 && cc < g.W; ++cc) {
-                shut[static_cast<std::size_t>(rr * g.W + cc)] = 1;
-            }
-        }
+        barrier_cells(lock, [&](std::size_t k) { shut[k] = 1; });
         walk(sr, sc);
         if (reached(entry(r, lock.room))) {
             if (failed_room) *failed_room = lock.room;
@@ -685,6 +699,52 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     }
     r.biome = best;
     const Biome& biome = data.biomes[static_cast<std::size_t>(best)];
+
+    // The locks (docs/GENERATEUR.md, "Locks"): each locked step's kind,
+    // drawn, as milestone 2 builds them: a card door, a keypad door whose
+    // code a monitor of the key room shows (one the designers put on a
+    // desk there), a door that a wall panel of the key room opens, an
+    // energy wall that a switch of the key room cuts. A panel, switch or
+    // monitor must lie within TRIGGER's reach of the barrier, and the key
+    // room must have the wall or the monitor for it: else a panel, else a
+    // card.
+    std::vector<LockKind> lock_kind(n, LockKind::kCardDoor);
+    std::vector<int> key_room_of(n, -1);
+    for (std::size_t k = 0; k < n; ++k) {
+        if (!steps[k].locked) continue;
+        int key = steps[k].key;
+        for (std::size_t q = 0; q < n && key < 0; ++q) {
+            if (steps[q].purpose == Purpose::kKeyRoom) key = static_cast<int>(q);
+        }
+        key_room_of[k] = key;
+        constexpr LockKind kKinds[] = {LockKind::kCardDoor, LockKind::kKeypadDoor, LockKind::kPanelDoor,
+                                       LockKind::kSwitchWall};
+        lock_kind[k] = kKinds[rng.below(4)];
+    }
+    // A locked step's barrier: the door's far corner in its joint.
+    auto barrier_at = [&](std::size_t k) {
+        const Joint& j = joints[k];
+        return j.along_x() ? Spot{j.centre + 47, j.line + kUnitW - 1, 0} : Spot{j.line + kUnitW - 1, j.centre + 47, 0};
+    };
+    auto in_reach = [](const Spot& a, const Spot& b) {
+        return std::abs(a.x - b.x) <= kTriggerReach && std::abs(a.y - b.y) <= kTriggerReach;
+    };
+    // By locked step: its switch, panel or monitor (level coordinates), and
+    // where the player stands to use it.
+    struct Control {
+        LevelItem item;
+        Spot front;
+        std::uint32_t monitor = 0;  // a keypad door: the uid of the monitor that shows its code
+        int room = -1;              // a keypad door: the monitor's room
+    };
+    std::vector<std::optional<Control>> control(n);
+    // By room: its designers' monitors, as copied (uid), where they stand and
+    // where the player uses them.
+    struct MonitorSpot {
+        std::uint32_t uid;
+        Spot at, front;
+    };
+    std::vector<std::vector<MonitorSpot>> monitors_of(n);
 
     // The rooms, their items moved, thinned out and relinked.
     int next_link = kFirstLink;
@@ -931,6 +991,86 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                 gun_link = static_cast<std::uint8_t>(next_link++);
             }
         }
+        // The designers' monitors of the room (MONITNS, MONITEW, on a desk)
+        // where the player's box fits in front: its 4 x 4 cells walkable,
+        // within 96 units of the monitor's footprint. A keypad door's code
+        // may show on one (below, the keypads).
+        std::map<const LevelItem*, std::size_t> monitor_index;  // src -> in monitors_of[k]
+        for (const LevelItem& i : piece.items) {
+            if ((i.shape != kShapeMonitorNS && i.shape != kShapeMonitorEW) || in_cut(i) || in_opening(i) ||
+                i.z > piece.z + 64 || i.z < piece.z + 16 || i.frame > 1) {  // on a desk, not on the floor
+                continue;
+            }
+            // (Not one of two at the same place, a screen on a screen: the
+            // player would use the other.)
+            const bool twin = std::any_of(piece.items.begin(), piece.items.end(), [&](const LevelItem& o) {
+                return &o != &i && (o.shape == kShapeMonitorNS || o.shape == kShapeMonitorEW) && std::abs(o.x - i.x) < 64 &&
+                       std::abs(o.y - i.y) < 64;
+            });
+            if (twin) continue;
+            const ShapeInfo& ms = data.shapes[i.shape];
+            const std::int32_t mx0 = i.x - ms.footpad_x * kCell, my0 = i.y - ms.footpad_y * kCell;
+            const int mc = floor_cell((mx0 + i.x) / 2 - piece.x0), mr = floor_cell((my0 + i.y) / 2 - piece.y0);
+            std::int64_t best_d = -1;
+            Spot front;
+            for (int row = mr - 8; row <= mr + 8; ++row) {
+                for (int col = mc - 8; col <= mc + 8; ++col) {
+                    bool fits_here = true;
+                    for (int dr = -1; dr <= 2 && fits_here; ++dr) {
+                        for (int dc = -1; dc <= 2 && fits_here; ++dc) fits_here = walkable_cell(row + dr, col + dc);
+                    }
+                    if (!fits_here) continue;
+                    // The cell's middle, to the monitor's footprint.
+                    const std::int32_t cx = piece.x0 + col * kCell + 8, cy = piece.y0 + row * kCell + 8;
+                    const std::int32_t ddx = std::max({mx0 - cx, 0, cx - i.x}), ddy = std::max({my0 - cy, 0, cy - i.y});
+                    const std::int64_t d = std::int64_t{ddx} * ddx + std::int64_t{ddy} * ddy;
+                    if (d > 96 * 96 || std::abs(cx + 24 - i.x) > 112 || std::abs(cy + 24 - i.y) > 112) continue;
+                    if (best_d < 0 || d < best_d) best_d = d, front = {cx + 24 + p.dx, cy + 24 + p.dy, 0};
+                }
+            }
+            if (best_d < 0) continue;
+            monitor_index[&i] = monitors_of[k].size();
+            monitors_of[k].push_back({0, {i.x + p.dx, i.y + p.dy, i.z - piece.z}, front});
+        }
+        // The controls of the locks whose key lies in this room: a panel or a
+        // switch on the room's north or west wall (the faces the camera
+        // sees), 48 units up, away from the room's other controls; for a
+        // keypad door, a panel in case no monitor shows its code.
+        std::vector<Spot> controls_here;
+        if (gun_link) controls_here.push_back({panel.x, panel.y, 0});
+        for (std::size_t q = 0; q < n; ++q) {
+            if (key_room_of[q] != static_cast<int>(k) || lock_kind[q] == LockKind::kCardDoor) continue;
+            const Spot barrier = barrier_at(q);
+            const bool wall_switch = lock_kind[q] == LockKind::kSwitchWall;
+            std::vector<std::pair<LevelItem, Spot>> spots;
+            for (const auto& sp : wall_spots(1, 0, 0, [&](bool along_x, std::int32_t wall_far, std::int32_t edge) {
+                     const std::int32_t px = along_x ? edge : wall_far + 16, py = along_x ? wall_far + 16 : edge;
+                     const std::uint16_t shape = wall_switch ? (along_x ? kShapeSwitchNS : kShapeSwitchEW)
+                                                             : (along_x ? kShapePanelNS : kShapePanelEW);
+                     LevelItem c = make_item(shape, 0, px, py, piece.z + 48);
+                     const Spot front = along_x ? Spot{px + 8, py + 64, 0} : Spot{px + 64, py + 8, 0};
+                     return std::pair{c, front};
+                 })) {
+                const Spot at{sp.first.x + p.dx, sp.first.y + p.dy, 0};
+                if (!in_reach(at, barrier)) continue;
+                const bool apart = std::all_of(controls_here.begin(), controls_here.end(), [&](const Spot& o) {
+                    return std::abs(o.x - sp.first.x) + std::abs(o.y - sp.first.y) >= 128;
+                });
+                if (apart) spots.push_back(sp);
+            }
+            if (spots.empty()) {
+                if (lock_kind[q] != LockKind::kKeypadDoor) lock_kind[q] = LockKind::kCardDoor;
+                continue;
+            }
+            auto [item, front] = spots[static_cast<std::size_t>(rng.below(static_cast<int>(spots.size())))];
+            controls_here.push_back({item.x, item.y, 0});
+            item.x += p.dx;
+            item.y += p.dy;
+            item.z -= piece.z;
+            front.x += p.dx;
+            front.y += p.dy;
+            control[q] = Control{item, front};
+        }
         // Valve spots: a pipe block (64 x 64 x 32) against the north wall
         // (frame 2) or the west wall (frame 1), as the designers' lone
         // blocks stand, the valve on it (docs/GENERATEUR.md, "Steam").
@@ -940,7 +1080,10 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                  const Spot f = along_x ? Spot{bx - 8, by + 48, 0} : Spot{bx + 48, by - 8, 0};
                  return std::pair{b, f};
              })) {
-            if (gun_link && std::abs(block.x - 32 - panel.x) + std::abs(block.y - 32 - panel.y) < 128) continue;
+            const bool near_control = std::any_of(controls_here.begin(), controls_here.end(), [&](const Spot& c) {
+                return std::abs(block.x - 32 - c.x) + std::abs(block.y - 32 - c.y) < 128;
+            });
+            if (near_control) continue;
             block.x += p.dx;
             block.y += p.dy;
             block.z -= piece.z;
@@ -1009,6 +1152,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                 i.z = 0;
             }
             i.next = 0;
+            if (const auto it = monitor_index.find(&src); it != monitor_index.end()) monitors_of[k][it->second].uid = i.uid;
             level.items.push_back(i);
         }
         if (gun_link) {
@@ -1232,6 +1376,39 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                             std::to_string(short_count) + " shortened";
         }
     }
+    // The keypad doors: their code on a designers' monitor of the key room,
+    // else of a room on the way there from the arrival (the player passes it
+    // before the door), within reach of the door; else a panel of the key
+    // room opens the door, else its card.
+    {
+        std::set<std::uint32_t> shown;
+        for (std::size_t q = 0; q < n; ++q) {
+            if (lock_kind[q] != LockKind::kKeypadDoor) continue;
+            std::vector<int> rooms{key_room_of[q]};
+            for (int up = steps[q].parent; up >= 0; up = steps[static_cast<std::size_t>(up)].parent) rooms.push_back(up);
+            bool found = false;
+            for (int room : rooms) {
+                std::vector<const MonitorSpot*> here;
+                for (const MonitorSpot& m : monitors_of[static_cast<std::size_t>(room)]) {
+                    if (m.uid && !shown.count(m.uid) && in_reach(m.at, barrier_at(q))) here.push_back(&m);
+                }
+                if (here.empty()) continue;
+                const MonitorSpot& m = *here[static_cast<std::size_t>(rng.below(static_cast<int>(here.size())))];
+                shown.insert(m.uid);
+                Control c;
+                c.monitor = m.uid;
+                c.room = room;
+                c.front = m.front;
+                control[q] = c;
+                key_room_of[q] = room;
+                found = true;
+                break;
+            }
+            if (!found) {
+                lock_kind[q] = control[q] ? LockKind::kPanelDoor : LockKind::kCardDoor;
+            }
+        }
+    }
     // Where the player comes into each room: 80 units inside the opening its
     // corridor reaches (a far corner, as the player's position).
     for (std::size_t k = 1; k < n; ++k) {
@@ -1383,31 +1560,107 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             link.door_a = l;
         } else {
             Lock lock;
-            lock.kind = LockKind::kCardDoor;
+            lock.kind = lock_kind[k];
+            if (lock.kind != LockKind::kCardDoor && !control[k]) lock.kind = LockKind::kCardDoor;
+            if (lock.kind == LockKind::kKeypadDoor) {
+                const bool kept = std::any_of(level.items.begin(), level.items.end(),
+                                              [&](const LevelItem& i) { return i.uid == control[k]->monitor; });
+                if (!kept) lock.kind = LockKind::kCardDoor;
+            }
             lock.link = static_cast<int>(r.links.size());
             lock.room = j.child;
-            lock.number = static_cast<std::uint8_t>((next_card++ - 1) % 31 + 1);
-            door.quality = lock.number;
-            level.items.push_back(door);
-            lock.barrier_shape = door_shape;
+            lock.key_room = key_room_of[k];
             lock.barrier = {door_x, door_y, floor_z};
-            // The reader beside the door, on the wall's face that the camera
-            // sees, in the parent's room (south or east of the wall).
-            lock.reader_shape = along_x ? kShapeCardNS : kShapeCardEW;
-            lock.reader = along_x ? Spot{j.centre + 48 + 23, j.line + 2 * kUnitW - 1, 40 + floor_z}
-                                  : Spot{j.line + 2 * kUnitW - 1, j.centre + 48 + 23, 40 + floor_z};
-            LevelItem reader = make_item(lock.reader_shape, 0, lock.reader.x, lock.reader.y, lock.reader.z);
-            set_trigger_target(reader, door_shape);
-            reader.map_number = static_cast<std::uint8_t>(reader.map_number | kTriggerOff);
-            reader.quality = static_cast<std::uint16_t>(3 << 8 | lock.number);
-            level.items.push_back(reader);
-            // Its key: the card in its step's key room, else in the first one.
-            lock.key_room = -1;
-            if (step.key >= 0) lock.key_room = step.key;
-            for (std::size_t q = 0; q < n && lock.key_room < 0; ++q) {
-                if (steps[q].purpose == Purpose::kKeyRoom) lock.key_room = static_cast<int>(q);
+            // The users act through TRIGGER on the barrier's shape among the
+            // items of their link, as on the original maps: turned off at the
+            // first use (the door or wall becomes a marker), argument 3 for
+            // a door, 1 for an energy wall.
+            auto trigger = [&](LevelItem& user, std::uint16_t target, std::uint8_t arg) {
+                set_trigger_target(user, target);
+                user.map_number = static_cast<std::uint8_t>(user.map_number | kTriggerOff);
+                user.quality = static_cast<std::uint16_t>(arg << 8 | lock.number);
+            };
+            // Beside the door, on the wall's face that the camera sees, in
+            // the parent's room (south or east of the wall): a card reader, or
+            // a keypad 48 up, as the designers set theirs.
+            // Past the door's east (south) end, else its west (north) end,
+            // where the parent's floor runs on 4 cells deep in front of it: past
+            // the end of a door by a room's corner, it stood in the next wall
+            // (seed 12: a keypad, its VALUEBOX tidied away as on no floor).
+            auto beside_door = [&](std::int32_t past, std::int32_t z) {
+                const Placed& pp = placed[static_cast<std::size_t>(j.parent)];
+                auto clear = [&](std::int32_t far) {
+                    for (std::int32_t a = far - 31; a <= far + kCell; a += kCell) {
+                        for (int d = 0; d < 4; ++d) {
+                            const std::int32_t across = j.line + kUnitW + 8 + d * kCell;
+                            const std::int32_t x = along_x ? a : across, y = along_x ? across : a;
+                            if (!pp.piece->cell(x - pp.dx, y - pp.dy)) return false;
+                        }
+                    }
+                    return true;
+                };
+                const std::int32_t east = j.centre + 48 + past, west = j.centre - 34 - past;
+                const std::int32_t at = clear(east) || !clear(west) ? east : west;
+                return along_x ? Spot{at, j.line + 2 * kUnitW - 1, z + floor_z} : Spot{j.line + 2 * kUnitW - 1, at, z + floor_z};
+            };
+            if (lock.kind == LockKind::kCardDoor) {
+                lock.number = static_cast<std::uint8_t>((next_card++ - 1) % 31 + 1);
+                door.quality = lock.number;
+                level.items.push_back(door);
+                lock.barrier_shape = door_shape;
+                lock.reader_shape = along_x ? kShapeCardNS : kShapeCardEW;
+                lock.reader = beside_door(23, 40);
+                LevelItem reader = make_item(lock.reader_shape, 0, lock.reader.x, lock.reader.y, lock.reader.z);
+                trigger(reader, door_shape, 3);
+                level.items.push_back(reader);
+                lock.key_shape = kShapeKeycard;
+            } else {
+                lock.number = static_cast<std::uint8_t>(next_link++);
+                LevelItem user = control[k]->item;
+                lock.front = control[k]->front;
+                // (By index: the pushes below move the items.)
+                std::optional<std::size_t> monitor;
+                for (std::size_t q = 0; q < level.items.size() && control[k]->monitor; ++q) {
+                    if (level.items[q].uid == control[k]->monitor) monitor = q;
+                }
+                if (lock.kind == LockKind::kSwitchWall) {
+                    lock.barrier_shape = along_x ? kShapeEwallNS : kShapeEwallEW;
+                    LevelItem wall = make_item(lock.barrier_shape, 0, door_x, door_y, floor_z);
+                    wall.quality = lock.number;
+                    level.items.push_back(wall);
+                    trigger(user, lock.barrier_shape, 1);
+                } else {
+                    lock.barrier_shape = door_shape;
+                    door.quality = lock.number;
+                    level.items.push_back(door);
+                    if (lock.kind == LockKind::kPanelDoor) {
+                        trigger(user, door_shape, 3);
+                    } else {
+                        // The keypad, its VALUEBOX (the code, drawn as the map
+                        // loads) and the monitor that shows it.
+                        lock.reader_shape = along_x ? kShapeKeypadNS : kShapeKeypadEW;
+                        lock.reader = beside_door(32, 48);
+                        LevelItem keypad = make_item(lock.reader_shape, 0, lock.reader.x, lock.reader.y, lock.reader.z);
+                        trigger(keypad, door_shape, 3);
+                        level.items.push_back(keypad);
+                        lock.code_box = lock.reader;  // as the designers set it, at the keypad's height
+                        LevelItem box = make_item(kShapeValueBox, 0, lock.code_box.x, lock.code_box.y, lock.code_box.z);
+                        box.quality = lock.number;
+                        level.items.push_back(box);
+                        lock.message = kCodeMessages[rng.below(3)];
+                        // The designers' monitor, its text now the code's (its
+                        // map number 0: the message of its quality high).
+                        LevelItem& m = level.items[*monitor];
+                        m.quality = static_cast<std::uint16_t>(lock.message << 8 | lock.number);
+                        m.npc_number = 0;
+                        m.map_number = 0;
+                        user = m;
+                    }
+                }
+                lock.key_shape = user.shape;
+                lock.key = {user.x, user.y, user.z};
+                if (!monitor) level.items.push_back(user);
             }
-            lock.key_shape = kShapeKeycard;
             link.lock = static_cast<int>(r.locks.size());
             r.locks.push_back(lock);
         }
@@ -1502,6 +1755,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     // door, where it can be seen: else 16 units from the walls rather than
     // 32, else where it is the least covered.
     for (Lock& lock : r.locks) {
+        if (lock.kind != LockKind::kCardDoor) continue;
         const std::size_t k = static_cast<std::size_t>(lock.key_room);
         const Opening door = placed[k].opening(static_cast<std::size_t>(std::max(placed[k].in, 0)));
         const bool along_x = door.side == kNorth || door.side == kSouth;
@@ -1576,7 +1830,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         if (have >= steps[k].min_guards && !calls) continue;
         const Spot in = k == 0 ? r.start : entry(r, static_cast<int>(k));
         std::vector<Spot> taken_spots{in, r.start, {r.exit.x + 56, r.exit.y + 56, 0}};
-        for (const Lock& lock : r.locks) taken_spots.push_back(lock.key);
+        for (const Lock& lock : r.locks) taken_spots.push_back(lock.front.x ? lock.front : lock.key);
         for (const Guard& g : r.guards) taken_spots.push_back(g.place);
         const Placed& p = placed[k];
         const RoomPiece& piece = *p.piece;
@@ -2345,7 +2599,8 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         const LevelItem* const first = level.items.data();
         std::erase_if(level.items, [&](const LevelItem& i) {
             if (i.shape >= data.shapes.size() || i.shape == kShapeMonster || i.shape == kShapeTriggerEgg ||
-                i.shape == kShapeTeleportEgg || i.shape == kShapeKeycard || is_door_shape(i.shape)) {
+                i.shape == kShapeTeleportEgg || i.shape == kShapeKeycard || i.shape == kShapeValueBox || is_door_shape(i.shape) ||
+                i.shape == kShapeEwallNS || i.shape == kShapeEwallEW) {
                 return false;
             }
             const ShapeInfo& s = data.shapes[i.shape];
@@ -2441,13 +2696,17 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         const Rect b = placed[k].box();
         const int called = static_cast<int>(std::count_if(r.reinforcements.begin(), r.reinforcements.end(),
                                                           [&](const Guard& g) { return g.room == static_cast<int>(k); }));
+        std::string behind;
+        for (const Lock& lock : r.locks) {
+            if (lock.room == static_cast<int>(k)) behind = std::string(", behind a ") + lock_name(lock.kind);
+        }
         const int armed = static_cast<int>(std::count_if(r.turrets.begin(), r.turrets.end(),
                                                          [&](const Turret& t) { return t.room == static_cast<int>(k); }));
         std::snprintf(note, sizeof note, "  %d %-22s at (%d..%d, %d..%d): %s, %d guard(s)%s%s%s", static_cast<int>(k),
                       purpose_name(steps[k].purpose), b.x0, b.x1, b.y0, b.y1, placed[k].piece->describe().c_str(),
                       guards - called, called ? (", camera calling " + std::to_string(called)).c_str() : "",
                       armed ? (", " + std::to_string(armed) + " gun(s) armed, a panel").c_str() : "",
-                      steps[k].locked ? ", behind a card door" : "");
+                      behind.c_str());
         r.notes.push_back(note);
     }
     for (const Steam& st : r.steams) {

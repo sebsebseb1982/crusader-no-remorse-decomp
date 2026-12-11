@@ -502,6 +502,14 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             } else if (lock.kind == gen::LockKind::kKeypadDoor) {
                 // The monitor shows the code its VALUEBOX drew when the map loaded.
                 const Item* box = w.get(find(0x251, lock.code_box));
+                if (!box) {
+                    std::fprintf(stderr, "seed %u: no VALUEBOX at (%d, %d) for keypad %u; VALUEBOXes:", seed, lock.code_box.x,
+                                 lock.code_box.y, lock.number);
+                    w.for_each([&](const Item& i) {
+                        if (i.shape == 0x251) std::fprintf(stderr, " (%d, %d, %d) q 0x%X", i.x, i.y, i.z, i.quality);
+                    });
+                    std::fprintf(stderr, "\n");
+                }
                 CHECK(box != nullptr);
                 if (!box) break;
                 const int code = box->npc_number + ((box->map_number & 3) << 8);
