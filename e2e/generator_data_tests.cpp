@@ -740,6 +740,16 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
                                  seed, g.link, g.npc_type, g.min_difficulty, seen ? "appears" : "does not appear",
                                  difficulty);
                     std::fprintf(stderr, "  post (%d, %d, %d)\n", g.place.x, g.place.y, g.place.z);
+                    // What stands on the post (the NPC is put aside).
+                    w.for_each([&](const Item& i) {
+                        const ShapeInfo* si = w.shape_info(i.shape);
+                        if (!si || i.parent != 0 || i.id < 256 || !si->is(ShapeInfo::kSolid)) return;
+                        if (i.x - si->footpad_x * 16 < g.place.x + 72 && g.place.x - 120 < i.x &&
+                            i.y - si->footpad_y * 16 < g.place.y + 72 && g.place.y - 120 < i.y && i.z < g.place.z + 64 &&
+                            g.place.z <= i.z + si->footpad_z * 8) {
+                            std::fprintf(stderr, "  on it: shape 0x%X frame %u at (%d, %d, %d)\n", i.shape, i.frame, i.x, i.y, i.z);
+                        }
+                    });
                     for (const auto& [id, at] : born) {
                         const auto& [s, x, y, z] = at;
                         if (std::abs(x - g.place.x) <= 200 && std::abs(y - g.place.y) <= 200) {

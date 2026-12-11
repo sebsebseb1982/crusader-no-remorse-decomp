@@ -104,10 +104,16 @@ crusader-no-remorse data --mod mods/mission-1 --map <map printed>
 | 5 | climax | the largest, most guarded | 6; 4 |
 | 6 | extraction | a small dead end: the exit teleporter | none |
 
-The seed draws the plan (`mission_steps`, from its high bits so that the layout's attempts keep it; the plan's name in the level's notes): the demo above one time in two, else one of:
+The seed draws the plan (`mission_steps`, from its high bits so that the layout's attempts keep it; the plan's name in the level's notes): the demo above one time in four (version 29; one in two before), else one of:
 
 - **two cards**: arrival, contact, the first card in a room off it, transit, the first card door, behind it the second card's room (guarded) and the second card door, the climax behind it, extraction (8 rooms, 2 locks);
 - **crossing**: arrival, a quiet transit, contact, the card in a dead end half-way, a second and harder contact, the card door, climax, extraction (8 rooms).
+- **wings** (one time in four): arrival, a hall (contact) that opens on three rooms: a store (supplies, quiet, a dead end with crates and barrels; off the arrival when the hall has no room for it), the card's room, and the locked way on to transit, climax and extraction (8 rooms);
+- **gauntlet** (one time in four): arrival with a store by it, three fights in a row, the key room off the second, the climax locked behind the third, extraction (8 rooms).
+
+A new purpose, **supplies**: a store off the way, quiet (no guards), a dead end with storage (crates, barrels), 384 x 384 at least.
+
+The designers' guard posts (version 29): each kept post takes the nearest kind of its link that no other post has taken (the first one found was at times another post's, 64 units off: the guard appeared there, seed 28), and when two posts share one kind (one link), the second gets a copy on a link of its own (the first NPC made clears the link: the second post never made its guard, seed 28, map 55's room, 3 guards of 4). The kind is laid on its post, where the NPC is made. A switch, a panel or a gun panel needs the player's whole box (48 units) on walkable cells in front of it (a panel between two crates, its own two cells clear, could not be walked to: seed 24).
 
 A locked step names the step whose room holds its card (`MissionStep::key`; else the first key room).
 

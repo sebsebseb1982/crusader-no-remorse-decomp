@@ -33,6 +33,7 @@ enum class Purpose {
     kTransit,     // machines, a few guards
     kClimax,      // the largest room, fully guarded
     kExtraction,  // a small dead end with the exit teleporter, quiet
+    kSupplies,    // a store off the way, quiet: medikits and ammunition
 };
 const char* purpose_name(Purpose p);
 
@@ -63,8 +64,10 @@ std::vector<MissionStep> demo_mission();
 
 // The plan of the mission of a seed, among a few (the demo; two cards, the
 // second behind the first door and the climax behind the second; a longer
-// crossing, its key in a dead end half-way). `name`, when given, receives
-// the plan's name.
+// crossing, its key in a dead end half-way; wings, a hall that opens on the
+// key room, a store and the locked way on; a gauntlet of three fights, the
+// climax locked behind the last). `name`, when given, receives the plan's
+// name.
 std::vector<MissionStep> mission_steps(std::uint32_t seed, std::string* name = nullptr);
 
 struct MissionOptions {

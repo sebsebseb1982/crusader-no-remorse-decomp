@@ -134,7 +134,7 @@ int suits(const RoomPiece& r, Purpose p, int openings_needed) {
     if (p == Purpose::kKeyRoom) least = 12;
     if (p == Purpose::kLocked) least = 20;
     if (p == Purpose::kClimax) least = 30;
-    if (p == Purpose::kExtraction) least = 9;
+    if (p == Purpose::kExtraction || p == Purpose::kSupplies) least = 9;
     if (box < least) return -1;
     // A room, not a fragment of a larger space: its border closed on the
     // original map but for a fifth at most (an open side, a balcony).
@@ -165,6 +165,7 @@ int suits(const RoomPiece& r, Purpose p, int openings_needed) {
         case Purpose::kTransit: return 10 * tags[kMachines] + area / 3 + 2 * r.npcs;
         case Purpose::kClimax: return 2 * area + 6 * r.npcs + 3 * tags[kSecurity];
         case Purpose::kExtraction: return (dead_end ? 60 : 0) - area + 2 * (tags[kMachines] + tags[kOffice]);
+        case Purpose::kSupplies: return (dead_end ? 40 : 0) + 10 * tags[kStorage] - area / 2 - 4 * tags[kSecurity];
     }
     return 0;
     }();
@@ -273,6 +274,7 @@ const char* purpose_name(Purpose p) {
         case Purpose::kTransit: return "transit";
         case Purpose::kClimax: return "climax";
         case Purpose::kExtraction: return "extraction";
+        case Purpose::kSupplies: return "supplies";
     }
     return "?";
 }
@@ -293,15 +295,16 @@ std::vector<MissionStep> demo_mission() {
 std::vector<MissionStep> mission_steps(std::uint32_t seed, std::string* name) {
     // The plan from the seed's own bits, not its low ones: the attempts of a
     // layout (seed + attempt * 7919) keep the same plan.
-    const std::uint32_t plan = (seed * 2654435761u) >> 30;  // 0 to 3
+    const std::uint32_t plan = (seed * 2654435761u) >> 29;  // 0 to 7
+    auto step = [](Purpose p, int parent, bool locked, int max_guards, int min_guards, int key = -1, int alt = -1) {
+        MissionStep s;
+        s.purpose = p, s.parent = parent, s.locked = locked, s.max_guards = max_guards, s.min_guards = min_guards;
+        s.key = key;
+        s.alt_parent = alt;
+        return s;
+    };
     if (plan == 1) {
         if (name) *name = "two cards";
-        auto step = [](Purpose p, int parent, bool locked, int max_guards, int min_guards, int key = -1) {
-            MissionStep s;
-            s.purpose = p, s.parent = parent, s.locked = locked, s.max_guards = max_guards, s.min_guards = min_guards;
-            s.key = key;
-            return s;
-        };
         return {
             step(Purpose::kArrival, -1, false, 0, 0),
             step(Purpose::kContact, 0, false, 2, 1),
@@ -315,12 +318,6 @@ std::vector<MissionStep> mission_steps(std::uint32_t seed, std::string* name) {
     }
     if (plan == 2) {
         if (name) *name = "crossing";
-        auto step = [](Purpose p, int parent, bool locked, int max_guards, int min_guards, int key = -1) {
-            MissionStep s;
-            s.purpose = p, s.parent = parent, s.locked = locked, s.max_guards = max_guards, s.min_guards = min_guards;
-            s.key = key;
-            return s;
-        };
         return {
             step(Purpose::kArrival, -1, false, 0, 0),
             step(Purpose::kTransit, 0, false, 1, 0),        // a quiet way in
@@ -329,6 +326,32 @@ std::vector<MissionStep> mission_steps(std::uint32_t seed, std::string* name) {
             step(Purpose::kContact, 2, false, 3, 2),        // a second, harder fight
             step(Purpose::kLocked, 4, true, 3, 2, 3),
             step(Purpose::kClimax, 5, false, 6, 4),
+            step(Purpose::kExtraction, 6, false, 0, 0),
+        };
+    }
+    if (plan == 3 || plan == 4) {
+        if (name) *name = "wings";
+        return {
+            step(Purpose::kArrival, -1, false, 0, 0),
+            step(Purpose::kContact, 0, false, 2, 1),        // the hall, three ways out of it
+            step(Purpose::kSupplies, 1, false, 0, 0, -1, 0),  // a store off it (else off the arrival)
+            step(Purpose::kKeyRoom, 1, false, 1, 1),
+            step(Purpose::kLocked, 1, true, 3, 2, 3),
+            step(Purpose::kTransit, 4, false, 2, 1),
+            step(Purpose::kClimax, 5, false, 6, 4),
+            step(Purpose::kExtraction, 6, false, 0, 0),
+        };
+    }
+    if (plan == 5 || plan == 6) {
+        if (name) *name = "gauntlet";
+        return {
+            step(Purpose::kArrival, -1, false, 0, 0),
+            step(Purpose::kSupplies, 0, false, 0, 0),       // a store by the way in
+            step(Purpose::kContact, 0, false, 2, 1),
+            step(Purpose::kContact, 2, false, 2, 2),
+            step(Purpose::kKeyRoom, 3, false, 1, 1),        // off the second fight
+            step(Purpose::kContact, 3, false, 3, 2),        // the third, harder
+            step(Purpose::kClimax, 5, true, 6, 4, 4),       // behind the last door
             step(Purpose::kExtraction, 6, false, 0, 0),
         };
     }
@@ -903,6 +926,17 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                    piece.outline[static_cast<std::size_t>(row * piece.cols + col)];
         };
         auto walkable_cell = [&](int row, int col) { return piece.cell(piece.x0 + col * kCell, piece.y0 + row * kCell); };
+        // The player's box (48 units, its far corner at `f`, in the piece's
+        // units) wholly on walkable cells: a panel between two crates, its two
+        // cells clear in front of it, could not be walked to (seed 24).
+        auto player_fits_at = [&](const Spot& f) {
+            for (int a = 0; a < 4; ++a) {
+                for (int b = 0; b < 4; ++b) {
+                    if (!piece.cell(f.x - 47 + std::min(a * kCell, 47), f.y - 47 + std::min(b * kCell, 47))) return false;
+                }
+            }
+            return true;
+        };
         auto wall_spots = [&](int half, int depth, std::int32_t above, auto make) {
             std::vector<std::pair<LevelItem, Spot>> found;
             for (const LevelItem& w : piece.items) {
@@ -984,6 +1018,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                 if (far) away.push_back(sp);
             }
             if (!away.empty()) spots = std::move(away);
+            std::erase_if(spots, [&](const auto& sp) { return !player_fits_at(sp.second); });
             if (!spots.empty()) {
                 const auto& [pn, front] = spots[static_cast<std::size_t>(rng.below(static_cast<int>(spots.size())))];
                 panel = pn;
@@ -1052,7 +1087,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                      return std::pair{c, front};
                  })) {
                 const Spot at{sp.first.x + p.dx, sp.first.y + p.dy, 0};
-                if (!in_reach(at, barrier)) continue;
+                if (!in_reach(at, barrier) || !player_fits_at(sp.second)) continue;
                 const bool apart = std::all_of(controls_here.begin(), controls_here.end(), [&](const Spot& o) {
                     return std::abs(o.x - sp.first.x) + std::abs(o.y - sp.first.y) >= 128;
                 });
@@ -1447,10 +1482,46 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         return false;
     };
     std::vector<std::uint8_t> unwanted;
+    // A kind that two kept posts share (one link): the first NPC made
+    // clears the link, the second post never makes its own (seed 28, map
+    // 55's room: 3 guards of 4). Each post after the first gets a copy of
+    // the kind on a link of its own.
+    std::set<std::uint8_t> posted;
+    std::set<const LevelItem*> kinds_used;
+    std::deque<LevelItem> shared_kinds;  // (a deque: references stay)
     for (LevelItem& post : level.items) {
         if (post.shape != kShapeMonster || post.frame != 0) continue;
-        for (LevelItem& kind : level.items) {
-            if (kind.shape != kShapeMonster || kind.frame != 1 || kind.quality_low() != post.quality_low()) continue;
+        // Its kind: the nearest of its link (a link may have kinds by other
+        // posts: the first one found was another post's, seed 2).
+        auto nearest_kind = [&](bool unused) {
+            const LevelItem* nearest = nullptr;
+            for (const LevelItem& k : level.items) {
+                if (k.shape != kShapeMonster || k.frame != 1 || k.quality_low() != post.quality_low()) continue;
+                if (unused && kinds_used.count(&k)) continue;  // another post's
+                const auto d = std::max(std::abs(k.x - post.x), std::abs(k.y - post.y));
+                if (!nearest || d < std::max(std::abs(nearest->x - post.x), std::abs(nearest->y - post.y))) nearest = &k;
+            }
+            return nearest;
+        };
+        const LevelItem* nearest = nearest_kind(true);
+        const bool copy = !nearest;  // every kind of its link already another post's
+        if (copy) nearest = nearest_kind(false);
+        for (LevelItem& found : level.items) {
+            if (&found != nearest) continue;
+            LevelItem* kind_item = &found;
+            if (!copy) kinds_used.insert(&found);
+            if (!posted.insert(post.quality_low()).second && next_link < 250) {
+                const auto own = static_cast<std::uint8_t>(next_link++);
+                if (copy) {
+                    shared_kinds.push_back(found);
+                    kind_item = &shared_kinds.back();
+                    kind_item->uid = new_uid();
+                }
+                kind_item->quality = static_cast<std::uint16_t>((kind_item->quality & 0xFF00) | own);
+                post.quality = static_cast<std::uint16_t>((post.quality & 0xFF00) | own);
+                posted.insert(own);
+            }
+            LevelItem& kind = *kind_item;
             Guard g;
             for (std::size_t k = 0; k < n; ++k) {
                 const Rect b = placed[k].box();
@@ -1479,6 +1550,10 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             if (!combat(m.activity[2])) m.activity[2] = m.activity[1];
             m.on_enter = true;
             write_monster_pair(post, kind, m);
+            // The NPC is made where its kind lies: on the post, as the
+            // generator's own pairs (a designer's kind 64 units off the post
+            // put the guard there, seed 28).
+            kind.x = post.x, kind.y = post.y, kind.z = post.z;
             g.place = {post.x, post.y, post.z};
             g.npc_type = m.npc_type;
             g.min_difficulty = m.min_difficulty;
@@ -1488,6 +1563,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             break;
         }
     }
+    level.items.insert(level.items.end(), shared_kinds.begin(), shared_kinds.end());
     std::erase_if(level.items, [&](const LevelItem& i) {
         return i.shape == kShapeMonster &&
                std::find(unwanted.begin(), unwanted.end(), i.quality_low()) != unwanted.end();
