@@ -179,6 +179,9 @@ struct Result {
     std::vector<Guard> reinforcements;
     std::vector<Turret> turrets;
     std::vector<Steam> steams;
+    // Missions: medikits, clips and batteries laid for the player (their
+    // far corners), milestone 5.
+    std::vector<Spot> supplies;
     int storeys = 1;
     int start_room = 0, exit_room = 0;
     Spot start, exit;  // the arrival egg; the exit pad's centre

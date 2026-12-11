@@ -466,6 +466,10 @@ std::string check_walkable(const Result& r, const GameData& data, int* failed_ro
             return "the gun panel of room " + std::to_string(t.room) + " cannot be walked to";
         }
     }
+    // Each supply laid for the player.
+    for (const Spot& at : r.supplies) {
+        if (!reached({at.x + 16, at.y + 16, 0})) return "a supply at (" + std::to_string(at.x) + ", " + std::to_string(at.y) + ") cannot be walked to";
+    }
     // Each valve that shuts a jet of steam.
     for (const Steam& s : r.steams) {
         if (!reached(s.front)) {
@@ -554,6 +558,16 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     auto name = [&](std::uint16_t s) { return s < data.class_names.size() ? data.class_names[s] : std::string(); };
     auto scripted = [&](std::uint16_t s) { return s < data.scripted.size() && data.scripted[s]; };
     const std::size_t n = steps.size();
+    // Variety (issue #52, "the same rooms come back"): each seed rests about
+    // a third of the library, so that the rooms that suit a step best are not
+    // drawn in every mission (on 30 seeds of map 3's look, the six most used
+    // rooms came back in 19 to 29 of them). When the steps cannot be laid out
+    // without them, they come back.
+    std::vector<bool> resting(library.size());
+    {
+        Rng rest(options.seed ^ 0x5EED5EEDu);
+        for (std::size_t i = 0; i < library.size(); ++i) resting[i] = rest.below(100) < 35;
+    }
     std::vector<int> children(n);
     for (const MissionStep& s : steps) {
         if (s.parent >= 0) ++children[static_cast<std::size_t>(s.parent)];
@@ -605,7 +619,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         std::vector<std::pair<int, std::size_t>> scored;
         int best_score = 0;
         for (std::size_t i = 0; i < library.size(); ++i) {
-            if (taken[i] || banned.count({library[i].z, library[i].x0, library[i].y0})) continue;
+            if (taken[i] || resting[i] || banned.count({library[i].z, library[i].x0, library[i].y0})) continue;
             const int score = suits(library[i], step.purpose, needed);
             if (score >= 0) scored.push_back({score, i}), best_score = std::max(best_score, score);
         }
@@ -613,7 +627,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         // best score, decides among the good ones, so that seeds give other
         // levels.
         std::vector<std::pair<int, std::size_t>> candidates;
-        for (const auto& [score, i] : scored) candidates.push_back({score + rng.below(std::max(40, best_score / 2)), i});
+        for (const auto& [score, i] : scored) candidates.push_back({score + rng.below(std::max(40, best_score * 3 / 4)), i});
         std::sort(candidates.begin(), candidates.end(), std::greater<>());
         if (candidates.size() > 8) candidates.resize(8);
         for (const auto& [score, i] : candidates) {
@@ -689,7 +703,15 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         }
         return false;
     };
-    if (library.empty() || !place(0)) {
+    bool laid = !library.empty() && place(0);
+    if (!laid && !library.empty()) {
+        // Without the rooms at rest.
+        resting.assign(library.size(), false);
+        tries = 0;
+        deepest = 0;
+        laid = place(0);
+    }
+    if (!laid) {
         int suitable = 0;
         if (deepest < n) {
             const int needed = children[deepest] + (steps[deepest].parent >= 0 ? 1 : 0);
@@ -777,6 +799,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     std::vector<std::uint8_t> alarm_link(n, 0);  // by room: the link of its cameras and the guards they call
     std::vector<std::pair<std::size_t, std::size_t>> room_items(n);  // by room: its items in level.items
     int next_card = options.first_card;
+    int weapons_left = 4, loose_left_behind = 0;
     Level& level = r.level;
     for (std::size_t k = 0; k < n; ++k) {
         const Placed& p = placed[k];
@@ -1189,6 +1212,32 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             i.next = 0;
             if (const auto it = monitor_index.find(&src); it != monitor_index.end()) monitors_of[k][it->second].uid = i.uid;
             level.items.push_back(i);
+        }
+        // What lies loose for the player to take, within bounds (the
+        // review: map 9's armoury put a dozen weapons and their clips on one
+        // floor): 2 weapons (family 10), 3 ammunition (11) and 2 explosives
+        // (12) a room, 4 weapons in the mission; the others stay on their map.
+        {
+            constexpr int kCaps[3] = {2, 3, 2};
+            std::array<std::vector<std::size_t>, 3> loose;
+            for (std::size_t q = room_items[k].first; q < level.items.size(); ++q) {
+                const LevelItem& i = level.items[q];
+                if (i.shape >= data.shapes.size()) continue;
+                const int f = data.shapes[i.shape].family;
+                if (f >= 10 && f <= 12) loose[static_cast<std::size_t>(f - 10)].push_back(q);
+            }
+            std::set<std::size_t> extra;
+            for (std::size_t f = 0; f < 3; ++f) {
+                auto& v = loose[f];
+                for (std::size_t a = v.size(); a > 1; --a) std::swap(v[a - 1], v[static_cast<std::size_t>(rng.below(static_cast<int>(a)))]);
+                const int cap = f == 0 ? std::min(kCaps[0], std::max(0, weapons_left)) : kCaps[f];
+                for (std::size_t a = static_cast<std::size_t>(cap); a < v.size(); ++a) extra.insert(v[a]);
+                if (f == 0) weapons_left -= std::min(static_cast<int>(v.size()), cap);
+            }
+            loose_left_behind += static_cast<int>(extra.size());
+            for (auto it = extra.rbegin(); it != extra.rend(); ++it) {
+                level.items.erase(level.items.begin() + static_cast<std::ptrdiff_t>(*it));
+            }
         }
         if (gun_link) {
             // The panel: TRIGGER equips the guns of its link with its
@@ -1858,6 +1907,73 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         card.quality = lock.number;
         level.items.push_back(card);
     }
+    // Supplies (milestone 5): the store's shelves stocked for the fights to
+    // come, 2 medikits, 2 clips of the BA-40 (the kit's rifle) and a
+    // battery, where they can be seen; with no store, a medikit and a clip
+    // in the room before the climax, unless the rooms already hold 2
+    // medikits. Each on a free cell of the floor (clear 16 units round it),
+    // apart from the others, the keys, the guards and the doorway.
+    {
+        constexpr std::uint16_t kShapeMedikit = 0x351, kShapeClip = 0x33D, kShapeBattery = 0x3A2;
+        int medikits = 0;
+        for (const LevelItem& i : level.items) medikits += i.shape == kShapeMedikit;
+        std::vector<std::pair<std::size_t, std::vector<std::uint16_t>>> stock;
+        for (std::size_t k = 0; k < n; ++k) {
+            if (steps[k].purpose == Purpose::kSupplies) {
+                stock.push_back({k, {kShapeMedikit, kShapeClip, kShapeMedikit, kShapeClip, kShapeBattery}});
+            }
+        }
+        if (stock.empty() && medikits < 2) {
+            for (std::size_t k = 0; k < n; ++k) {
+                if (steps[k].purpose == Purpose::kClimax && steps[k].parent > 0) {
+                    stock.push_back({static_cast<std::size_t>(steps[k].parent), {kShapeMedikit, kShapeClip}});
+                }
+            }
+        }
+        std::vector<Spot> keep_off;
+        for (const Lock& lock : r.locks) keep_off.push_back(lock.front.x ? lock.front : lock.key);
+        for (const Guard& g : r.guards) keep_off.push_back(g.place);
+        for (const auto& [k, shapes] : stock) {
+            const Placed& p = placed[k];
+            const RoomPiece& piece = *p.piece;
+            const Opening door = p.opening(static_cast<std::size_t>(std::max(p.in, 0)));
+            const bool along_x = door.side == kNorth || door.side == kSouth;
+            const Spot at_door = along_x ? Spot{door.centre(), door.edge, 0} : Spot{door.edge, door.centre(), 0};
+            // The free cells (2 x 2 cells clear round), the least covered and
+            // the farthest from the doorway first.
+            std::vector<std::tuple<int, std::int64_t, Spot>> cells;
+            for (int row = 2; row < piece.rows - 2; ++row) {
+                for (int col = 2; col < piece.cols - 2; ++col) {
+                    bool ok = true;
+                    for (int dr = -2; dr <= 2 && ok; ++dr) {
+                        for (int dc = -2; dc <= 2 && ok; ++dc) ok = piece.cells[static_cast<std::size_t>((row + dr) * piece.cols + col + dc)];
+                    }
+                    if (!ok) continue;
+                    const Spot s{piece.x0 + p.dx + col * kCell + 16, piece.y0 + p.dy + row * kCell + 16, 0};
+                    cells.push_back({drawn_over(s.x, s.y), -dist2(s, at_door), s});
+                }
+            }
+            std::sort(cells.begin(), cells.end(), [](const auto& a, const auto& b) {
+                return std::get<0>(a) != std::get<0>(b) ? std::get<0>(a) < std::get<0>(b) : std::get<1>(a) < std::get<1>(b);
+            });
+            for (const std::uint16_t shape : shapes) {
+                for (const auto& [covered, far, s] : cells) {
+                    (void)far;
+                    if (dist2(s, at_door) < 160 * 160) continue;
+                    const bool apart = std::all_of(keep_off.begin(), keep_off.end(), [&](const Spot& o) {
+                        return dist2(s, o) >= 64 * 64;
+                    });
+                    if (!apart) continue;
+                    LevelItem item = make_item(shape, 0, s.x, s.y, 0);
+                    if (shape == kShapeClip) item.quality = 1;  // one clip, as the designers lay them
+                    level.items.push_back(item);
+                    r.supplies.push_back({s.x, s.y, 0});
+                    keep_off.push_back(s);
+                    break;
+                }
+            }
+        }
+    }
     // Start and exit: the room's most central clear spots.
     r.start_room = 0;
     for (std::size_t k = 0; k < n; ++k) {
@@ -2093,8 +2209,13 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             const bool hazard = std::any_of(level.items.begin(), level.items.end(), [&](const LevelItem& i) {
                 if (i.shape >= data.shapes.size() || i.shape >= data.class_names.size()) return false;
                 const std::string& cls = data.class_names[i.shape];
-                if (cls.rfind("FFFLOOR", 0) != 0 && cls.rfind("DEATH", 0) != 0) return false;
                 const ShapeInfo& s = data.shapes[i.shape];
+                // (Nor a shock trap at the door, WSHOCK* and its arcs SHOCK*,
+                // nor anything that hurts by touch: seed 36.)
+                if (cls.rfind("FFFLOOR", 0) != 0 && cls.rfind("DEATH", 0) != 0 && cls.rfind("WSHOCK", 0) != 0 &&
+                    cls.rfind("SHOCK", 0) != 0 && !s.is(ShapeInfo::kDamaging)) {
+                    return false;
+                }
                 const std::int32_t ix0 = i.x - std::max(1, int{s.footpad_x}) * kCell + 1, iy0 = i.y - std::max(1, int{s.footpad_y}) * kCell + 1;
                 return ix0 <= x1 + 128 && x0 - 128 <= i.x && iy0 <= y1 + 128 && y0 - 128 <= i.y;
             });
@@ -2753,14 +2874,14 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         }
     }
 
-    char note[480];
+    char note[640];
     std::string sources;
     for (int m : look_alike_maps(data, options.source_map)) sources += (sources.empty() ? "" : " ") + std::to_string(m);
     std::snprintf(note, sizeof note,
                   "mission%s%s (seed %u) from map %d (rooms of maps %s): %zu rooms, %zu locks, %zu items (%d left behind: "
-                  "on no floor, on no wall)",
+                  "on no floor, on no wall; %d loose weapons, clips, explosives left on their maps; %zu supplies)",
                   options.plan.empty() ? "" : " ", options.plan.c_str(), options.seed, options.source_map, sources.c_str(), r.rooms.size(), r.locks.size(),
-                  level.record_count(), tidied);
+                  level.record_count(), tidied, loose_left_behind, r.supplies.size());
     r.notes.push_back(note);
     r.notes.push_back(mask_note + overhang_note + (corner_posts ? ", " + std::to_string(corner_posts) + " corner posts" : std::string()));
     for (std::size_t k = 0; k < n; ++k) {
@@ -2784,6 +2905,11 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                       armed ? (", " + std::to_string(armed) + " gun(s) armed, a panel").c_str() : "",
                       behind.c_str());
         r.notes.push_back(note);
+    }
+    if (!r.supplies.empty()) {
+        std::string line = "  supplies at";
+        for (const Spot& at : r.supplies) line += " (" + std::to_string(at.x) + ", " + std::to_string(at.y) + ")";
+        r.notes.push_back(line);
     }
     for (const Steam& st : r.steams) {
         const Link& l = r.links[static_cast<std::size_t>(st.link)];

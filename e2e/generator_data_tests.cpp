@@ -566,6 +566,15 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             CHECK(ok);
         }
         CHECK(reached_in(seen, level.exit.x - 64, level.exit.y - 64, level.exit.x + 64, level.exit.y + 64));
+        // The supplies (medikits, clips, a battery), within the player's reach.
+        int supplies_reached = 0;
+        for (const gen::Spot& at : level.supplies) {
+            const bool ok = near(seen, {at.x + 24, at.y + 24, 0}, 64);
+            if (!ok) std::fprintf(stderr, "seed %u: supply at (%d, %d) not reached\n", seed, at.x, at.y);
+            supplies_reached += ok;
+        }
+        if (!level.supplies.empty()) std::printf("  supplies: %d of %zu reached\n", supplies_reached, level.supplies.size());
+        CHECK(supplies_reached == static_cast<int>(level.supplies.size()));
         CHECK(game->machine().faults().empty());
     }
 
@@ -1135,6 +1144,17 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
         const bool off = gone && !walk_through(60);
         std::printf("  valve turned (frame %d): the steam %s\n", w.get(valve) ? int{w.get(valve)->frame} : -1,
                     off ? "is off" : gone ? "IS GONE BUT STILL HURTS" : "STILL BLOWS");
+        if (gone && !off) {
+            // What else hurts there: damaging shapes and scripted things by the jet.
+            w.for_each([&](const Item& i) {
+                const ShapeInfo* si = w.shape_info(i.shape);
+                if (!si || i.parent != 0 || std::abs(i.x - st.jet.x) > 192 || std::abs(i.y - st.jet.y) > 192) return;
+                if (si->is(ShapeInfo::kDamaging) || i.id < 256) {
+                    std::fprintf(stderr, "seed %u: by the jet: shape 0x%X frame %u at (%d, %d, %d) id %u\n", seed, i.shape,
+                                 i.frame, i.x, i.y, i.z, i.id);
+                }
+            });
+        }
         CHECK(off);
         CHECK(game->machine().faults().empty());
     }
