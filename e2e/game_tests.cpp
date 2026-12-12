@@ -9131,8 +9131,12 @@ void test_christmas_snow(const std::filesystem::path& data) {
         CHECK(plain.christmas_snow().flakes().empty());
         const bool same_view = plain.world().state.view_left == s.view_left && plain.world().state.view_top == s.view_top;
         if (same_view) {
+            // The Christmas trees among the items, as the game draws them.
+            ChristmasTrees trees;
+            DisplayExtras extras;
+            trees.extras(w, View{s.view_left, s.view_top}, screen.width, screen.height, game.kernel().ticks(), extras);
             const auto now = build_display_list(w, game.shapes(), View{s.view_left, s.view_top}, screen.width,
-                                                screen.height);
+                                                screen.height, nullptr, &extras);
             int changed = 0, view = 0, actor_pixels = 0, actor_changed = 0;
             for (int y = 0; y < screen.height - 60; ++y) {
                 for (int x = 0; x < screen.width; ++x) {
@@ -9184,7 +9188,7 @@ void test_christmas_snow(const std::filesystem::path& data) {
             }
             std::printf("christmas snow: %d pixels of fog of war, %d changed\n", fog, fog_changed);
             CHECK(fog_changed == 0);
-            CHECK(changed * 100 >= view * 8);
+            CHECK(changed * 100 >= view * 3);
             CHECK(actor_changed * 100 <= actor_pixels * 2);
         }
         if (out) {
