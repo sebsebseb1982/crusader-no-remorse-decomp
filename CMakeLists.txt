@@ -401,6 +401,8 @@ if(CRUSADER_GAME_DATA_TESTS)
     # ... and from the source map that the menu draws from the seed: seeds 6
     # to 10 draw maps 29, 13, 3, 1 and 9, one of each look.
     add_test(NAME generator_mission_source_tests COMMAND generator_data_tests ${CRUSADER_DATA_DIR} 6 5 --mission seed)
+    # A bot plays missions to their end, on foot (milestone 7): seeds 1 to 10.
+    add_test(NAME generator_bot_tests COMMAND generator_data_tests ${CRUSADER_DATA_DIR} 1 10 --mission seed --bot)
     # The Silencer's voxel library generated from the data (game/voxel_generator.hpp).
     add_test(NAME voxel_generation_tests COMMAND voxel_tests --generate ${CRUSADER_DATA_DIR})
 endif()

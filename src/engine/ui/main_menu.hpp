@@ -172,6 +172,10 @@ public:
     const std::string& save_name() const { return save_name_; }  // for kSave
     int new_game_difficulty() const { return new_game_difficulty_; }  // DS:7E19, for kNewGame and kNoLimit
     const DifficultyScreen* difficulty_screen() const { return difficulty_.get(); }
+    // Port addition: the seed of a No Limit mission, asked once its
+    // difficulty is chosen; for kNoLimit, the seed typed (0: none).
+    const SeedScreen* seed_screen() const { return seed_.get(); }
+    std::uint32_t no_limit_seed() const { return no_limit_seed_; }
     const LoadScreen* load_screen() const { return load_.get(); }
     const OptionsScreen* options() const { return options_.get(); }
     // The credits, while they run; the caller feeds frame() at 60 Hz and
@@ -219,6 +223,9 @@ private:
 
     int new_game_difficulty_ = 0;
     bool difficulty_for_no_limit_ = false;  // the difficulty screen opened by kNoLimit
+    std::unique_ptr<SeedScreen> seed_;
+    std::uint32_t no_limit_seed_ = 0;
+    void after_seed();
     MenuLettering no_limit_label_{{"CRUSADER", "NO LIMIT"}};
     Rect no_limit_button_{};
     // Port addition: the online part.

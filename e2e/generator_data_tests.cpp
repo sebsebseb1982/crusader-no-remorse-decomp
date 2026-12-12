@@ -34,12 +34,15 @@
 #include "test_saves.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
+#include <functional>
 #include <map>
+#include <queue>
 #include <memory>
 #include <random>
 #include <set>
@@ -62,6 +65,8 @@ int source_of(std::uint32_t seed) { return mission_source < 0 ? gen::no_limit_so
 // maps, for a visual review (no checks).
 std::filesystem::path review_dir;
 int review_views = 6;
+// --bot: a bot plays each mission to its end instead of the checks (milestone 7).
+bool bot_mode = false;
 
 #define CHECK(cond)                                                                  \
     do {                                                                             \
@@ -218,6 +223,455 @@ void check_lift(Game& game, const gen::Lift& lift, std::uint32_t seed) {
     }
 }
 
+// --bot: a bot that plays the mission to its end (milestone 7), as a
+// player without a fight would: on the level without its guards and wall
+// guns (the `calm` folder), it walks (the arrow key held, the player
+// turned towards where it goes) from the start to each key in the order the
+// solver opens the locks, picks up the card, uses the panel, switch,
+// monitor (reading the code on its screen) and keypad, turns each valve of
+// steam it can reach, switches off a ringing alarm at its box, and walks
+// onto the exit pad, which must take it to the next level. It plans on the
+// generator's own walking grid (`gen::walk_grid`: the player's box, 4 x 4
+// cells, on walkable cells or doors), keeping off mines and jets of steam
+// not shut yet, and a locked barrier until opened; it uses only what lies
+// within its reach. Each run of cells in one direction is walked in one
+// go; where the engine stops it, it plans again from where it stands.
+bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data, const std::filesystem::path& calm,
+              const gen::GeneratedLevel& generated, const gen::GeneratedLevel& next, std::uint32_t seed) {
+    const gen::Result& level = generated.result;
+    Game game(data, test_saves(data), calm);
+    game.set_start(generated.map, 0x1E);
+    game.new_game(1);
+    run_frames(game, 120);
+    World& w = game.world();
+    auto gave_up = [&](int line) {
+        std::fprintf(stderr, "seed %u, bot: gave up (generator_data_tests.cpp:%d)\n", seed, line);
+        return false;
+    };
+    if (w.current_map() != generated.map || !w.get(1)) {
+        std::fprintf(stderr, "seed %u, bot: the game does not start on the level\n", seed);
+        return false;
+    }
+    gen::WalkGrid grid = gen::walk_grid(level.level.items, game_data, 0);
+    const int W = grid.W, H = grid.H;
+    // A lock's barrier (a door, an energy wall, solid) is a way through
+    // once open (check_walkable's).
+    for (const gen::Lock& lock : level.locks) {
+        if (lock.barrier_shape >= game_data.shapes.size()) continue;
+        const ShapeInfo& s = game_data.shapes[lock.barrier_shape];
+        const int c1 = lock.barrier.x / 16, r1 = lock.barrier.y / 16;
+        for (int r = std::max(0, r1 - std::max(1, int{s.footpad_y}) + 1); r <= r1 && r < H; ++r) {
+            for (int c = std::max(0, c1 - std::max(1, int{s.footpad_x}) + 1); c <= c1 && c < W; ++c) {
+                grid.door[static_cast<std::size_t>(r * W + c)] = 1;
+            }
+        }
+    }
+    std::vector<std::uint8_t> blocked(grid.walk.size());
+    auto mark = [&](std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, std::uint8_t v) {
+        for (int r = std::max(0, y0 / 16); r <= std::min(H - 1, y1 / 16); ++r) {
+            for (int c = std::max(0, x0 / 16); c <= std::min(W - 1, x1 / 16); ++c) blocked[static_cast<std::size_t>(r * W + c)] = v;
+        }
+    };
+    // Mines (2 x 2 cells) with a cell round them; jets of steam, 3 cells
+    // round, until their valve is turned; each lock's barrier until open.
+    std::vector<bool> turned(level.steams.size()), opened(level.locks.size());
+    auto rebuild = [&] {
+        std::fill(blocked.begin(), blocked.end(), std::uint8_t{0});
+        for (const gen::Spot& m : level.mines) mark(m.x - 48, m.y - 48, m.x + 16, m.y + 16, 1);
+        for (std::size_t k = 0; k < level.locks.size(); ++k) {
+            const gen::Lock& lock = level.locks[k];
+            if (opened[k] || lock.barrier_shape >= game_data.shapes.size()) continue;
+            const ShapeInfo& s = game_data.shapes[lock.barrier_shape];
+            mark(lock.barrier.x - std::max(1, int{s.footpad_x}) * 16 + 1,
+                 lock.barrier.y - std::max(1, int{s.footpad_y}) * 16 + 1, lock.barrier.x, lock.barrier.y, 2);
+        }
+        for (std::size_t k = 0; k < level.steams.size(); ++k) {
+            const gen::Steam& st = level.steams[k];
+            if (!turned[k]) mark(st.jet.x - 80, st.jet.y - 80, st.jet.x + 48, st.jet.y + 48, 3);
+        }
+    };
+    rebuild();
+    // The cells where the player's box stands (check_walkable's margin).
+    auto open = [&](int row, int col) {
+        if (row < 1 || col < 1 || row >= H - 2 || col >= W - 2) return false;
+        for (int dr = -1; dr <= 2; ++dr) {
+            for (int dc = -1; dc <= 2; ++dc) {
+                const std::size_t k = static_cast<std::size_t>((row + dr) * W + col + dc);
+                if ((!grid.walk[k] && !grid.door[k]) || blocked[k]) return false;
+            }
+        }
+        return true;
+    };
+    // A cell's player position (far corner), and back.
+    auto at_cell = [](int row, int col) { return std::pair{col * 16 + 8 + 24, row * 16 + 8 + 24}; };
+    auto here = [&]() -> std::pair<int, int> {
+        const Item* p = w.get(1);
+        const int row = (p->y - 24) / 16, col = (p->x - 24) / 16;
+        for (int d = 0; d <= 3; ++d) {
+            for (int dr = -d; dr <= d; ++dr) {
+                for (int dc = -d; dc <= d; ++dc) {
+                    if (open(row + dr, col + dc)) return {row + dr, col + dc};
+                }
+            }
+        }
+        return {row, col};
+    };
+    // The shortest walk (8 ways, a diagonal step with both its sides open)
+    // to a cell whose player position is within `range` of `to`, kept off
+    // the walls where it can (a step on a cell with less room round it, 5 x
+    // 5 cells, costs 4: the engine's walls stop a box that the grid lets
+    // by, at a door's frame).
+    auto roomy = [&](int row, int col) {
+        if (row < 2 || col < 2 || row >= H - 3 || col >= W - 3) return false;
+        for (int dr = -2; dr <= 3; ++dr) {
+            for (int dc = -2; dc <= 3; ++dc) {
+                const std::size_t k = static_cast<std::size_t>((row + dr) * W + col + dc);
+                if ((!grid.walk[k] && !grid.door[k]) || blocked[k]) return false;
+            }
+        }
+        return true;
+    };
+    auto plan = [&](const gen::Spot& to, std::int32_t range) {
+        std::vector<int> from(grid.walk.size(), -2), cost(grid.walk.size(), 1 << 30);
+        const auto [sr, sc] = here();
+        std::vector<int> path;
+        if (sr < 0 || sc < 0 || sr >= H || sc >= W) return path;
+        using Entry = std::pair<int, int>;  // cost, cell
+        std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> queue;
+        queue.push({0, sr * W + sc});
+        from[static_cast<std::size_t>(sr * W + sc)] = -1;
+        cost[static_cast<std::size_t>(sr * W + sc)] = 0;
+        int goal = -1;
+        while (!queue.empty()) {
+            const auto [c0, at] = queue.top();
+            queue.pop();
+            if (c0 > cost[static_cast<std::size_t>(at)]) continue;
+            const auto [px, py] = at_cell(at / W, at % W);
+            if (std::abs(px - to.x) <= range && std::abs(py - to.y) <= range) {
+                goal = at;
+                break;
+            }
+            for (int dr = -1; dr <= 1; ++dr) {
+                for (int dc = -1; dc <= 1; ++dc) {
+                    if (!dr && !dc) continue;
+                    const int r = at / W + dr, c = at % W + dc;
+                    if (!open(r, c)) continue;
+                    if (dr && dc && (!open(at / W + dr, at % W) || !open(at / W, at % W + dc))) continue;
+                    const int step = (dr && dc ? 14 : 10) * (roomy(r, c) ? 1 : 4);
+                    const std::size_t k = static_cast<std::size_t>(r * W + c);
+                    if (c0 + step >= cost[k]) continue;
+                    cost[k] = c0 + step;
+                    from[k] = at;
+                    queue.push({c0 + step, r * W + c});
+                }
+            }
+        }
+        for (int at = goal; at >= 0; at = from[static_cast<std::size_t>(at)]) path.push_back(at);
+        std::reverse(path.begin(), path.end());
+        if (goal < 0) path.clear();
+        return path;
+    };
+    int frames = 0;
+    auto step_frames = [&](int n) {
+        run_frames(game, n);
+        frames += n;
+    };
+    // Walks there, steering as it goes: towards the farthest cell of the
+    // planned way within 112 units that it sees in a straight line (the
+    // player turned among 8 directions); planned again every second, or
+    // where the engine stops it. A step of the walk is 50 to 90 units: a
+    // run of one cell overshoots, so it never aims closer than it must.
+    // False when no way is found or the engine keeps it from getting there;
+    // `teleported` once the player is moved (the exit).
+    bool teleported = false;
+    auto in_range = [&](const gen::Spot& to, std::int32_t range) {
+        const Item* p = w.get(1);
+        return std::abs(p->x - to.x) <= range && std::abs(p->y - to.y) <= range;
+    };
+    auto sees = [&](std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1) {
+        // (From 16 units on: the player can stand where the grid's margin
+        // says no.)
+        const int n = static_cast<int>(std::max(std::abs(x1 - x0), std::abs(y1 - y0)) / 8) + 1;
+        for (int i = 0; i <= n; ++i) {
+            const std::int32_t x = x0 + (x1 - x0) * i / n, y = y0 + (y1 - y0) * i / n;
+            if (std::max(std::abs(x - x0), std::abs(y - y0)) < 16) continue;
+            if (!open((y - 24) / 16, (x - 24) / 16)) return false;
+        }
+        return true;
+    };
+    std::function<bool()> alarm;            // switches a ringing alarm off (below)
+    std::map<std::size_t, std::string> codes;  // the keypad doors' codes, as read
+    std::function<void(ObjId, const std::string&)> type_code;
+    bool in_alarm = false;
+    auto find = [&](std::uint16_t shape, const gen::Spot& at) {
+        ObjId id = 0;
+        w.for_each([&](const Item& i) {
+            if (!id && i.parent == 0 && i.shape == shape && i.x == at.x && i.y == at.y) id = i.id;
+        });
+        return id;
+    };
+    auto go = [&](const gen::Spot& to, std::int32_t range, const char* what) {
+        const int map = w.current_map();
+        int escapes = 0;  // the turns tried where the engine stopped it
+        for (int tries = 0; tries < 40; ++tries) {
+            if (in_range(to, range)) return true;
+            const std::vector<int> path = plan(to, range);
+            if (path.empty()) {
+                std::fprintf(stderr, "seed %u, bot: no way to %s (%d, %d) from (%d, %d)\n", seed, what, to.x, to.y,
+                             w.get(1)->x, w.get(1)->y);
+                return false;
+            }
+            const Item* p = w.get(1);
+            const std::int32_t sx = p->x, sy = p->y;
+            std::int32_t lx = p->x, ly = p->y;
+            int still = 0, dir = -1;
+            bool walking = false, there = false;
+            std::size_t nearest = 0;
+            for (int f = 0; f < 60; ++f) {
+                // The cell of the way nearest the player, looked for a little
+                // past the last one (the way can come back by the other side
+                // of a wall), then the farthest one past it within 112 units
+                // in sight.
+                std::int64_t best = -1;
+                const std::size_t from_index = nearest;
+                for (std::size_t i = from_index; i < std::min(path.size(), from_index + 12); ++i) {
+                    const auto [cx, cy] = at_cell(path[i] / W, path[i] % W);
+                    const std::int64_t d = std::int64_t{cx - p->x} * (cx - p->x) + std::int64_t{cy - p->y} * (cy - p->y);
+                    if (best < 0 || d < best) best = d, nearest = i;
+                }
+                std::size_t aim = nearest;
+                for (std::size_t i = nearest + 1; i < path.size(); ++i) {
+                    const auto [cx, cy] = at_cell(path[i] / W, path[i] % W);
+                    if (std::max(std::abs(cx - p->x), std::abs(cy - p->y)) > 112) break;
+                    if (sees(p->x, p->y, cx, cy)) aim = i;
+                }
+                aim = std::max(aim, std::min(nearest + 2, path.size() - 1));
+                const auto [ax, ay] = at_cell(path[aim] / W, path[aim] % W);
+                if (aim + 1 == path.size() && std::abs(ax - p->x) < 24 && std::abs(ay - p->y) < 24) {
+                    there = true;  // at the end of the way: as near as a step lets it
+                    break;
+                }
+                // 0 north (-y), 4 east (+x): the angle from north, clockwise.
+                const double angle = std::atan2(double(ax - p->x), double(p->y - ay));
+                const int want = (static_cast<int>(std::lround(angle / (2 * 3.14159265358979) * 8)) % 8 + 8) % 8 * 2;
+                if (want != dir) {
+                    if (std::getenv("BOT_TRACE")) std::printf("      aim (%d, %d) from (%d, %d): direction %d\n", ax, ay, p->x, p->y, want);
+                    if (auto r = w.npc_record(1); !r.empty()) r[npc::kDirection] = static_cast<std::uint8_t>(want);
+                    dir = want;
+                }
+                if (!walking) game.key(0x48, true, true, 0), walking = true;
+                step_frames(1);
+                if (w.current_map() != map || std::abs(p->x - lx) > 128 || std::abs(p->y - ly) > 128) {
+                    teleported = true;
+                    game.key(0x48, true, false, 0);
+                    return true;
+                }
+                if (in_range(to, range)) break;
+                still = p->x == lx && p->y == ly ? still + 1 : 0;
+                lx = p->x, ly = p->y;
+                if (still > 20 && std::getenv("BOT_TRACE")) {
+                    std::printf("      stopped at (%d, %d); near the aim (%d, %d):", p->x, p->y, ax, ay);
+                    w.for_each([&](const Item& i) {
+                        if (i.parent == 0 && std::abs(i.x - ax) < 64 && std::abs(i.y - ay) < 64 && i.z < 80) {
+                            std::printf(" 0x%03X f%u (%d, %d, %d)", i.shape, i.frame, i.x, i.y, i.z);
+                        }
+                    });
+                    std::printf("\n");
+                }
+                if (still > 20 && w.state.alert_active && alarm && !in_alarm) {
+                    // An alarm rang on the way (a camera saw the player):
+                    // the card doors keep shut until it is switched off.
+                    game.key(0x48, true, false, 0);
+                    walking = false;
+                    in_alarm = true;
+                    const bool off = alarm();
+                    in_alarm = false;
+                    if (!off) return false;
+                    lx = p->x, ly = p->y;  // (not a teleporter)
+                    break;
+                }
+                if (still > 20) {
+                    // A door opened before has shut again: the card through
+                    // its reader, the code on its keypad, again.
+                    for (std::size_t k = 0; k < level.locks.size(); ++k) {
+                        const gen::Lock& lock = level.locks[k];
+                        if (!opened[k] || (lock.kind != gen::LockKind::kCardDoor && lock.kind != gen::LockKind::kKeypadDoor)) continue;
+                        if (std::abs(lock.barrier.x - p->x) > 160 || std::abs(lock.barrier.y - p->y) > 160) continue;
+                        const ObjId reader = find(lock.reader_shape, lock.reader);
+                        if (!reader) continue;
+                        game.key(0x48, true, false, 0);
+                        walking = false;
+                        if (lock.kind == gen::LockKind::kCardDoor) use_item(w, reader);
+                        else if (type_code) type_code(reader, codes[k]);
+                        step_frames(60);
+                        std::printf("  bot: %s %u opened again\n", gen::lock_name(lock.kind), lock.number);
+                    }
+                }
+                if (still > 20) {
+                    // Stopped (the frame of a door taken aslant, a corner):
+                    // a few steps turned 45 degrees one way or the other,
+                    // then 90, then back on its way.
+                    constexpr int kTurns[4] = {-2, 2, -4, 4};
+                    const int turn = kTurns[escapes++ % 4];
+                    if (auto r = w.npc_record(1); !r.empty()) r[npc::kDirection] = static_cast<std::uint8_t>((dir + turn + 16) % 16);
+                    step_frames(25);
+                    dir = -1;
+                    still = 0;
+                    lx = p->x, ly = p->y;
+                    break;
+                }
+            }
+            game.key(0x48, true, false, 0);
+            step_frames(15);
+            if (w.current_map() != map || std::abs(p->x - lx) > 128 || std::abs(p->y - ly) > 128) {
+                teleported = true;
+                return true;
+            }
+            if (there) return true;
+            if (std::getenv("BOT_TRACE")) {
+                std::printf("    walked from (%d, %d) to (%d, %d), towards %s (%d, %d)\n", sx, sy, p->x, p->y, what, to.x, to.y);
+            }
+            if (w.is_dead(1)) {
+                std::fprintf(stderr, "seed %u, bot: dead on the way to %s\n", seed, what);
+                return false;
+            }
+        }
+        if (in_range(to, range)) return true;
+        std::fprintf(stderr, "seed %u, bot: stuck on the way to %s (%d, %d), at (%d, %d)\n", seed, what, to.x, to.y,
+                     w.get(1)->x, w.get(1)->y);
+        return false;
+    };
+    auto within = [&](ObjId id, std::int32_t range) {
+        const Item* i = w.get(id);
+        const Item* p = w.get(1);
+        return i && std::abs(i->x - p->x) <= range && std::abs(i->y - p->y) <= range;
+    };
+    auto close_screens = [&] {
+        for (int i = 0; i < 30 && game.screen(); ++i) {
+            game.key(0x01, false, true, 0, 0x1B);
+            game.key(0x01, false, false, 0, 0x1B);
+            step_frames(2);
+        }
+    };
+    // A ringing alarm keeps the card doors shut: switched off at its box.
+    auto alarm_off = [&] {
+        if (!w.state.alert_active) return true;
+        ObjId box = 0;
+        w.for_each([&](const Item& i) {
+            if (!box && i.parent == 0 && i.shape == 0x477) box = i.id;
+        });
+        const Item* b = w.get(box);
+        if (!b || !go({b->x, b->y, 0}, 112, "the alarm box")) return gave_up(__LINE__);
+        use_item(w, box);
+        step_frames(60);
+        std::printf("  bot: alarm switched off\n");
+        return !w.state.alert_active;
+    };
+    alarm = alarm_off;
+    type_code = [&](ObjId keypad, const std::string& code) {
+        use_item(w, keypad);
+        step_frames(3);
+        for (const char c : code) {
+            const auto scancode = static_cast<std::uint8_t>(c == '0' ? 0x0B : 0x02 + (c - '1'));
+            game.key(scancode, false, true, 0, static_cast<std::uint8_t>(c));
+            game.key(scancode, false, false, 0, static_cast<std::uint8_t>(c));
+            step_frames(1);
+        }
+        game.key(0x1C, false, true, 0, 0x0D);
+        game.key(0x1C, false, false, 0, 0x0D);
+        step_frames(1);
+    };
+    // The valves within reach, turned.
+    auto valves = [&] {
+        for (std::size_t k = 0; k < level.steams.size(); ++k) {
+            const gen::Steam& st = level.steams[k];
+            if (turned[k] || plan(st.front, 48).empty()) continue;
+            if (!go(st.front, 48, "a valve")) return gave_up(__LINE__);
+            const ObjId valve = find(0x030, st.valve);
+            if (!valve || !within(valve, 128)) return gave_up(__LINE__);
+            use_item(w, valve);
+            step_frames(60);
+            turned[k] = true;
+            rebuild();
+            std::printf("  bot: valve of room %d turned\n", st.valve_room);
+        }
+        return true;
+    };
+    std::vector<int> order;
+    if (!gen::check_solvable(level, &order).empty()) return gave_up(__LINE__);
+    for (const int k : order) {
+        const gen::Lock& lock = level.locks[static_cast<std::size_t>(k)];
+        if (!valves()) return gave_up(__LINE__);
+        const char* name = gen::lock_name(lock.kind);
+        const ObjId key = find(lock.key_shape, lock.key);
+        if (!key) return gave_up(__LINE__);
+        if (lock.kind == gen::LockKind::kCardDoor) {
+            if (!go(lock.key, 40, "a card")) return gave_up(__LINE__);
+            if (!within(key, 80) || !add_item_cru(w, key, false)) return gave_up(__LINE__);
+            step_frames(30);
+            if (!((w.state.keycards >> lock.number) & 1)) return gave_up(__LINE__);
+            if (!alarm_off()) return gave_up(__LINE__);
+            if (!go(lock.reader, 96, "a card reader")) return gave_up(__LINE__);
+            const ObjId reader = find(lock.reader_shape, lock.reader);
+            if (!reader || !within(reader, 128)) return gave_up(__LINE__);
+            use_item(w, reader);
+        } else if (lock.kind == gen::LockKind::kKeypadDoor) {
+            if (!go(lock.front, 48, "a monitor")) return gave_up(__LINE__);
+            if (!within(key, 128)) return gave_up(__LINE__);
+            use_item(w, key);
+            step_frames(3);
+            // The code read on the screen: its first number of 3 digits.
+            const auto* computer = dynamic_cast<const ComputerGump*>(game.screen());
+            std::string code;
+            if (computer) {
+                const std::string& text = computer->text();
+                for (std::size_t i = 0; i + 3 <= text.size() && code.empty(); ++i) {
+                    if (std::isdigit(static_cast<unsigned char>(text[i])) && std::isdigit(static_cast<unsigned char>(text[i + 1])) &&
+                        std::isdigit(static_cast<unsigned char>(text[i + 2])) &&
+                        (i + 3 == text.size() || !std::isdigit(static_cast<unsigned char>(text[i + 3]))) &&
+                        (i == 0 || !std::isdigit(static_cast<unsigned char>(text[i - 1])))) {
+                        code = text.substr(i, 3);
+                    }
+                }
+            }
+            close_screens();
+            if (code.empty()) {
+                std::fprintf(stderr, "seed %u, bot: no code on the monitor\n", seed);
+                return gave_up(__LINE__);
+            }
+            if (!alarm_off()) return gave_up(__LINE__);
+            if (!go(lock.reader, 96, "a keypad")) return gave_up(__LINE__);
+            const ObjId keypad = find(lock.reader_shape, lock.reader);
+            if (!keypad || !within(keypad, 128)) return gave_up(__LINE__);
+            codes[static_cast<std::size_t>(k)] = code;
+            type_code(keypad, code);
+            std::printf("  bot: code %s typed\n", code.c_str());
+        } else {
+            if (!go(lock.front, 48, name)) return gave_up(__LINE__);
+            if (!within(key, 128)) return gave_up(__LINE__);
+            if (!alarm_off()) return gave_up(__LINE__);
+            use_item(w, key);
+        }
+        step_frames(120);
+        close_screens();
+        opened[static_cast<std::size_t>(k)] = true;
+        rebuild();
+        std::printf("  bot: %s %u opened, %d frames\n", name, lock.number, frames);
+    }
+    if (!valves()) return gave_up(__LINE__);
+    if (!go(level.exit, 32, "the exit")) return gave_up(__LINE__);
+    bool arrived = false;
+    (void)teleported;
+    for (int f = 0; f < 600 && !arrived; ++f) {
+        step_frames(1);
+        const Item* p = w.get(1);
+        arrived = w.current_map() == next.map && p && p->x == next.result.start.x && p->y == next.result.start.y;
+    }
+    std::printf("  bot: %s in %d frames (%d s of play), hit points %u\n",
+                arrived ? "out by the exit" : "NOT OUT BY THE EXIT", frames, frames / 60, w.npc_hp(1));
+    return arrived && game.machine().faults().empty();
+}
+
 void check_seed(const std::filesystem::path& data, const gen::GameData& game_data, std::uint32_t seed) {
     const auto mod = std::filesystem::temp_directory_path() / ("crusader_generator_tests_" + std::to_string(seed));
     std::filesystem::remove_all(mod);
@@ -259,6 +713,15 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
     std::printf("map %d, %s\n", levels[0].map, level.notes.front().c_str());
     if (mission_source) {
         for (std::size_t k = 1; k < level.notes.size(); ++k) std::printf("%s\n", level.notes[k].c_str());
+    }
+    if (bot_mode) {
+        const bool out = play_bot(data, game_data, calm, levels[0], next, seed);
+        if (!out) std::fprintf(stderr, "seed %u: the bot did not finish the mission\n", seed);
+        CHECK(out);
+        std::filesystem::remove_all(mod);
+        std::filesystem::remove_all(calm);
+        std::filesystem::remove_all(armed);
+        return;
     }
 
     // The editor's level check finds nothing wrong.
@@ -1385,6 +1848,7 @@ int main(int argc, char** argv) {
         }
         if (std::string(argv[i]) == "--mission") mission_source = std::string(argv[i + 1]) == "seed" ? -1 : std::stoi(argv[i + 1]);
         if (std::string(argv[i]) == "--review") review_dir = argv[i + 1];
+        if (std::string(argv[i]) == "--bot" || std::string(argv[i + 1]) == "--bot") bot_mode = true;
         if (std::string(argv[i]) == "--views") review_views = std::stoi(argv[i + 1]);
     }
     const gen::GameData game_data = gen::GameData::load(data);

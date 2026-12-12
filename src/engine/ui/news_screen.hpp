@@ -30,6 +30,15 @@
 // page, Enter and Escape close, as does a press on "BACK"; presses on the
 // arrows shown at the top and bottom of the text when it does not fit scroll
 // a page. The main menu marks the news read once it closes.
+//
+// SeedScreen: Crusader: No Limit's seed (milestone 7), opened by the main
+// menu once the difficulty is chosen for a No Limit mission, in the
+// question's look: "MISSION SEED", "SAME SEED, SAME MISSION", the seed as
+// typed ("SEED: 4217_", "SEED: RANDOM" when nothing is typed), START and
+// BACK. Digits type it (6 at most, a leading 0 dropped), Backspace erases
+// the last one, Delete all; left / right move the focus, Enter presses the
+// focused button (START first), Escape is BACK; a mouse press on a button
+// presses it. A pad's buttons (Enter, Escape) start a random mission.
 
 #include "core/font.hpp"
 #include "core/news.hpp"
@@ -147,6 +156,36 @@ private:
     int focused_ = 0;
     bool closed_ = false;
     bool restarted_ = false;
+};
+
+class SeedScreen {
+public:
+    static constexpr int kFont = 14;
+    static constexpr std::size_t kDigits = 6;
+    struct Rect {
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // inclusive
+        bool contains(int x, int y) const { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
+    };
+    explicit SeedScreen(const FontSet& fonts) : fonts_(&fonts) {}
+
+    // Over what the screen holds.
+    void draw(Surface8& screen) const;
+    void key(std::uint16_t code);
+    void mouse_down(int x, int y);
+
+    // Set once closed: true for START, false for BACK.
+    std::optional<bool> result() const { return result_; }
+    // The seed typed, 0 when none (a random one).
+    std::uint32_t seed() const;
+    const std::string& digits() const { return digits_; }
+    bool start_focused() const { return start_focused_; }
+    Rect button(bool start) const;
+
+private:
+    const FontSet* fonts_;
+    std::string digits_;
+    bool start_focused_ = true;
+    std::optional<bool> result_;
 };
 
 class NewsScreen {

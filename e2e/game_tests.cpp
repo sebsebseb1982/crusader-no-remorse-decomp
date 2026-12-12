@@ -1749,7 +1749,6 @@ void test_no_limit_menu(const std::filesystem::path& data) {
     std::filesystem::remove_all(dir);
     Game game(data, test_saves(data));
     game.set_no_limit_dir(dir);
-    game.set_no_limit_seed(42);
     game.load_save(1);
     press(game, 0x01, false, 0x1B);  // menu
     const MainMenu* m = game.menu();
@@ -1785,7 +1784,9 @@ void test_no_limit_menu(const std::filesystem::path& data) {
     press(game, 0x48, true);
     CHECK(m->selected() == MainMenu::kOptions);
     press(game, 0x50, true);
-    // Enter: the difficulty screen; level 2 clicked starts the level.
+    // Enter: the difficulty screen; level 2 clicked: the seed screen (milestone
+    // 7), "SEED: RANDOM" until digits are typed; 4, 2, 7, Backspace, then a
+    // click on START starts the level of seed 42.
     press(game, 0x1C, false, 0x0D);
     const DifficultyScreen* ds = m->difficulty_screen();
     CHECK(ds != nullptr);
@@ -1793,6 +1794,30 @@ void test_no_limit_menu(const std::filesystem::path& data) {
     const auto level2 = ds->button(2);
     game.mouse_button(true, level2.x0 + 10, level2.y0 + 5);
     game.mouse_button(false, level2.x0 + 10, level2.y0 + 5);
+    const SeedScreen* seed_screen = game.menu() ? game.menu()->seed_screen() : nullptr;
+    CHECK(seed_screen && seed_screen->digits().empty() && seed_screen->start_focused());
+    if (!seed_screen) return;
+    {
+        Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+        game.render(screen);  // the window over the menu
+        const SeedScreen::Rect start = seed_screen->button(true);
+        int frame = 0;
+        for (int x = start.x0; x <= start.x1; ++x) frame += screen.row(start.y0)[x] != 0;
+        CHECK(frame > (start.x1 - start.x0) / 2);
+    }
+    press(game, 0x05, false, '4');
+    press(game, 0x03, false, '2');
+    press(game, 0x08, false, '7');
+    press(game, 0x0E, false, 0x08);
+    CHECK(seed_screen->digits() == "42" && seed_screen->seed() == 42);
+    if (const char* shots = std::getenv("TRAIL_SHOTS")) {
+        Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+        game.render(screen);
+        write_png(std::filesystem::path(shots) / "no-limit-seed.png", screen, game.palette());
+    }
+    const SeedScreen::Rect start = seed_screen->button(true);
+    game.mouse_button(true, start.x0 + 10, start.y0 + 5);
+    game.mouse_button(false, start.x0 + 10, start.y0 + 5);
     CHECK(!game.menu());
     game.update(kFrameUs);  // the level generated, then the new game's first slice: the arrival egg
     const auto mod = dir / "mission-42";
@@ -1830,14 +1855,17 @@ void test_no_limit_menu(const std::filesystem::path& data) {
     game.set_save_name(1, "NO LIMIT");
     game.save_game(1);
     CHECK(std::filesystem::exists(mod / "SAVEGAME" / "SAVEGAME.1"));
-    // The same seed again (Enter: "no limit" stays selected): the folder
-    // already made is played, not made again, its save kept.
+    // The same seed again (Enter: "no limit" stays selected; the seed given
+    // by the program, none typed): the folder already made is played, not
+    // made again, its save kept.
     const auto written = std::filesystem::last_write_time(mod / "STATIC/FIXED.DAT");
     game.set_no_limit_seed(42);
     press(game, 0x01, false, 0x1B);
     CHECK(game.menu() && game.menu()->selected() == MainMenu::kNoLimit);
     press(game, 0x1C, false, 0x0D);
     press(game, 0x1C, false, 0x0D);  // the difficulty screen
+    CHECK(game.menu() && game.menu()->seed_screen());
+    press(game, 0x1C, false, 0x0D);  // the seed screen: START, nothing typed
     CHECK(!game.menu());
     game.update(kFrameUs);
     CHECK(game.no_limit_seed() == 42 && game.world().current_map() == map);
@@ -9634,6 +9662,11 @@ int run_tests(int argc, char** argv) {
     }
     if (argc > 2 && std::string(argv[2]) == "--editor-mod") {
         test_editor_mod(data);
+        std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
+        return failures ? 1 : 0;
+    }
+    if (argc > 2 && std::string(argv[2]) == "--no-limit-menu") {
+        test_no_limit_menu(data);
         std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
         return failures ? 1 : 0;
     }

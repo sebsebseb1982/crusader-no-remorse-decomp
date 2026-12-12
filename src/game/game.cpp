@@ -2169,6 +2169,7 @@ void Game::close_menu() {
     const int load_slot = menu_->load_slot();
     const std::string save_name = menu_->save_name();
     const int new_game_difficulty = menu_->new_game_difficulty();
+    const std::uint32_t no_limit_seed = menu_->no_limit_seed();
     menu_.reset();
     difficulty_shown_ = false;
     // IRGUMP_13d0_03f5: the game's music again.
@@ -2194,7 +2195,10 @@ void Game::close_menu() {
     // World_game_menu, result 2: Game_save, then back to the game.
     if (result == MainMenu::kSave) save_named(load_slot + 1, save_name);
     if (result == MainMenu::kNewGame) pending_new_game_ = new_game_difficulty;
-    if (result == MainMenu::kNoLimit) pending_no_limit_ = new_game_difficulty;
+    if (result == MainMenu::kNoLimit) {
+        pending_no_limit_ = new_game_difficulty;
+        if (no_limit_seed) no_limit_next_seed_ = no_limit_seed;  // typed in the menu
+    }
     world_->state.status_bar_visible = true;
     world_->state.screen_palette = world_->state.game_palette;  // palette_write_hw(DS:058C)
     world_->state.cycle_paused = false;                         // MainMenu_dtor (13D0:03F5)

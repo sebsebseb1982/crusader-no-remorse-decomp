@@ -258,6 +258,7 @@ void MainMenu::draw(Surface8& screen) const {
     if (res_.online) draw_online(screen);  // port addition
     if (question_) question_->draw(screen);
     if (update_) update_->draw(screen);
+    if (seed_) seed_->draw(screen);
 }
 
 // @orig 13D0:06CD
@@ -275,6 +276,11 @@ void MainMenu::key(std::uint16_t code) {
     if (update_) {
         update_->key(code);
         if (update_->closed()) update_.reset();
+        return;
+    }
+    if (seed_) {
+        seed_->key(code);
+        after_seed();
         return;
     }
     if (news_) {
@@ -381,6 +387,11 @@ void MainMenu::mouse_down(int x, int y) {
         if (update_->closed()) update_.reset();
         return;
     }
+    if (seed_) {
+        seed_->mouse_down(x, y);
+        after_seed();
+        return;
+    }
     if (news_) {
         news_->mouse_down(x, y);
         if (news_->closed()) {
@@ -412,7 +423,7 @@ void MainMenu::mouse_down(int x, int y) {
 
 // @orig 1310:0151
 void MainMenu::mouse_move(int x, int y) {
-    if (question_ || news_ || update_) return;  // port addition
+    if (question_ || news_ || update_ || seed_) return;  // port addition
     if (options_) {
         options_->mouse_move(x, y);
         return;
@@ -429,7 +440,7 @@ void MainMenu::mouse_move(int x, int y) {
 
 // @orig 1310:001D
 void MainMenu::mouse_up(int x, int y) {
-    if (question_ || news_ || update_) return;  // port addition
+    if (question_ || news_ || update_ || seed_) return;  // port addition
     if (options_) {
         options_->mouse_up(x, y);
         after_sub_screen();
@@ -513,7 +524,10 @@ void MainMenu::after_sub_screen() {
     if (difficulty_ && difficulty_->result()) {
         if (*difficulty_->result() != 0) {
             new_game_difficulty_ = *difficulty_->result();
-            result_ = difficulty_for_no_limit_ ? kNoLimit : kNewGame;
+            // Port addition: a No Limit mission asks its seed first.
+            if (difficulty_for_no_limit_ && res_.fonts) seed_ = std::make_unique<SeedScreen>(*res_.fonts);
+            else if (difficulty_for_no_limit_) result_ = kNoLimit;
+            else result_ = kNewGame;
         }
         difficulty_.reset();
     }
@@ -529,6 +543,16 @@ void MainMenu::after_sub_screen() {
     }
 
     load_.reset();
+}
+
+// @orig none: Crusader: No Limit's seed (port addition)
+void MainMenu::after_seed() {
+    if (!seed_ || !seed_->result()) return;
+    if (*seed_->result()) {
+        no_limit_seed_ = seed_->seed();
+        result_ = kNoLimit;
+    }
+    seed_.reset();
 }
 
 }  // namespace crusader

@@ -145,6 +145,74 @@ void UpdatesQuestion::mouse_down(int x, int y) {
     }
 }
 
+// --- SeedScreen
+
+// @orig none: Crusader: No Limit's seed (port addition)
+SeedScreen::Rect SeedScreen::button(bool start) const {
+    const int total = 2 * kAskButtonWidth + kAskButtonGap;
+    const int x0 = (kAskX0 + kAskX1 + 1 - total) / 2 + (start ? 0 : kAskButtonWidth + kAskButtonGap);
+    return {x0, kAskButtonY0, x0 + kAskButtonWidth - 1, kAskButtonY0 + kAskButtonHeight - 1};
+}
+
+// @orig none: Crusader: No Limit's seed (port addition)
+std::uint32_t SeedScreen::seed() const {
+    std::uint32_t seed = 0;
+    for (const char c : digits_) seed = seed * 10 + static_cast<std::uint32_t>(c - '0');
+    return seed;
+}
+
+// @orig none: Crusader: No Limit's seed (port addition)
+void SeedScreen::draw(Surface8& screen) const {
+    draw_rounded_box(screen, kAskX0, kAskY0, kAskX1, kAskY1, 0, kFrame);
+    draw_rounded_box(screen, kAskX0 + 3, kAskY0 + 3, kAskX1 - 3, kAskY1 - 3, -1, kFrame);
+    const auto centred = [&](int y, const std::string& text, std::uint8_t tint) {
+        print_tinted(screen, *fonts_, kFont, (kAskX0 + kAskX1 + 1 - text_width(*fonts_, kFont, text)) / 2, y, text,
+                     tint);
+    };
+    centred(kAskTitleY, tr("MISSION SEED"), kGreen);
+    centred(kAskLineY, tr("SAME SEED, SAME MISSION"), kDimGreen);
+    centred(kAskLineY + kAskLineStep, std::string(tr("SEED")) + ": " + (digits_.empty() ? std::string(tr("RANDOM")) : digits_ + "_"), kGreen);
+    for (const bool start : {true, false}) {
+        const Rect r = button(start);
+        draw_button(screen, *fonts_, kFont, r.x0, r.y0, r.x1, r.y1, start ? tr("START") : tr("BACK"),
+                    start == start_focused_);
+    }
+}
+
+// @orig none: Crusader: No Limit's seed (port addition)
+void SeedScreen::key(std::uint16_t code) {
+    if (result_) return;
+    constexpr std::uint16_t kBackspace = 0x08, kDelete = 0x153;
+    if (code >= '0' && code <= '9') {
+        if (digits_.size() < kDigits && !(digits_.empty() && code == '0')) digits_ += static_cast<char>(code);
+        return;
+    }
+    switch (code) {
+    case kBackspace:
+        if (!digits_.empty()) digits_.pop_back();
+        break;
+    case kDelete: digits_.clear(); break;
+    case gump_key::kLeft:
+    case gump_key::kRight:
+    case gump_key::kUp:
+    case gump_key::kDown: start_focused_ = !start_focused_; break;
+    case gump_key::kEnter: result_ = start_focused_; break;
+    case gump_key::kEscape: result_ = false; break;
+    default: break;
+    }
+}
+
+// @orig none: Crusader: No Limit's seed (port addition)
+void SeedScreen::mouse_down(int x, int y) {
+    if (result_) return;
+    for (const bool start : {true, false}) {
+        if (button(start).contains(x, y)) {
+            start_focused_ = start;
+            result_ = start;
+        }
+    }
+}
+
 // --- UpdateDialog
 
 namespace {
