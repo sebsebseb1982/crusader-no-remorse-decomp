@@ -265,6 +265,15 @@ int no_limit_source(std::uint32_t seed) {
     return maps[((seed * 2246822519u) >> 16) % maps.size()];
 }
 
+int no_limit_second_source(std::uint32_t seed, int source_map) {
+    if (((seed * 0x9E3779B1u) >> 20) % 3 != 0) return 0;
+    std::vector<int> others;
+    for (const int m : no_limit_sources()) {
+        if (m != source_map) others.push_back(m);
+    }
+    return others.empty() ? 0 : others[((seed * 0x85EBCA6Bu) >> 12) % others.size()];
+}
+
 const char* purpose_name(Purpose p) {
     switch (p) {
         case Purpose::kArrival: return "arrival";
@@ -382,6 +391,18 @@ std::string check_walkable(const Result& r, const GameData& data, int* failed_ro
         }
     };
     for (const Lock& lock : r.locks) barrier_cells(lock, [&](std::size_t k) { g.door[k] = 1; });
+    // A conveyor (`ROLL*`: its rollers carry what stands on them one way;
+    // walked against, the player stays where he is: the bot was held in
+    // front of a card reader, seeds 5 and 39) is not a way.
+    for (const LevelItem& i : r.level.items) {
+        if (i.shape >= data.class_names.size() || data.class_names[i.shape].rfind("ROLL", 0) != 0) continue;
+        const ShapeInfo& s = data.shapes[i.shape];
+        const bool turned = i.flags & 0x20;
+        const int fx = std::max(1, int{turned ? s.footpad_y : s.footpad_x}), fy = std::max(1, int{turned ? s.footpad_x : s.footpad_y});
+        for (int rr = std::max(0, i.y / kCell - fy + 1); rr <= i.y / kCell && rr < g.H; ++rr) {
+            for (int cc = std::max(0, i.x / kCell - fx + 1); cc <= i.x / kCell && cc < g.W; ++cc) g.walk[static_cast<std::size_t>(rr * g.W + cc)] = 0;
+        }
+    }
     // A floor mine (1 high, a step) is not walked over: it blows up.
     for (const Spot& m : r.mines) {
         for (int rr = m.y / kCell - 1; rr <= m.y / kCell; ++rr) {
@@ -550,16 +571,32 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     Rng rng(options.seed);
     // The rooms of the source map and of the maps that look like it (those
     // of their upper storeys brought down to z 0), each room once.
+    // Milestone 6: the rooms behind the first locked door from another look
+    // (area 1), in one mission out of three.
+    const int second_source = no_limit_second_source(options.seed, options.source_map);
     std::vector<RoomPiece> library;
-    for (int m : look_alike_maps(data, options.source_map)) {
-        for (std::int32_t z : {0, kStorey}) {
-            for (RoomPiece& piece : extract_rooms(data, m, z)) {
-                // The same room on a variant of the map (map 60 repeats map 1).
-                const bool twin = std::any_of(library.begin(), library.end(), [&](const RoomPiece& o) {
-                    return o.z == piece.z && std::abs(o.x0 - piece.x0) <= 64 && std::abs(o.y0 - piece.y0) <= 64 &&
-                           std::abs(o.x1 - piece.x1) <= 64 && std::abs(o.y1 - piece.y1) <= 64;
-                });
-                if (!twin) library.push_back(std::move(piece));
+    std::vector<int> library_area;
+    const std::vector<int> maps_a = look_alike_maps(data, options.source_map);
+    std::vector<int> maps_b;
+    if (second_source) {
+        for (const int m : look_alike_maps(data, second_source)) {
+            if (std::find(maps_a.begin(), maps_a.end(), m) == maps_a.end()) maps_b.push_back(m);
+        }
+    }
+    for (const int area : {0, 1}) {
+        for (int m : area ? maps_b : maps_a) {
+            for (std::int32_t z : {0, kStorey}) {
+                for (RoomPiece& piece : extract_rooms(data, m, z)) {
+                    // The same room on a variant of the map (map 60 repeats map 1).
+                    const bool twin = std::any_of(library.begin(), library.end(), [&](const RoomPiece& o) {
+                        return o.z == piece.z && std::abs(o.x0 - piece.x0) <= 64 && std::abs(o.y0 - piece.y0) <= 64 &&
+                               std::abs(o.x1 - piece.x1) <= 64 && std::abs(o.y1 - piece.y1) <= 64;
+                    });
+                    if (!twin) {
+                        library.push_back(std::move(piece));
+                        library_area.push_back(area);
+                    }
+                }
             }
         }
     }
@@ -579,6 +616,12 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     std::vector<int> children(n);
     for (const MissionStep& s : steps) {
         if (s.parent >= 0) ++children[static_cast<std::size_t>(s.parent)];
+    }
+    // Each step's area: behind the first locked door, and on, the second
+    // look's (a step comes after its parent).
+    std::vector<int> step_area(n);
+    for (std::size_t k = 1; k < n && !maps_b.empty(); ++k) {
+        step_area[k] = steps[k].locked || (steps[k].parent >= 0 && step_area[static_cast<std::size_t>(steps[k].parent)]);
     }
 
     // Layout: each step in turn, a room that suits it joined by a corridor
@@ -628,6 +671,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         int best_score = 0;
         for (std::size_t i = 0; i < library.size(); ++i) {
             if (taken[i] || resting[i] || banned.count({library[i].z, library[i].x0, library[i].y0})) continue;
+            if (library_area[i] != step_area[k]) continue;
             const int score = suits(library[i], step.purpose, needed);
             if (score >= 0) scored.push_back({score, i}), best_score = std::max(best_score, score);
         }
@@ -719,6 +763,18 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         deepest = 0;
         laid = place(0);
     }
+    if (!laid && !maps_b.empty()) {
+        // With one look: the second's rooms left out.
+        for (std::size_t i = 0; i < library.size(); ++i) {
+            if (library_area[i]) taken[i] = true;
+        }
+        std::fill(step_area.begin(), step_area.end(), 0);
+        tries = 0;
+        deepest = 0;
+        laid = place(0);
+        if (laid) r.notes.push_back("  one look: the steps could not be laid out with the second");
+    }
+    const bool two_looks = laid && std::find(step_area.begin(), step_area.end(), 1) != step_area.end();
     if (!laid) {
         int suitable = 0;
         if (deepest < n) {
@@ -752,6 +808,31 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     }
     r.biome = best;
     const Biome& biome = data.biomes[static_cast<std::size_t>(best)];
+    // The second look's walls, from its own rooms (the walls added in the
+    // rooms of each area, and at their joints, are their area's).
+    int best_b = best;
+    if (two_looks) {
+        std::map<std::uint16_t, int> uses_b;
+        for (std::size_t k = 0; k < n; ++k) {
+            if (!step_area[k]) continue;
+            for (const LevelItem& i : placed[k].piece->items) ++uses_b[i.shape];
+        }
+        int best_b_score = -1;
+        for (std::size_t b = 0; b < data.biomes.size(); ++b) {
+            const Biome& bb = data.biomes[b];
+            int score = 0;
+            for (const Piece& f : bb.floor_variants) score += uses_b[f.shape];
+            for (const auto& side : bb.walls) {
+                for (const auto& axis : side) {
+                    for (const Piece& w : axis) score += w.valid() ? uses_b[w.shape] : 0;
+                }
+            }
+            if (score > best_b_score) best_b_score = score, best_b = static_cast<int>(b);
+        }
+    }
+    auto biome_of = [&](std::size_t k) -> const Biome& {
+        return data.biomes[static_cast<std::size_t>(step_area[k] ? best_b : best)];
+    };
 
     // The locks (docs/GENERATEUR.md, "Locks"): each locked step's kind,
     // drawn, as milestone 2 builds them: a card door, a keypad door whose
@@ -1330,7 +1411,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                     if (d == kEast) fixed = piece.x0 + p.dx + (line + 1) * kCell + kUnitW - 1;
                     const std::int32_t base = along_x ? piece.x0 + p.dx : piece.y0 + p.dy;
                     for (const auto& [from, to] : spans) {
-                        wall_run(level, biome, side, along_x ? kAlongX : kAlongY, fixed, base + from * kCell,
+                        wall_run(level, biome_of(k), side, along_x ? kAlongX : kAlongY, fixed, base + from * kCell,
                                  base + to * kCell, 0);
                     }
                 }
@@ -1430,7 +1511,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                 const std::int32_t in0 = std::max(lo, span.b0), in1 = std::min(hi, span.b1);
                 const int axis = span.along_x ? kAlongX : kAlongY;
                 auto buildable = [&](std::int32_t from, std::int32_t to) {
-                    return to >= from && (to - from) % kUnit == 0 && biome.can_build(kBack, axis, (to - from) / kUnit);
+                    return to >= from && (to - from) % kUnit == 0 && biome_of(k).can_build(kBack, axis, (to - from) / kUnit);
                 };
                 if (hi <= lo || !buildable(lo, in0) || !buildable(in0, std::max(in0, in1)) || !buildable(std::max(in0, in1), hi)) {
                     continue;
@@ -1450,10 +1531,10 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                     }
                     return false;
                 };
-                if (lo < in0 && !held(lo)) wall_run(run, biome, kBack, axis, line, lo, in0, w.z);
-                if (in0 < in1) wall_run(run, biome, kBack, axis, line, in0, in1, w.z);
+                if (lo < in0 && !held(lo)) wall_run(run, biome_of(k), kBack, axis, line, lo, in0, w.z);
+                if (in0 < in1) wall_run(run, biome_of(k), kBack, axis, line, in0, in1, w.z);
                 const std::int32_t past = std::max(in0, in1);
-                if (past < hi && !held(past)) wall_run(run, biome, kBack, axis, line, past, hi, w.z);
+                if (past < hi && !held(past)) wall_run(run, biome_of(k), kBack, axis, line, past, hi, w.z);
                 shortened.insert(shortened.end(), run.items.begin(), run.items.end());
                 gone[q] = 1;
                 ++short_count;
@@ -1660,7 +1741,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             if (!merged.empty() && g.first <= merged.back().second) merged.back().second = std::max(merged.back().second, g.second);
             else merged.push_back(g);
         }
-        wall_run(level, biome, kBack, along_x ? kAlongX : kAlongY, j.line + kUnitW - 1, j.from, j.to, 0, merged);
+        wall_run(level, biome_of(static_cast<std::size_t>(j.parent)), kBack, along_x ? kAlongX : kAlongY, j.line + kUnitW - 1, j.from, j.to, 0, merged);
         // The door.
         const std::uint16_t door_shape = along_x ? kShapeDoorN : kShapeDoorE;
         const std::int32_t door_x = along_x ? j.centre + 47 : j.line + kUnitW - 1;
@@ -3118,6 +3199,10 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     char note[640];
     std::string sources;
     for (int m : look_alike_maps(data, options.source_map)) sources += (sources.empty() ? "" : " ") + std::to_string(m);
+    if (two_looks) {
+        sources += ", behind the first locked door";
+        for (int m : maps_b) sources += " " + std::to_string(m);
+    }
     std::snprintf(note, sizeof note,
                   "mission%s%s (seed %u) from map %d (rooms of maps %s): %zu rooms, %zu locks, %zu items (%d left behind: "
                   "on no floor, on no wall; %d loose weapons, clips, explosives left on their maps; %zu supplies)",

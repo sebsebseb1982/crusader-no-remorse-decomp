@@ -57,6 +57,10 @@ std::vector<int> look_alike_maps(const GameData& data, int source_map);
 // review, and the one a seed draws (from bits of its own: not the plan's).
 const std::vector<int>& no_limit_sources();
 int no_limit_source(std::uint32_t seed);
+// Milestone 6, a mission that crosses two looks: in one mission out of
+// three, the steps behind the first locked door take their rooms from
+// another of those maps (and the maps that look like it); 0 for none.
+int no_limit_second_source(std::uint32_t seed, int source_map);
 
 // The demo mission: arrival, contact, the key office off it, the locked
 // control room, machines, the climax, extraction.

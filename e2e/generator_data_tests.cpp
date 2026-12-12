@@ -254,6 +254,16 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
     }
     gen::WalkGrid grid = gen::walk_grid(level.level.items, game_data, 0);
     const int W = grid.W, H = grid.H;
+    // Conveyors are no way (check_walkable's).
+    for (const LevelItem& i : level.level.items) {
+        if (i.shape >= game_data.class_names.size() || game_data.class_names[i.shape].rfind("ROLL", 0) != 0) continue;
+        const ShapeInfo& s = game_data.shapes[i.shape];
+        const bool turned = i.flags & 0x20;
+        const int fx = std::max(1, int{turned ? s.footpad_y : s.footpad_x}), fy = std::max(1, int{turned ? s.footpad_x : s.footpad_y});
+        for (int r = std::max(0, i.y / 16 - fy + 1); r <= i.y / 16 && r < H; ++r) {
+            for (int c = std::max(0, i.x / 16 - fx + 1); c <= i.x / 16 && c < W; ++c) grid.walk[static_cast<std::size_t>(r * W + c)] = 0;
+        }
+    }
     // A lock's barrier (a door, an energy wall, solid) is a way through
     // once open (check_walkable's).
     for (const gen::Lock& lock : level.locks) {
@@ -275,8 +285,31 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
     // Mines (2 x 2 cells) with a cell round them; jets of steam, 3 cells
     // round, until their valve is turned; each lock's barrier until open.
     std::vector<bool> turned(level.steams.size()), opened(level.locks.size());
+    // Doors that stayed shut in front of it (a room's own door, kept from
+    // its map, that its scripts lock): left out of the way.
+    std::set<std::size_t> shut_doors;
+    std::map<std::size_t, int> door_stops;
+    // The cells of the joints' automatic doors (never left out).
+    std::set<std::size_t> joint_doors;
+    {
+        std::set<int> links;
+        for (const gen::Link& l : level.links) {
+            if (l.door_a) links.insert(l.door_a);
+            if (l.door_b) links.insert(l.door_b);
+        }
+        for (const LevelItem& i : level.level.items) {
+            if (!is_door(i.shape) || !links.count(i.quality & 0xFF) || i.shape >= game_data.shapes.size()) continue;
+            const ShapeInfo& sh = game_data.shapes[i.shape];
+            for (int r = i.y / 16 - std::max(1, int{sh.footpad_y}) - 1; r <= i.y / 16 + 1; ++r) {
+                for (int c = i.x / 16 - std::max(1, int{sh.footpad_x}) - 1; c <= i.x / 16 + 1; ++c) {
+                    if (r >= 0 && c >= 0 && r < H && c < W) joint_doors.insert(static_cast<std::size_t>(r * W + c));
+                }
+            }
+        }
+    }
     auto rebuild = [&] {
         std::fill(blocked.begin(), blocked.end(), std::uint8_t{0});
+        for (const std::size_t c : shut_doors) blocked[c] = 4;
         for (const gen::Spot& m : level.mines) mark(m.x - 48, m.y - 48, m.x + 16, m.y + 16, 1);
         for (std::size_t k = 0; k < level.locks.size(); ++k) {
             const gen::Lock& lock = level.locks[k];
@@ -307,7 +340,7 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
     auto here = [&]() -> std::pair<int, int> {
         const Item* p = w.get(1);
         const int row = (p->y - 24) / 16, col = (p->x - 24) / 16;
-        for (int d = 0; d <= 3; ++d) {
+        for (int d = 0; d <= 8; ++d) {
             for (int dr = -d; dr <= d; ++dr) {
                 for (int dc = -d; dc <= d; ++dc) {
                     if (open(row + dr, col + dc)) return {row + dr, col + dc};
@@ -400,6 +433,7 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
         return true;
     };
     std::function<bool()> alarm;            // switches a ringing alarm off (below)
+    std::function<void()> shoot_cameras;    // the cameras near the player, shot (below)
     std::map<std::size_t, std::string> codes;  // the keypad doors' codes, as read
     std::function<void(ObjId, const std::string&)> type_code;
     bool in_alarm = false;
@@ -413,8 +447,18 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
     auto go = [&](const gen::Spot& to, std::int32_t range, const char* what) {
         const int map = w.current_map();
         int escapes = 0;  // the turns tried where the engine stopped it
-        for (int tries = 0; tries < 40; ++tries) {
+        int backs = 0;    // the steps back from a shut door
+        // Given up after 20 tries that bring it no nearer.
+        std::int64_t nearest_yet = -1;
+        int no_nearer = 0;
+        for (int tries = 0; tries < 400 && no_nearer < 20; ++tries) {
             if (in_range(to, range)) return true;
+            {
+                const Item* p = w.get(1);
+                const std::int64_t d = std::int64_t{p->x - to.x} * (p->x - to.x) + std::int64_t{p->y - to.y} * (p->y - to.y);
+                if (nearest_yet < 0 || d + 16 * 16 < nearest_yet) nearest_yet = d, no_nearer = 0;
+                else ++no_nearer;
+            }
             const std::vector<int> path = plan(to, range);
             if (path.empty()) {
                 std::fprintf(stderr, "seed %u, bot: no way to %s (%d, %d) from (%d, %d)\n", seed, what, to.x, to.y,
@@ -476,7 +520,23 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
                             std::printf(" 0x%03X f%u (%d, %d, %d)", i.shape, i.frame, i.x, i.y, i.z);
                         }
                     });
-                    std::printf("\n");
+                    const World::Point from_at{p->x, p->y, p->z};
+                    const World::Point to_at{p->x + (ax - p->x) / 2, p->y + (ay - p->y) / 2, p->z};
+                    const SweepResult sweep = try_move(w, 1, from_at, to_at, kSweepSupportOnly | kSweepStepUp);
+                    const Item* blocker = w.get(sweep.blocker);
+                    w.for_each([&](const Item& i) {
+                        if (i.parent == 0 && i.id != 1 && std::abs(i.x - p->x) < 64 && std::abs(i.y - p->y) < 64 && i.z < 40) {
+                            std::printf(" [under 0x%03X f%u (%d, %d, %d)]", i.shape, i.frame, i.x, i.y, i.z);
+                        }
+                    });
+                    {
+                        const auto rec = w.npc_record(1);
+                        std::printf(" stasis %d hp %u anim %u dir %u screen %d", int(w.state.avatar_in_stasis), w.npc_hp(1), rec.empty() ? 0u : unsigned(rec[npc::kLastAnim]),
+                                    rec.empty() ? 0u : unsigned(rec[npc::kDirection]), game.screen() ? 1 : 0);
+                    }
+                    std::printf("; alert %d; blocker %u shape 0x%03X at (%d, %d, %d) npc %d\n", int(w.state.alert_active), sweep.blocker, blocker ? blocker->shape : 0,
+                                blocker ? blocker->x : 0, blocker ? blocker->y : 0, blocker ? blocker->z : 0,
+                                blocker ? int(is_npc_id(sweep.blocker)) : -1);
                 }
                 if (still > 20 && w.state.alert_active && alarm && !in_alarm) {
                     // An alarm rang on the way (a camera saw the player):
@@ -484,11 +544,76 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
                     game.key(0x48, true, false, 0);
                     walking = false;
                     in_alarm = true;
+                    shoot_cameras();
                     const bool off = alarm();
                     in_alarm = false;
                     if (!off) return false;
                     lx = p->x, ly = p->y;  // (not a teleporter)
                     break;
+                }
+                if (still > 20) {
+                    // Stopped by a shut door: the door's egg opens it as the
+                    // player comes into its area, not while he stays in it
+                    // (the door shut again): a few steps back, then on.
+                    const World::Point from_at{p->x, p->y, p->z};
+                    const World::Point to_at{p->x + (ax - p->x) / 2, p->y + (ay - p->y) / 2, p->z};
+                    const SweepResult sweep = try_move(w, 1, from_at, to_at, kSweepSupportOnly | kSweepStepUp);
+                    const Item* blocker = w.get(sweep.blocker);
+                    // Not started at all (the walk's first step, 50 to 90
+                    // units, would meet what stands ahead: a conveyor's
+                    // rollers, seeds 5 and 39): a few steps back too.
+                    const bool unstarted = p->x == sx && p->y == sy;
+                    if (((blocker && is_door(blocker->shape)) || unstarted) && backs < 6) {
+                        ++backs;
+                        if (auto r = w.npc_record(1); !r.empty()) r[npc::kDirection] = static_cast<std::uint8_t>((dir + 8) % 16);
+                        step_frames(45);
+                        game.key(0x48, true, false, 0);
+                        walking = false;
+                        step_frames(10);
+                        lx = p->x, ly = p->y;
+                        break;
+                    }
+                }
+                if (still > 20) {
+                    // A door that does not open in front of it (twice):
+                    // its cells out of the plan. (Not a lock's barrier.)
+                    bool door_left = false;
+                    for (int r = (ay - 24) / 16 - 3; r <= (ay - 24) / 16 + 4; ++r) {
+                        for (int c = (ax - 24) / 16 - 3; c <= (ax - 24) / 16 + 4; ++c) {
+                            if (r < 0 || c < 0 || r >= H || c >= W) continue;
+                            const std::size_t cell = static_cast<std::size_t>(r * W + c);
+                            if (!grid.door[cell] || blocked[cell] == 2 || joint_doors.count(cell)) continue;
+                            bool barrier = false;
+                            for (const gen::Lock& lock : level.locks) {
+                                barrier = barrier || (std::abs(lock.barrier.x - (c * 16 + 8)) < 128 && std::abs(lock.barrier.y - (r * 16 + 8)) < 128);
+                            }
+                            if (barrier) continue;
+                            if (++door_stops[cell] >= 2) shut_doors.insert(cell), door_left = true;
+                        }
+                    }
+                    // Elsewhere, stopped 3 times at the same place (the grid
+                    // lets by where the engine's walls do not): that place
+                    // out of the plan too.
+                    if (!door_left) {
+                        const std::size_t here_cell = static_cast<std::size_t>(((ay - 24) / 16) * W + (ax - 24) / 16);
+                        if (++door_stops[here_cell] >= 3) {
+                            // (That cell only: the way moves over by a cell,
+                            // within a doorway.)
+                            shut_doors.insert(here_cell);
+                            std::printf("  bot: stopped 3 times by (%d, %d), another way\n", ax, ay);
+                            rebuild();
+                            game.key(0x48, true, false, 0);
+                            walking = false;
+                            break;
+                        }
+                    }
+                    if (door_left) {
+                        std::printf("  bot: a door at (%d, %d) stays shut, another way\n", ax, ay);
+                        rebuild();
+                        game.key(0x48, true, false, 0);
+                        walking = false;
+                        break;
+                    }
                 }
                 if (still > 20) {
                     // A door opened before has shut again: the card through
@@ -556,16 +681,44 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
     // A ringing alarm keeps the card doors shut: switched off at its box.
     auto alarm_off = [&] {
         if (!w.state.alert_active) return true;
+        // The nearest box it can walk to.
         ObjId box = 0;
+        std::size_t shortest = 0;
         w.for_each([&](const Item& i) {
-            if (!box && i.parent == 0 && i.shape == 0x477) box = i.id;
+            if (i.parent != 0 || i.shape != 0x477) return;
+            const std::vector<int> way = plan({i.x, i.y, 0}, 112);
+            if (!way.empty() && (!box || way.size() < shortest)) box = i.id, shortest = way.size();
         });
         const Item* b = w.get(box);
         if (!b || !go({b->x, b->y, 0}, 112, "the alarm box")) return gave_up(__LINE__);
         use_item(w, box);
         step_frames(60);
         std::printf("  bot: alarm switched off\n");
+        shoot_cameras();
         return !w.state.alert_active;
+    };
+    // The cameras within 1000 units (about a screen), shot to pieces, as a player does (one
+    // rings the alarm again at each pass, and the alarm keeps the doors
+    // shut: seed 3, the camera of the contact room).
+    shoot_cameras = [&] {
+        std::vector<ObjId> cameras;
+        w.for_each([&](const Item& i) {
+            if (i.parent != 0 || i.shape >= game_data.class_names.size()) return;
+            const std::string& cls = game_data.class_names[i.shape];
+            if (cls.rfind("CAMERA", 0) != 0 || cls == "CAMERA" || i.frame == 9) return;  // (9: in pieces)
+            if (std::getenv("BOT_TRACE")) {
+                std::printf("      camera %s 0x%03X f%u at (%d, %d, %d), player (%d, %d)\n", cls.c_str(), i.shape, i.frame, i.x, i.y,
+                            i.z, w.get(1)->x, w.get(1)->y);
+            }
+            if (std::abs(i.x - w.get(1)->x) <= 1000 && std::abs(i.y - w.get(1)->y) <= 1000) cameras.push_back(i.id);
+        });
+        for (const ObjId cam : cameras) {
+            for (int hit = 0; hit < 12 && w.get(cam); ++hit) {
+                apply_damage(game.kernel(), w, game.animations(), cam, 1, 0, 30, 2);
+                step_frames(5);
+            }
+        }
+        if (!cameras.empty()) std::printf("  bot: %zu camera(s) shot\n", cameras.size());
     };
     alarm = alarm_off;
     type_code = [&](ObjId keypad, const std::string& code) {
@@ -579,7 +732,12 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
         }
         game.key(0x1C, false, true, 0, 0x0D);
         game.key(0x1C, false, false, 0, 0x0D);
-        step_frames(1);
+        step_frames(30);
+        for (int i = 0; i < 30 && game.screen(); ++i) {  // (the keypad's window closed)
+            game.key(0x01, false, true, 0, 0x1B);
+            game.key(0x01, false, false, 0, 0x1B);
+            step_frames(2);
+        }
     };
     // The valves within reach, turned.
     auto valves = [&] {
@@ -656,6 +814,15 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
         close_screens();
         opened[static_cast<std::size_t>(k)] = true;
         rebuild();
+        if (std::getenv("BOT_TRACE")) {
+            const ObjId b = find(lock.barrier_shape, lock.barrier);
+            std::printf("      barrier %u at (%d, %d): %s\n", b, lock.barrier.x, lock.barrier.y, b ? "still there" : "gone");
+            w.for_each([&](const Item& i) {
+                if (i.parent == 0 && std::abs(i.x - lock.barrier.x) < 32 && std::abs(i.y - lock.barrier.y) < 32 && i.z < 40) {
+                    std::printf("        0x%03X f%u (%d, %d, %d) q 0x%X\n", i.shape, i.frame, i.x, i.y, i.z, i.quality);
+                }
+            });
+        }
         std::printf("  bot: %s %u opened, %d frames\n", name, lock.number, frames);
     }
     if (!valves()) return gave_up(__LINE__);
@@ -1180,6 +1347,54 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             CHECK(r.ok);
         }
         CHECK(game->machine().faults().empty());
+    }
+
+    // Every automatic door opens in front of the player who walks up to it
+    // (from 160 units, on the side that the camera sees: south or east;
+    // the bot found joint doors that never opened).
+    if (mission_source) {
+        std::vector<Item> doors;
+        {
+            auto game = play("doors");
+            game->world().for_each([&](const Item& i) {
+                if (is_auto_door(i)) doors.push_back(i);
+            });
+        }
+        int opened = 0;
+        for (const Item& before : doors) {
+            auto game = play("doors");
+            World& w = game->world();
+            const bool along_x = before.shape == kDoorShapes[0];
+            // From 160 units, else nearer (furniture there), down to 80; on
+            // the side the camera sees, else on the other.
+            bool placed_there = false;
+            int side = 1;
+            for (const int s : {1, -1}) {
+                for (std::int32_t d = 160; d >= 80 && !placed_there; d -= 16) {
+                    const std::int32_t x = along_x ? before.x - 24 : before.x + s * d;
+                    const std::int32_t y = along_x ? before.y + s * d : before.y - 24;
+                    w.teleport(1, x, y, 0, w.current_map());
+                    run_frames(*game, 30);
+                    placed_there = std::abs(w.get(1)->x - x) <= 8 && std::abs(w.get(1)->y - y) <= 8;
+                    if (placed_there) side = s;
+                }
+            }
+            if (!placed_there) std::fprintf(stderr, "seed %u: no place in front of door 0x%03X at (%d, %d)\n", seed, before.shape, before.x, before.y);
+            walk_until(*game, along_x ? 0 : -side, along_x ? -side : 0, 150, [&] {
+                const Item* d = w.get(before.id);
+                return !d || d->shape != before.shape || d->frame != before.frame || d->z != before.z;
+            });
+            const Item* after = w.get(before.id);
+            const bool open = !after || after->shape != before.shape || after->frame != before.frame || after->z != before.z;
+            if (!open) {
+                const Item* pl = w.get(1);
+                std::fprintf(stderr, "seed %u: door 0x%03X at (%d, %d, %d) link 0x%02X shut, the player at (%d, %d, %d)\n", seed,
+                             before.shape, before.x, before.y, before.z, before.quality & 0xFF, pl->x, pl->y, pl->z);
+            }
+            opened += open;
+            CHECK(open);
+        }
+        std::printf("  doors: %d of %zu open when walked up to\n", opened, doors.size());
     }
 
     // Pictures of a mission's rooms (--shots): from where the player comes
