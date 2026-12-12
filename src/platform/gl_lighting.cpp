@@ -444,7 +444,7 @@ vec3 smokeOver(vec3 colour, ivec2 pix, bool clip, float surfaceS, int first, int
             float dist = length(p - q0.xyz) / q0.w;
             float shape = 1.0 - smoothstep(0.35, 1.0, dist);
             if (shape <= 0.0) continue;
-            float noise = clamp((smokeNoise(p, q1.w, q2.x, q2.y) - 0.3) * 1.8, 0.0, 1.0);
+            float noise = clamp((smokeNoise(p, q1.w, q2.x, q2.y) - 0.3) * 1.8, q2.w, 1.0);
             float sigma = q1.x * shape * noise;
             if (sigma <= 0.0) continue;
             float keep = exp(-sigma * len);

@@ -181,6 +181,7 @@ struct PuffState {
     float time;     // seconds since birth (noise animation)
     float feature;  // size of the noise's features
     float emit = 0; // green glow of a liquid's steam
+    float floor = 0; // least of the noise: steam without holes (the jets')
 };
 
 // Everything a GPU needs to shade a frame (WorldLighting::shade).
@@ -283,10 +284,10 @@ public:
     bool captured() const { return width_ > 0; }
     void forget() { width_ = height_ = 0; }
 
-    // The jets of steam whose sprite the capture left out because their
-    // volumetric steam replaces it (opt.jet_steam): sorted ids, for the
-    // DisplayExtras::hidden of the next display list (issue #37).
-    const std::vector<ObjId>& hidden_jets() const { return hidden_jets_; }
+    // Takes the jets of steam out of a display list: with opt.jet_steam their
+    // volumetric steam replaces their sprites (issue #37). Before drawing
+    // the list, so that no frame shows a sprite (the first after a load).
+    static void drop_jet_sprites(std::vector<DrawItem>& list);
 
     // The lit picture (0xAARRGGBB, `screen` size) of `screen`: its pixels
     // still showing the captured world are lit, the others shown as they are.
@@ -460,15 +461,14 @@ private:
     std::vector<Jet> jets_;
     // A jet's sprite frame cut in cells of kJetCell pixels (jet_cells): each
     // cell's covered share and the middle of its covered pixels, from the
-    // anchor (unmirrored), their brightness, and its place in the grid (the
-    // puff's seed).
+    // anchor (unmirrored), and their brightness.
     struct JetCell {
         float x, y, cover, lum;
-        std::int16_t col, row;
     };
     const std::vector<JetCell>& jet_cells(std::uint16_t shape, std::uint32_t frame) const;
     mutable std::unordered_map<std::uint32_t, std::vector<JetCell>> jet_cells_;
-    // The ids of the jets of the capture, for hiding their sprites (opt.jet_steam).
+    // The ids of the jets of the capture, their sprites left out of it (opt.jet_steam)
+    // when the list still has them (drop_jet_sprites).
     std::vector<ObjId> hidden_jets_;
 
     // Smoke.

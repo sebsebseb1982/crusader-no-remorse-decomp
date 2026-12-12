@@ -3256,18 +3256,12 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     const bool trees = christmas_on();
     if (trees) christmas_trees_.extras(*world_, View{s.view_left, s.view_top}, screen.width, screen.height,
                                        kernel_->ticks(), glass);
-    // Issue #37: with the volumetric steam (volumetric_smoke), the jets of
-    // steam do not show their sprites (shaded badly by their box faces), only
-    // the fog: the jets the last capture found are left out of the list.
-    const bool jet_steam = config_.lighting && config_.volumetric_smoke && enhanced;
-    if (jet_steam && lighting_) {
-        const auto& hidden = lighting_->hidden_jets();
-        glass.hidden.insert(glass.hidden.end(), hidden.begin(), hidden.end());
-        std::sort(glass.hidden.begin(), glass.hidden.end());
-        glass.hidden.erase(std::unique(glass.hidden.begin(), glass.hidden.end()), glass.hidden.end());
-    }
     auto list = build_display_list(*world_, shapes_, View{s.view_left, s.view_top}, screen.width, screen.height, stats,
                                    &glass);
+    // Issue #37: with the volumetric steam (volumetric_smoke), the jets of
+    // steam do not show their sprites (shaded badly by their box faces), only
+    // the fog.
+    if (config_.lighting && config_.volumetric_smoke && enhanced) WorldLighting::drop_jet_sprites(list);
     // Port addition (the Christmas mode): the rockets in flight are baubles,
     // the energy shots candy canes.
     if (christmas_on()) christmas_rockets_.dress(list, world_->state.game_palette, kernel_->ticks());

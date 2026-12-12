@@ -1231,6 +1231,14 @@ void WorldLighting::gather_jets(const World& world, const LightingOptions& opt) 
     std::sort(hidden_jets_.begin(), hidden_jets_.end());
 }
 
+// @orig none: port lighting (smoke)
+void WorldLighting::drop_jet_sprites(std::vector<DrawItem>& list) {
+    std::erase_if(list, [](const DrawItem& d) {
+        const Item& item = *d.item;
+        return is_steam_jet(item.shape) && item.parent == 0 && !(item.flags & kItemContained);
+    });
+}
+
 // Whether `p` (lighting space) is by one of the game's jets of steam.
 // @orig none: port lighting (smoke)
 bool WorldLighting::by_jet(const Vec3& p) const {
@@ -1361,9 +1369,8 @@ const std::vector<WorldLighting::JetCell>& WorldLighting::jet_cells(std::uint16_
                 ++sum.n;
             }
         }
-        for (const auto& [cell, sum] : sums) {
-            cells.push_back({sum.x / sum.n, sum.y / sum.n, sum.n / float(kJetCell * kJetCell), sum.lum / sum.n,
-                             static_cast<std::int16_t>(cell.first), static_cast<std::int16_t>(cell.second)});
+        for (const auto& [_, sum] : sums) {
+            cells.push_back({sum.x / sum.n, sum.y / sum.n, sum.n / float(kJetCell * kJetCell), sum.lum / sum.n});
         }
     }
     return jet_cells_.emplace(key, std::move(cells)).first->second;
@@ -1375,8 +1382,9 @@ const std::vector<WorldLighting::JetCell>& WorldLighting::jet_cells(std::uint16_
 // jet's box (the damaging one) and kept inside it. So the steam has the
 // sprite's shape, frame by frame (opening, looping, shutting), in the box
 // that hurts; the lighting gives it its relief, the same from every side.
-// Only the noise moves within a cell: a puff keeps its seed from frame to
-// frame (its place in the grid), the sprite animation alone changes the shape.
+// All the puffs of a jet share one noise (seed and time): puffs of their
+// own noise, overlapping, left the steam speckled. Its holes are filled
+// (PuffState::floor): the sprite gives the shape, the noise only billows.
 // @orig none: port lighting (smoke)
 void WorldLighting::jet_steam(std::vector<PuffState>& out) const {
     constexpr std::size_t kMaxJetSteam = 640;
@@ -1408,8 +1416,6 @@ void WorldLighting::jet_steam(std::vector<PuffState>& out) const {
             const float s0 = std::max({2 * lox - 4 * u, 2 * loy + 4 * u, 8 * (loz + v)});
             const float s1 = std::min({2 * hix - 4 * u, 2 * hiy + 4 * u, 8 * (hiz + v)});
             const float sm = (s0 + s1) * 0.5f;
-            const std::uint32_t serial =
-                hash32(own ^ static_cast<std::uint32_t>(c.col) * 73856093u ^ static_cast<std::uint32_t>(c.row) * 19349663u);
             PuffState p;
             p.radius = kJetCell * (0.6f + 0.3f * c.cover) * kUnitsPerPixel;
             // In the middle of that stretch; a cell whose line misses the box
@@ -1424,12 +1430,13 @@ void WorldLighting::jet_steam(std::vector<PuffState>& out) const {
             p.centre = {wx, wy, wz * kLightZScale};
             // As thick as the cell is covered; as light as its pixels (the
             // sprite's billows, darker in their folds).
-            p.density = 0.05f * std::min(1.0f, c.cover * 1.4f);
+            p.density = 0.03f * std::min(1.0f, c.cover * 1.4f);
             p.heat = 0;
             p.grey = std::clamp(c.lum * 0.95f, 0.2f, 0.85f);
-            p.seed = puff_random(serial, 8) * 100.0f;
-            p.time = t + puff_random(serial, 9) * 10.0f;
-            p.feature = 8;
+            p.seed = puff_random(own, 8) * 100.0f;
+            p.time = t + puff_random(own, 9) * 10.0f;
+            p.feature = 20;
+            p.floor = 0.2f;
             p.emit = 0;
             if (p.density <= 1e-5f) continue;
             out.push_back(p);
@@ -2188,7 +2195,7 @@ Vec3 WorldLighting::smoke_over(Vec3 colour, int px, int py, bool clip, float sur
             const float shape = 1 - smoothstep(0.35f, 1.0f, dist);
             if (shape <= 0) continue;
             const float noise = std::clamp(
-                (smoke_noise(p, puff.seed, puff.time, puff.feature, quality_.smoke_octaves) - 0.3f) * 1.8f, 0.0f, 1.0f);
+                (smoke_noise(p, puff.seed, puff.time, puff.feature, quality_.smoke_octaves) - 0.3f) * 1.8f, puff.floor, 1.0f);
             const float sigma = puff.density * shape * noise;
             if (sigma <= 0) continue;
             const float keep = std::exp(-sigma * len);
@@ -2649,7 +2656,7 @@ bool WorldLighting::shade_gpu(const Surface8& screen, const LightingOptions& opt
         float* o = &f.puffs[i * 16];
         o[0] = p.centre.x, o[1] = p.centre.y, o[2] = p.centre.z, o[3] = p.radius;
         o[4] = p.density, o[5] = p.heat, o[6] = p.grey, o[7] = p.seed, o[8] = p.time, o[9] = p.feature;
-        o[10] = p.emit;
+        o[10] = p.emit, o[11] = p.floor;
         // The lights reaching it.
         o[12] = float(at), o[13] = float(puff_lights_[i].size());
         for (std::uint32_t l : puff_lights_[i]) put(l);
