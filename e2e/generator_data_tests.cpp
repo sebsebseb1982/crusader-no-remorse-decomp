@@ -1986,9 +1986,15 @@ void review(const std::filesystem::path& data, const gen::GameData& game_data, s
         }
         Surface8 view(1280, 960);
         game.render(view);
+        run_frames(game, 10);
+        game.render(view);
         // A fade (a transmission skipped) can leave the screen palette black.
         write_png(dir / (name + ".png"), view, w.state.game_palette);
-        std::printf("  %s: map %d (%d, %d, %d)\n", name.c_str(), map, x, y, z);
+        // Where the player stands in the view (a teleport onto a floor
+        // tile held by something solid leaves the player where he was).
+        const Item* p = w.get(1);
+        std::printf("  %s: map %d (%d, %d, %d), the player at (%d, %d, %d)\n", name.c_str(), map, x, y, z, p ? p->x : 0,
+                    p ? p->y : 0, p ? p->z : 0);
     };
     for (std::uint32_t seed = first; seed < first + count; ++seed) {
         const auto mod = std::filesystem::temp_directory_path() / ("crusader_generator_review_" + std::to_string(seed));
