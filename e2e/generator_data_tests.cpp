@@ -288,6 +288,10 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
     // Doors that stayed shut in front of it (a room's own door, kept from
     // its map, that its scripts lock): left out of the way.
     std::set<std::size_t> shut_doors;
+    // Fixed things that stopped the player (their footprints, x0 y0 x1 y1),
+    // out of the plan (the grid may count them walkable).
+    std::vector<std::array<int, 4>> obstacles;
+    std::set<ObjId> obstacle_ids;
     std::map<std::size_t, int> door_stops;
     // The cells of the joints' automatic doors (never left out).
     std::set<std::size_t> joint_doors;
@@ -310,6 +314,7 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
     auto rebuild = [&] {
         std::fill(blocked.begin(), blocked.end(), std::uint8_t{0});
         for (const std::size_t c : shut_doors) blocked[c] = 4;
+        for (const auto& o : obstacles) mark(o[0], o[1], o[2], o[3], 5);
         for (const gen::Spot& m : level.mines) mark(m.x - 48, m.y - 48, m.x + 16, m.y + 16, 1);
         for (std::size_t k = 0; k < level.locks.size(); ++k) {
             const gen::Lock& lock = level.locks[k];
@@ -448,6 +453,8 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
         const int map = w.current_map();
         int escapes = 0;  // the turns tried where the engine stopped it
         int backs = 0;    // the steps back from a shut door
+        int door_backs = 0;  // the steps back from before a door, stopped there
+        int shorts = 0;      // the straight steps where an aslant walk would not start
         // Given up after 20 tries that bring it no nearer.
         std::int64_t nearest_yet = -1;
         int no_nearer = 0;
@@ -463,6 +470,21 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
             if (path.empty()) {
                 std::fprintf(stderr, "seed %u, bot: no way to %s (%d, %d) from (%d, %d)\n", seed, what, to.x, to.y,
                              w.get(1)->x, w.get(1)->y);
+                if (std::getenv("BOT_TRACE")) {
+                    // The grid round the player: '#' not walkable, 'd' a
+                    // door, 'x' out of the plan, 'o' where the player's box
+                    // fits, '.' walkable, '@' here.
+                    const auto [hr, hc] = here();
+                    for (int r = hr - 12; r <= hr + 80; ++r) {
+                        std::string line;
+                        for (int c = hc - 50; c <= hc + 20; ++c) {
+                            if (r < 0 || c < 0 || r >= H || c >= W) { line += ' '; continue; }
+                            const std::size_t k = static_cast<std::size_t>(r * W + c);
+                            line += r == hr && c == hc ? '@' : blocked[k] ? 'x' : open(r, c) ? 'o' : grid.door[k] ? 'd' : grid.walk[k] ? '.' : '#';
+                        }
+                        std::fprintf(stderr, "    %s\n", line.c_str());
+                    }
+                }
                 return false;
             }
             const Item* p = w.get(1);
@@ -552,6 +574,31 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
                     break;
                 }
                 if (still > 20) {
+                    // Stopped by a fixed thing on the floor: its footprint
+                    // out of the plan (seed 25, a conveyor's corner taken
+                    // aslant; a lintel overhead does not count).
+                    const World::Point from_at{p->x, p->y, p->z};
+                    const World::Point to_at{p->x + (ax - p->x) / 2, p->y + (ay - p->y) / 2, p->z};
+                    const SweepResult sweep = try_move(w, 1, from_at, to_at, kSweepSupportOnly | kSweepStepUp);
+                    const Item* b = w.get(sweep.blocker);
+                    if (b && b->id != 1 && b->z <= p->z + 40 && !is_npc_id(sweep.blocker) && !is_door(b->shape) && b->shape < game_data.shapes.size() &&
+                        !obstacle_ids.count(sweep.blocker)) {
+                        const ShapeInfo& bs = game_data.shapes[b->shape];
+                        int axis = 0, length = 0;
+                        if (!gen::wall_kind(bs, axis, length) && bs.footpad_x && bs.footpad_y) {
+                            const bool flip = (b->flags & 0x20) != 0;
+                            const int fx = (flip ? bs.footpad_y : bs.footpad_x) * 16, fy = (flip ? bs.footpad_x : bs.footpad_y) * 16;
+                            obstacle_ids.insert(sweep.blocker);
+                            obstacles.push_back({b->x - fx + 1, b->y - fy + 1, b->x, b->y});
+                            std::printf("  bot: stopped by 0x%03X at (%d, %d), round it\n", b->shape, b->x, b->y);
+                            rebuild();
+                            game.key(0x48, true, false, 0);
+                            walking = false;
+                            break;
+                        }
+                    }
+                }
+                if (still > 20) {
                     // Stopped by a shut door: the door's egg opens it as the
                     // player comes into its area, not while he stays in it
                     // (the door shut again): a few steps back, then on.
@@ -563,6 +610,24 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
                     // units, would meet what stands ahead: a conveyor's
                     // rollers, seeds 5 and 39): a few steps back too.
                     const bool unstarted = p->x == sx && p->y == sy;
+                    // The way clear but the walk's first step, aslant, too
+                    // long for it (seed 25, between a conveyor and a barrel):
+                    // one of its two straight parts first, as a player does.
+                    if (unstarted && !blocker && dir % 4 == 2 && shorts < 8) {
+                        const int side = (shorts % 2 ? dir + 2 : dir + 14) % 16;
+                        ++shorts;
+                        game.key(0x48, true, false, 0);
+                        walking = false;
+                        if (auto r = w.npc_record(1); !r.empty()) r[npc::kDirection] = static_cast<std::uint8_t>(side);
+                        step_frames(4);
+                        game.key(0x48, true, true, 0);
+                        step_frames(20);
+                        game.key(0x48, true, false, 0);
+                        step_frames(10);
+                        if (std::getenv("BOT_TRACE")) std::printf("      straight part %d: (%d, %d) to (%d, %d)\n", side, sx, sy, p->x, p->y);
+                        lx = p->x, ly = p->y;
+                        break;
+                    }
                     if (((blocker && is_door(blocker->shape)) || unstarted) && backs < 6) {
                         ++backs;
                         if (auto r = w.npc_record(1); !r.empty()) r[npc::kDirection] = static_cast<std::uint8_t>((dir + 8) % 16);
@@ -596,6 +661,25 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
                     // out of the plan too.
                     if (!door_left) {
                         const std::size_t here_cell = static_cast<std::size_t>(((ay - 24) / 16) * W + (ax - 24) / 16);
+                        // Not before a door (a joint's is the only way on):
+                        // a few steps back, its egg opens it again as the
+                        // player comes in (seed 16, on a force floor).
+                        bool before_door = false;
+                        for (int r = (ay - 24) / 16 - 3; r <= (ay - 24) / 16 + 3 && !before_door; ++r) {
+                            for (int c = (ax - 24) / 16 - 3; c <= (ax - 24) / 16 + 3 && !before_door; ++c) {
+                                before_door = r >= 0 && c >= 0 && r < H && c < W && grid.door[static_cast<std::size_t>(r * W + c)];
+                            }
+                        }
+                        if (before_door && door_backs < 6) {
+                            ++door_backs;
+                            if (auto r = w.npc_record(1); !r.empty()) r[npc::kDirection] = static_cast<std::uint8_t>((dir + 8) % 16);
+                            step_frames(45);
+                            game.key(0x48, true, false, 0);
+                            walking = false;
+                            step_frames(10);
+                            lx = p->x, ly = p->y;
+                            break;
+                        }
                         if (++door_stops[here_cell] >= 3) {
                             // (That cell only: the way moves over by a cell,
                             // within a doorway.)
