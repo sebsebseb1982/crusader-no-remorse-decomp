@@ -42,6 +42,7 @@
 #include "engine/world/glass_debris.hpp"
 #include "engine/world/scenery_debris.hpp"
 #include "engine/world/christmas_rockets.hpp"
+#include "engine/world/christmas_snow.hpp"
 #include "engine/world/christmas_trees.hpp"
 #include "engine/world/laser_sight.hpp"
 #include "engine/world/casings.hpp"
@@ -201,9 +202,10 @@ public:
     // `lit` is false). False when there is nothing to add: show the picture
     // as it was.
     bool render_laser(const Surface8& screen, std::vector<std::uint32_t>& argb, bool lit);
-    // Port addition (the Christmas mode, christmas_rockets.hpp): adds the
-    // fireworks' sparks to `argb` as render_laser adds its beam (`argb` made
-    // from `screen` first when `ready` is false). False when there is none.
+    // Port addition (the Christmas mode, christmas_snow.hpp,
+    // christmas_rockets.hpp): adds the falling snow and the fireworks' sparks
+    // to `argb` as render_laser adds its beam (`argb` made from `screen`
+    // first when `ready` is false). False when there is none.
     bool render_christmas(const Surface8& screen, std::vector<std::uint32_t>& argb, bool ready);
     // The GPU that shades the lighting (null: the processor). Kept by the caller.
     void set_lighting_gpu(LightingGpu* gpu);
@@ -242,6 +244,7 @@ public:
     DamageMarks& damage_marks() { return damage_marks_; }
     const ChristmasRockets& christmas_rockets() const { return christmas_rockets_; }
     const ChristmasTrees& christmas_trees() const { return christmas_trees_; }
+    ChristmasSnow& christmas_snow() { return christmas_snow_; }
     // Where the 640 x 480 area starts in the last rendered screen; the mouse
     // coordinates the game takes are relative to it.
     int ui_x() const { return ui_x_; }
@@ -536,6 +539,7 @@ private:
     LaserSight laser_sight_;    // port addition (GameConfig::laser_sight)
     ChristmasRockets christmas_rockets_;  // port addition (christmas_on)
     ChristmasTrees christmas_trees_;      // port addition (christmas_on)
+    ChristmasSnow christmas_snow_;        // port addition (christmas_on)
     std::uint32_t christmas_tick_ = 0;    // the kernel's tick christmas_rockets_ last advanced to
     // The view's picture before the status bar, windows and cursor, while the
     // laser sight shows: the beam goes under them.

@@ -24,6 +24,7 @@
 #include "engine/world/chargers.hpp"
 #include "engine/world/collision.hpp"
 #include "engine/world/christmas_rockets.hpp"
+#include "engine/world/christmas_snow.hpp"
 #include "engine/world/glass_debris.hpp"
 #include "engine/world/item_damage.hpp"
 #include "engine/world/gravity.hpp"
@@ -9035,6 +9036,186 @@ void test_christmas_trees(const std::filesystem::path& data) {
     CHECK(best_seen > 0.9);
 }
 
+// The Christmas mode (christmas_snow.hpp): it snows. Flakes fall in view,
+// each one onto the top of a fixed thing shown where it lands, and settle;
+// the snow covers more and more of the tops (floors, furniture), never the
+// actors; the Silencer leaves tracks in it as he walks. Without the
+// Christmas mode, none. CHRISTMAS_SHOTS: a folder for pictures (the snow
+// starting, then after minutes, unlit and lit).
+void test_christmas_snow(const std::filesystem::path& data) {
+    const char* out = std::getenv("CHRISTMAS_SHOTS");
+    const std::vector<std::string> saves = {"SAVEGAME.1", "SAVEGAME.5", "SAVEGAME.7", "mission6-murs-de-verre.sav",
+                                            "mission10-chimiste-vivant.sav"};
+    const auto to_rgb = [](const std::vector<std::uint32_t>& argb) {
+        std::vector<std::uint8_t> rgb(argb.size() * 3);
+        for (std::size_t i = 0; i < argb.size(); ++i) {
+            rgb[i * 3] = static_cast<std::uint8_t>(argb[i] >> 16);
+            rgb[i * 3 + 1] = static_cast<std::uint8_t>(argb[i] >> 8);
+            rgb[i * 3 + 2] = static_cast<std::uint8_t>(argb[i]);
+        }
+        return rgb;
+    };
+    int tested = 0;
+    for (const std::string& save : saves) {
+        if (!std::filesystem::exists(test_saves(data) / save)) continue;
+        ++tested;
+        Game game(data, test_saves(data));
+        game.set_christmas(true);
+        game.config().christmas = true;  // the user's CRUSADER.CFG may turn it off
+        game.config().lighting = false;
+        game.load_save_file(test_saves(data) / save);
+        settle(game);
+        World& w = game.world();
+        Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+        game.render(screen);
+        ChristmasSnow& snow = game.christmas_snow();
+        // Just arrived: flakes coming into view over the first frames,
+        // hardly any snow down yet.
+        CHECK(!snow.flakes().empty());
+        for (int i = 0; i < 10; ++i) {
+            game.update(kFrameUs);
+            game.render(screen);
+        }
+        const std::size_t first = snow.flakes().size();
+        CHECK(first > 100);
+        CHECK(snow.cover_share() < 0.05);
+        // Each flake seen landing falls onto the top of a fixed thing, the
+        // topmost there.
+        const GameState& s = w.state;
+        const auto list = build_display_list(w, game.shapes(), View{s.view_left, s.view_top}, screen.width,
+                                             screen.height);
+        int spots = 0, on_tops = 0;
+        for (const ChristmasSnow::Flake& f : snow.flakes()) {
+            if (!f.spot) continue;
+            ++spots;
+            const int x = static_cast<int>(f.ax) - s.view_left, y = static_cast<int>(f.ay) - s.view_top;
+            const auto hits = pick(list, x, y);
+            if (hits.empty()) continue;
+            const DrawItem& top = list[hits.back()];
+            on_tops += ChristmasSnow::holds_snow(w, top) &&
+                       ChristmasSnow::top_at(top, x, y, s.view_left, s.view_top).has_value();
+        }
+        CHECK(spots > 50 && on_tops * 100 >= spots * 95);
+        // They fall, settle and melt; new ones keep coming.
+        int settled = 0;
+        for (int i = 0; i < 240; ++i) {
+            game.update(kFrameUs);
+            game.render(screen);
+            for (const ChristmasSnow::Flake& f : snow.flakes()) settled += snow.place(f).settled;
+        }
+        CHECK(settled > 0);
+        CHECK(snow.flakes().size() * 10 >= first * 8);
+        // A picture of the view with its flakes.
+        const auto shot = [&](const std::string& name) {
+            if (!out) return;
+            std::vector<std::uint32_t> argb;
+            const bool lit = game.render_lit(screen, argb);
+            game.render_christmas(screen, argb, lit);
+            const std::vector<std::uint8_t> rgb = to_rgb(argb);
+            write_png_rgb(std::filesystem::path(out) / (name + save + ".png"), screen.width, screen.height, rgb.data());
+        };
+        shot("snow-start-");
+        // Minutes later: the tops are white in drifts, the actors not.
+        snow.age(600);
+        game.render(screen);
+        CHECK(snow.cover_share() > 0.55);
+        Game plain(data, test_saves(data));
+        plain.set_christmas(false);
+        plain.config().christmas = true;
+        plain.config().lighting = false;
+        plain.load_save_file(test_saves(data) / save);
+        settle(plain);
+        for (int i = 0; i < 240; ++i) plain.update(kFrameUs);
+        Surface8 bare(Game::kScreenWidth, Game::kScreenHeight);
+        plain.render(bare);
+        CHECK(plain.christmas_snow().flakes().empty());
+        const bool same_view = plain.world().state.view_left == s.view_left && plain.world().state.view_top == s.view_top;
+        if (same_view) {
+            const auto now = build_display_list(w, game.shapes(), View{s.view_left, s.view_top}, screen.width,
+                                                screen.height);
+            int changed = 0, view = 0, actor_pixels = 0, actor_changed = 0;
+            for (int y = 0; y < screen.height - 60; ++y) {
+                for (int x = 0; x < screen.width; ++x) {
+                    const std::size_t i = static_cast<std::size_t>(y) * screen.width + x;
+                    ++view;
+                    changed += screen.pixels[i] != bare.pixels[i];
+                }
+            }
+            // The Silencer's pixels on top.
+            for (int y = 0; y < screen.height - 60; y += 1) {
+                for (int x = 0; x < screen.width; ++x) {
+                    const auto hits = pick(now, x, y);
+                    if (hits.empty() || now[hits.back()].item->id != 1) continue;
+                    ++actor_pixels;
+                    const std::size_t i = static_cast<std::size_t>(y) * screen.width + x;
+                    actor_changed += screen.pixels[i] != bare.pixels[i];
+                }
+            }
+            std::printf("christmas snow: %s map %d, %zu flakes, cover %.0f%%, %.0f%% of the view changed, "
+                        "the Silencer %d/%d pixels changed\n",
+                        save.c_str(), w.current_map(), snow.flakes().size(), snow.cover_share() * 100,
+                        100.0 * changed / view, actor_changed, actor_pixels);
+            // Not on the black floors over the rooms not entered yet.
+            std::map<const ShapeFrame*, bool> dark;
+            int fog = 0, fog_changed = 0;
+            for (int y = 0; y < screen.height - 60; ++y) {
+                for (int x = 0; x < screen.width; ++x) {
+                    const auto hits = pick(now, x, y);
+                    if (hits.empty()) continue;
+                    const ShapeFrame* f = now[hits.back()].frame;
+                    auto [it, made] = dark.try_emplace(f, false);
+                    if (made) {
+                        int opaque = 0, black = 0;
+                        for (int fy = 0; fy < f->height; ++fy)
+                            for (int fx = 0; fx < f->width; ++fx) {
+                                const int c = f->pixel(fx, fy);
+                                if (c < 0) continue;
+                                ++opaque;
+                                const Rgb& rgb = game.palette().colors[static_cast<std::size_t>(c)];
+                                black += rgb.r + rgb.g + rgb.b < 12;
+                            }
+                        it->second = opaque > 0 && black * 10 >= opaque * 9;
+                    }
+                    if (!it->second) continue;
+                    ++fog;
+                    const std::size_t i = static_cast<std::size_t>(y) * screen.width + x;
+                    fog_changed += screen.pixels[i] != bare.pixels[i];
+                }
+            }
+            std::printf("christmas snow: %d pixels of fog of war, %d changed\n", fog, fog_changed);
+            CHECK(fog_changed == 0);
+            CHECK(changed * 100 >= view * 8);
+            CHECK(actor_changed * 100 <= actor_pixels * 2);
+        }
+        if (out) {
+            shot("snow-");
+            game.config().lighting = true;
+            game.render(screen);
+            shot("lit-snow-");
+            game.config().lighting = false;
+        }
+        // He walks: tracks in the snow, under him.
+        const Item* me = w.get(1);
+        const World::Point before = w.location(*me);
+        game.key(0x48, true, true, 0);
+        for (int i = 0; i < 90; ++i) {
+            game.update(kFrameUs);
+            game.render(screen);
+        }
+        game.key(0x48, true, false, 0);
+        const World::Point after = w.location(*me);
+        const double walked = 2.0 * std::hypot(after.x - before.x, after.y - before.y);
+        int mine = 0;
+        for (const ChristmasSnow::Track& t : snow.tracks())
+            mine += std::abs(t.z - after.z) <= 8 && std::hypot(t.x - 2.0 * after.x, t.y - 2.0 * after.y) < walked + 80;
+        std::printf("christmas snow: walked %.0f world units, %d tracks\n", walked, mine);
+        if (walked > 3 * ChristmasSnow::kTrackStep) CHECK(mine >= 2);
+        shot("tracks-");
+        CHECK(game.machine().faults().empty());
+    }
+    CHECK(tested >= 2);
+}
+
 void test_glass_debris(const std::filesystem::path& data) {
     constexpr ObjId kWall = 4261;
     Game game(data, test_saves(data));
@@ -9718,6 +9899,10 @@ int run_tests(int argc, char** argv) {
         test_christmas_trees(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--christmas-snow") {
+        test_christmas_snow(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--glass-debris") {
         test_glass_debris(data);
         return failures ? 1 : 0;
@@ -10005,6 +10190,7 @@ int run_tests(int argc, char** argv) {
     test_christmas_rockets(data);
     test_christmas_candy_canes(data);
     test_christmas_trees(data);
+    test_christmas_snow(data);
     test_mines(data);
     test_shot_mine(data);
     test_station_pads(data);

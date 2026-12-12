@@ -13,6 +13,7 @@
 #include "engine/world/casings.hpp"
 #include "engine/world/ceiling_lights.hpp"
 #include "engine/world/christmas_rockets.hpp"
+#include "engine/world/christmas_snow.hpp"
 #include "engine/world/christmas_trees.hpp"
 #include "engine/world/collision.hpp"
 #include "engine/world/damage_marks.hpp"
@@ -1396,6 +1397,166 @@ void test_christmas_trees() {
     CHECK(trees_on(with, 0, false, 2000) == 0);   // away from the screen
 }
 
+// The Christmas mode (christmas_snow.hpp): the snow lies on the tops of the
+// fixed things (a floor here), not on the actors, liquids, glass, black
+// floors nor what is not fixed; it grows with time and is not under the
+// actors' tracks; the flakes land on a top shown.
+void test_christmas_snow() {
+    // A floor tile, 4 x 4 x 0 footpads (128 x 128 world units), and its
+    // picture: the lozenge 64 x 32, its anchor at its lowest corner.
+    std::vector<ShapeInfo> tf(0x200);
+    tf[0x14].flags = ShapeInfo::kFixed | ShapeInfo::kSolid | ShapeInfo::kLand;
+    tf[0x14].footpad_x = tf[0x14].footpad_y = 4;
+    tf[0x15] = tf[0x14];
+    tf[0x15].flags |= ShapeInfo::kTranslucent;
+    tf[0x16] = tf[0x14];
+    tf[0x16].flags = ShapeInfo::kSolid | ShapeInfo::kLand;  // not fixed: can be picked up, moved
+    Palette pal;
+    for (int i = 0; i < 256; ++i)
+        pal.colors[static_cast<std::size_t>(i)] =
+            Rgb{static_cast<std::uint8_t>(i), static_cast<std::uint8_t>(i), static_cast<std::uint8_t>(i)};
+    const auto lozenge = [](int colour, std::vector<std::uint8_t>& data, ShapeFrame& f) {
+        std::vector<int> grid(64 * 32, -1);
+        for (int y = 0; y < 32; ++y) {
+            const int half = y < 16 ? 2 * y + 2 : 2 * (31 - y) + 2;
+            for (int x = 32 - half; x < 32 + half; ++x) grid[static_cast<std::size_t>(y) * 64 + x] = colour;
+        }
+        christmas_encode_frame(grid, 64, 32, 32, 31, data, f);
+    };
+    std::vector<std::uint8_t> grey_data, black_data;
+    ShapeFrame grey, black;
+    lozenge(100, grey_data, grey);
+    lozenge(0, black_data, black);
+    World w(tf);
+    w.state.game_palette = pal;
+    Item tile;
+    tile.shape = 0x14;
+    tile.x = 1064;  // usecode units: world 2128 x 2128
+    tile.y = 1064;
+    const Item& floor = w.add(tile);
+    const View view{-320, 532 - 240};
+    const auto draw_item = [&](const Item& item, const ShapeFrame& frame) {
+        DrawItem d{};
+        d.item = &item;
+        d.frame = &frame;
+        d.x = item.x * 2;
+        d.y = item.y * 2;
+        d.z = item.z;
+        const ShapeInfo& info = tf[item.shape];
+        d.x_left = d.x - info.footpad_x * kFootpadXY;
+        d.y_far = d.y - info.footpad_y * kFootpadXY;
+        d.z_top = d.z + info.footpad_z * kFootpadZ;
+        d.sx = ((d.x - d.y) >> 2) - view.left;
+        d.sy = ((d.x + d.y) >> 3) - d.z - view.top;
+        d.left = d.sx - frame.xoff;
+        d.top = d.sy - frame.yoff;
+        d.right = d.left + frame.width;
+        d.bottom = d.top + frame.height;
+        d.shape_flags = info.flags;
+        return d;
+    };
+    const DrawItem d = draw_item(floor, grey);
+    CHECK(d.sx == 320 && d.sy == 240);
+    // Its top: the lozenge, not the corners of the picture.
+    const auto mid = ChristmasSnow::top_at(d, 320, 224, view.left, view.top);
+    CHECK(mid && std::abs(mid->x - 2064) <= 4 && std::abs(mid->y - 2064) <= 4 && mid->z == 0);
+    CHECK(!ChristmasSnow::top_at(d, 290, 211, view.left, view.top));
+    CHECK(!ChristmasSnow::top_at(d, 350, 238, view.left, view.top));
+    // What holds snow.
+    CHECK(ChristmasSnow::holds_snow(w, d));
+    Item other = tile;
+    other.shape = 0x15;
+    CHECK(!ChristmasSnow::holds_snow(w, draw_item(w.add(other), grey)));  // glass
+    other.shape = 0x16;
+    CHECK(!ChristmasSnow::holds_snow(w, draw_item(w.add(other), grey)));  // not fixed
+    other.shape = 0x14;
+    other.id = 0;
+    CHECK(!ChristmasSnow::holds_snow(w, draw_item(other, grey)));  // debris, a tree
+    Item npc = tile;
+    npc.id = 5;
+    CHECK(!ChristmasSnow::holds_snow(w, draw_item(npc, grey)));
+    std::vector<std::uint8_t> tall_data;
+    ShapeFrame tall;
+    christmas_encode_frame(std::vector<int>(10 * 60, 100), 10, 60, 5, 59, tall_data, tall);
+    CHECK(!ChristmasSnow::holds_snow(w, draw_item(floor, tall)));  // a sprite taller than its box
+
+    // At first, no snow; minutes later, drifts over about kMaxCover of the top.
+    const auto painted = [&](ChristmasSnow& snow, const DrawItem& item, std::uint32_t ticks, int& inside,
+                             int& outside) {
+        Surface8 screen(640, 480, 7);
+        item.frame->draw(screen, item.sx, item.sy, false);
+        const Surface8 before = screen;
+        snow.prepare(w, {item}, ticks, view.left, view.top);
+        snow.cover(screen, item);
+        inside = outside = 0;
+        for (int y = 0; y < 480; ++y) {
+            for (int x = 0; x < 640; ++x) {
+                const std::size_t i = static_cast<std::size_t>(y) * 640 + x;
+                if (screen.pixels[i] == before.pixels[i]) continue;
+                (before.pixels[i] == 7 ? outside : inside)++;
+                CHECK(screen.pixels[i] > before.pixels[i]);  // whiter
+            }
+        }
+    };
+    ChristmasSnow snow;
+    int inside = 0, outside = 0;
+    painted(snow, d, 600, inside, outside);
+    CHECK(inside == 0 && outside == 0 && snow.cover_share() == 0);
+    painted(snow, d, 600 + 60 * 30, inside, outside);
+    const int early = inside;
+    const double early_share = snow.cover_share();
+    CHECK(outside == 0 && early_share > 0.1 && early_share < 0.2);
+    snow.age(3600);
+    painted(snow, d, 600 + 60 * 30, inside, outside);
+    CHECK(inside > early && outside == 0);
+    CHECK(snow.cover_share() > 0.59 && snow.cover_share() <= ChristmasSnow::kMaxCover);
+    // Over a large floor, about that share of it.
+    int covered = 0, points = 0;
+    for (std::int32_t y = 0; y < 4096; y += 16) {
+        for (std::int32_t x = 0; x < 4096; x += 16) {
+            ++points;
+            covered += snow.level(x, y, 0) > 0;
+        }
+    }
+    CHECK(std::abs(double(covered) / points - snow.cover_share()) < 0.05);
+    // Never on the black floors over the rooms not entered yet.
+    painted(snow, draw_item(floor, black), 600 + 60 * 30, inside, outside);
+    CHECK(inside == 0 && outside == 0);
+    // An actor walking over it leaves tracks; under them, less snow.
+    Item walker;
+    walker.id = 1;  // an actor: ids 1..255
+    walker.shape = 0x14;
+    walker.y = 1064;
+    constexpr std::uint32_t kLast = 600 + 60 * 30 + 59 * 6;
+    for (std::uint32_t t = 0; t < 60; ++t) {
+        walker.x = static_cast<std::int32_t>(1040 + t);
+        snow.prepare(w, {d, draw_item(walker, grey)}, 600 + 60 * 30 + t * 6, view.left, view.top);
+    }
+    CHECK(snow.tracks().size() >= 4);
+    for (const ChristmasSnow::Track& t : snow.tracks()) CHECK(t.x >= 2000 && t.x <= 2140 && std::abs(t.y - 2064) <= 8);
+    int snowy = 0;
+    {
+        Surface8 with_tracks(640, 480, 7);
+        d.frame->draw(with_tracks, d.sx, d.sy, false);
+        snow.cover(with_tracks, d);
+        ChristmasSnow fresh;
+        Surface8 without(640, 480, 7);
+        d.frame->draw(without, d.sx, d.sy, false);
+        fresh.prepare(w, {d}, kLast, view.left, view.top);
+        fresh.age(3600);
+        fresh.prepare(w, {d}, kLast, view.left, view.top);
+        fresh.cover(without, d);
+        int less = 0, more = 0;
+        for (std::size_t i = 0; i < without.pixels.size(); ++i) {
+            less += with_tracks.pixels[i] < without.pixels[i];
+            more += with_tracks.pixels[i] > without.pixels[i];
+        }
+        snowy = less;
+        CHECK(more == 0);
+    }
+    CHECK(snowy > 0);
+}
+
 // The Christmas mode (christmas_rockets.hpp): the rockets in flight are
 // baubles in the game palette, the bells ring with them, a firework bursts
 // where they land, its pops heard and seen at the same moments, and burns out.
@@ -2081,6 +2242,7 @@ int main() {
     test_save_fresh_slots();
     test_christmas_rockets();
     test_christmas_trees();
+    test_christmas_snow();
     std::printf(failures ? "%d failure(s)\n" : "all world checks passed\n", failures);
     return failures ? 1 : 0;
 }

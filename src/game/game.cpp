@@ -568,6 +568,7 @@ void Game::reset_world() {
     if (scenery_debris_.art_count(SceneryDebris::Bit::Can) == 0) scenery_debris_.set_palette(palette_);
     christmas_rockets_.clear(audio_.get());
     christmas_trees_.clear();
+    christmas_snow_.clear();
     christmas_tick_ = kernel_->ticks();
     for (std::uint16_t pile : {std::uint16_t{0x27A}, std::uint16_t{0x349}}) {
         if (const Shape* s = shapes_.get(pile); s && !s->frames().empty())
@@ -3128,7 +3129,9 @@ bool Game::render_laser(const Surface8& screen, std::vector<std::uint32_t>& argb
 
 // @orig none: port addition (Christmas rockets)
 bool Game::render_christmas(const Surface8& screen, std::vector<std::uint32_t>& argb, bool ready) {
-    if (!world_ || !christmas_rockets_.active() || laser_world_layer_.size() != screen.pixels.size()) return false;
+    const bool snow = christmas_on() && christmas_snow_.active();
+    if (!world_ || (!christmas_rockets_.active() && !snow) || laser_world_layer_.size() != screen.pixels.size())
+        return false;
     if (!ready) {
         const Palette& pal = palette();
         argb.resize(screen.pixels.size());
@@ -3138,6 +3141,11 @@ bool Game::render_christmas(const Surface8& screen, std::vector<std::uint32_t>& 
         }
     }
     const GameState& s = world_->state;
+    // The snow falls, the fireworks burst over it.
+    if (snow) {
+        christmas_snow_.draw(argb.data(), screen.width, screen.height, s.view_left, s.view_top,
+                             laser_world_layer_.data(), screen.pixels.data());
+    }
     christmas_rockets_.draw(argb.data(), screen.width, screen.height, s.view_left, s.view_top,
                             laser_world_layer_.data(), screen.pixels.data());
     return true;
@@ -3292,11 +3300,17 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     } else {
         barrel_leaks_.clear();
     }
+    // Port addition (the Christmas mode): it snows, and the snow settles on
+    // the tops of what is drawn (christmas_snow.hpp).
+    const bool snow = christmas_on();
+    if (snow) christmas_snow_.prepare(*world_, list, kernel_->ticks(), s.view_left, s.view_top);
+    else if (christmas_snow_.active() || christmas_snow_.cover_share() > 0) christmas_snow_.clear();
     // DLIST.C 11A0:05xx: right after item 1, in combat (or holstering,
     // last action 0xB), its weapon (WPNOVLAY.DAT), unmirrored, at the item's
     // screen place plus the offsets of the current action, direction, frame.
     const bool fires = config_.scenery_debris && enhanced;
-    const auto after = [this, &list, marks, casings, leaks, fires](Surface8& surface, const DrawItem& d) {
+    const auto after = [this, &list, marks, casings, leaks, fires, snow](Surface8& surface, const DrawItem& d) {
+        if (snow) christmas_snow_.cover(surface, d);
         if (marks) damage_marks_.draw(surface, d);
         if (fires && d.item->id == 0) scenery_debris_.draw_fire(surface, d);
         if (leaks) barrel_leaks_.draw(surface, d, static_cast<std::size_t>(&d - list.data()));
@@ -3304,6 +3318,7 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
         if (casings) casings_.draw(surface, d, damage_marks_);
     };
     draw_display_list(screen, list, &xform_, after);
+    if (snow && !keep_view) christmas_snow_.fall(list, screen);
     if (leaks) barrel_leaks_.draw_last(screen);  // the burning drops in flight, the pools' mirror
     // Port addition: what the lighting needs of the world just drawn; what
     // comes over it below (aiming sprites, status bar) is shown unlit.
@@ -3367,7 +3382,8 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
         }
     }
     // Port addition: the picture the laser sight goes over.
-    if ((laser_only || christmas_rockets_.active()) && !keep_view) laser_world_layer_ = screen.pixels;
+    if ((laser_only || christmas_rockets_.active() || (snow && christmas_snow_.active())) && !keep_view)
+        laser_world_layer_ = screen.pixels;
     // The status bar is laid out for 640 pixels: centred at the bottom.
     draw_window(screen, ui_x_, screen.height - kScreenHeight,
                 [this](Surface8& s) { status_bar_.draw(s, *world_); });
