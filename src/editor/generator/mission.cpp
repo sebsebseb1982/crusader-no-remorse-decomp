@@ -382,6 +382,14 @@ std::string check_walkable(const Result& r, const GameData& data, int* failed_ro
         }
     };
     for (const Lock& lock : r.locks) barrier_cells(lock, [&](std::size_t k) { g.door[k] = 1; });
+    // A floor mine (1 high, a step) is not walked over: it blows up.
+    for (const Spot& m : r.mines) {
+        for (int rr = m.y / kCell - 1; rr <= m.y / kCell; ++rr) {
+            for (int cc = m.x / kCell - 1; cc <= m.x / kCell; ++cc) {
+                if (rr >= 0 && cc >= 0 && rr < g.H && cc < g.W) g.walk[static_cast<std::size_t>(rr * g.W + cc)] = 0;
+            }
+        }
+    }
     // Cells where the player's box fits, with a margin: their 4 x 4 cells
     // (the player is 48 units wide; the engine's moves need a little more
     // than the grid's cells say) walkable or doors (they open), unless shut
@@ -2001,6 +2009,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     // Guards added where the room's own posts fall short of its step: the
     // source map's most common fighter, away from the doorway, facing it.
     int map_fighter = 4;
+    int guards_added = 0, guards_by_cover = 0;
     {
         std::map<int, int> kinds;
         for (const LevelItem& i : data.maps[static_cast<std::size_t>(options.source_map)].items) {
@@ -2045,8 +2054,38 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                 free.push_back(s);
             }
         }
+        // Cover: what stands on the floor, solid, at least 24 high (a crate,
+        // a machine, not a wall), within 96 units of the guard's middle; a
+        // guard stands by it rather than in the middle of the floor, as the
+        // designers post theirs.
+        const Rect room_box = p.box();
+        std::vector<std::array<std::int32_t, 4>> covers;
+        for (const LevelItem& i : level.items) {
+            if (i.shape >= data.shapes.size() || i.z > 8) continue;
+            const ShapeInfo& s = data.shapes[i.shape];
+            int axis = 0, length = 0;
+            if (!s.is(ShapeInfo::kSolid) || s.footpad_z * 8 < 24 || wall_kind(s, axis, length)) continue;
+            if (i.x < room_box.x0 || i.y < room_box.y0 || i.x > room_box.x1 + 64 || i.y > room_box.y1 + 64) continue;
+            const bool mirrored = i.flags & 0x20;
+            const std::int32_t fx = (mirrored ? s.footpad_y : s.footpad_x) * kCell, fy = (mirrored ? s.footpad_x : s.footpad_y) * kCell;
+            covers.push_back({i.x - fx, i.y - fy, i.x, i.y});
+        }
+        auto covered = [&](const Spot& s) {
+            const std::int32_t cx = s.x - 24, cy = s.y - 24;
+            return std::any_of(covers.begin(), covers.end(), [&](const auto& b) {
+                const std::int32_t dx = std::max({b[0] - cx, 0, cx - b[2]}), dy = std::max({b[1] - cy, 0, cy - b[3]});
+                return dx * dx + dy * dy <= 96 * 96;
+            });
+        };
         for (; have < steps[k].min_guards && !free.empty() && next_link < 250; ++have) {
-            const std::size_t pick = static_cast<std::size_t>(rng.below(static_cast<int>(free.size())));
+            std::vector<std::size_t> by_cover;
+            for (std::size_t q = 0; q < free.size(); ++q) {
+                if (covered(free[q])) by_cover.push_back(q);
+            }
+            const std::size_t pick = by_cover.empty() ? static_cast<std::size_t>(rng.below(static_cast<int>(free.size())))
+                                                      : by_cover[static_cast<std::size_t>(rng.below(static_cast<int>(by_cover.size())))];
+            ++guards_added;
+            guards_by_cover += !by_cover.empty();
             Guard g;
             g.room = static_cast<int>(k);
             g.place = free[pick];
@@ -2303,6 +2342,208 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             off.quality = st.number;
             level.items.push_back(off);
             r.steams.push_back(st);
+        }
+    }
+
+    // Mines and barrels (lot 4d): a field of 3 to 5 floor mines (FLORMINE,
+    // 2 x 2 x 1: walked onto or shot, they blow up) in a room crossed on the
+    // way, off its lanes (the shortest walks between its doorways and to
+    // what the player comes for: 5 cells clear of them), where they can be
+    // seen; explosive barrels (BARRELUP, 3 x 3 x 6, they blow up when shot)
+    // near the guards of the climax and of some rooms crossed, that the
+    // player can shoot to hurt them. Drawn on their own draw of the seed.
+    {
+        constexpr std::uint16_t kShapeMine = 0x29F, kShapeBarrel = 0x0AA;
+        Rng hazards(options.seed ^ 0x4D494E45u);
+        std::vector<Spot> keep_off{r.start, {r.exit.x + 56, r.exit.y + 56, 0}};
+        for (const Lock& lock : r.locks) {
+            keep_off.push_back(lock.front.x ? lock.front : lock.key);
+            keep_off.push_back(lock.barrier);
+        }
+        for (const Spot& s : r.supplies) keep_off.push_back(s);
+        for (const Turret& t : r.turrets) keep_off.push_back(t.front);
+        for (const Steam& s : r.steams) {
+            keep_off.push_back(s.jet);
+            keep_off.push_back(s.front);
+        }
+        std::vector<Spot> guard_spots;
+        for (const Guard& g : r.guards) guard_spots.push_back(g.place);
+        for (const Guard& g : r.reinforcements) guard_spots.push_back(g.place);
+        // A room's cells, by how far (in cells, any way) each lies from its
+        // lanes; the number of doorways in use.
+        auto lanes = [&](std::size_t k) {
+            const Placed& p = placed[k];
+            const RoomPiece& piece = *p.piece;
+            const int C = piece.cols, R = piece.rows;
+            auto walkable = [&](int row, int col) {
+                return row >= 0 && col >= 0 && row < R && col < C && piece.cells[static_cast<std::size_t>(row * C + col)];
+            };
+            auto cell_at = [&](std::int32_t x, std::int32_t y) {
+                const int col = (x - piece.x0 - p.dx) / kCell, row = (y - piece.y0 - p.dy) / kCell;
+                int best = -1, best_d = 0;
+                for (int rr = 0; rr < R; ++rr) {
+                    for (int cc = 0; cc < C; ++cc) {
+                        if (!walkable(rr, cc)) continue;
+                        const int d = (rr - row) * (rr - row) + (cc - col) * (cc - col);
+                        if (best < 0 || d < best_d) best = rr * C + cc, best_d = d;
+                    }
+                }
+                return best;
+            };
+            std::vector<int> ends;
+            int doorways = 0;
+            for (std::size_t o = 0; o < p.used.size(); ++o) {
+                if (!p.used[o] && static_cast<int>(o) != p.in) continue;
+                const Opening op = p.opening(o);
+                const bool along_x = op.side == kNorth || op.side == kSouth;
+                const std::int32_t inside = op.side == kNorth || op.side == kWest ? op.edge + 8 : op.edge - 8;
+                ends.push_back(along_x ? cell_at(op.centre(), inside) : cell_at(inside, op.centre()));
+                ++doorways;
+            }
+            const Rect b = p.box();
+            for (const Spot& s : keep_off) {
+                if (s.x > b.x0 && s.x <= b.x1 + 24 && s.y > b.y0 && s.y <= b.y1 + 24) ends.push_back(cell_at(s.x - 16, s.y - 16));
+            }
+            std::erase(ends, -1);
+            std::vector<int> far(static_cast<std::size_t>(R * C), 1 << 20);
+            if (ends.empty()) return std::pair{far, doorways};
+            std::vector<int> from(static_cast<std::size_t>(R * C), -2);
+            std::deque<int> queue{ends[0]};
+            from[static_cast<std::size_t>(ends[0])] = -1;
+            while (!queue.empty()) {
+                const int at = queue.front();
+                queue.pop_front();
+                const int dr[4] = {-1, 0, 1, 0}, dc[4] = {0, 1, 0, -1};
+                for (int d = 0; d < 4; ++d) {
+                    const int rr = at / C + dr[d], cc = at % C + dc[d];
+                    if (!walkable(rr, cc) || from[static_cast<std::size_t>(rr * C + cc)] != -2) continue;
+                    from[static_cast<std::size_t>(rr * C + cc)] = at;
+                    queue.push_back(rr * C + cc);
+                }
+            }
+            std::deque<int> lane;
+            for (const int e : ends) {
+                for (int at = e; at >= 0 && from[static_cast<std::size_t>(at)] != -2; at = from[static_cast<std::size_t>(at)]) {
+                    if (far[static_cast<std::size_t>(at)] == 0) break;
+                    far[static_cast<std::size_t>(at)] = 0;
+                    lane.push_back(at);
+                }
+            }
+            while (!lane.empty()) {
+                const int at = lane.front();
+                lane.pop_front();
+                for (int dr = -1; dr <= 1; ++dr) {
+                    for (int dc = -1; dc <= 1; ++dc) {
+                        const int rr = at / C + dr, cc = at % C + dc;
+                        if (rr < 0 || cc < 0 || rr >= R || cc >= C) continue;
+                        int& f = far[static_cast<std::size_t>(rr * C + cc)];
+                        if (f <= far[static_cast<std::size_t>(at)] + 1) continue;
+                        f = far[static_cast<std::size_t>(at)] + 1;
+                        lane.push_back(rr * C + cc);
+                    }
+                }
+            }
+            return std::pair{far, doorways};
+        };
+        // A room's free places for a thing of `size` cells (its far corner
+        // at the end of a cell), its cells and a ring round them on the
+        // floor, `clear` cells off the lanes; their far corners.
+        auto places_for = [&](std::size_t k, int size, int clear, const std::vector<int>& far) {
+            const Placed& p = placed[k];
+            const RoomPiece& piece = *p.piece;
+            std::vector<Spot> out;
+            for (int row = size; row < piece.rows - 1; ++row) {
+                for (int col = size; col < piece.cols - 1; ++col) {
+                    bool ok = true;
+                    for (int rr = row - size; rr <= row + 1 && ok; ++rr) {
+                        for (int cc = col - size; cc <= col + 1 && ok; ++cc) {
+                            const std::size_t c = static_cast<std::size_t>(rr * piece.cols + cc);
+                            ok = piece.cells[c];
+                            const bool own = rr > row - size && rr <= row && cc > col - size && cc <= col;
+                            if (own && far[c] < clear) ok = false;
+                        }
+                    }
+                    if (ok) out.push_back({piece.x0 + p.dx + (col + 1) * kCell - 1, piece.y0 + p.dy + (row + 1) * kCell - 1, 0});
+                }
+            }
+            return out;
+        };
+        auto off_doors = [&](std::size_t k, const Spot& s, std::int32_t gap) {
+            const Placed& p = placed[k];
+            for (std::size_t o = 0; o < p.used.size(); ++o) {
+                const Opening op = p.opening(o);
+                const bool along_x = op.side == kNorth || op.side == kSouth;
+                const Spot d = along_x ? Spot{op.centre(), op.edge, 0} : Spot{op.edge, op.centre(), 0};
+                if (dist2(s, d) < std::int64_t{gap} * gap) return false;
+            }
+            return true;
+        };
+        auto apart_from = [&](const Spot& s, const std::vector<Spot>& others, std::int32_t gap) {
+            return std::all_of(others.begin(), others.end(), [&](const Spot& o) { return dist2(s, o) >= std::int64_t{gap} * gap; });
+        };
+        // The minefield, in 3 missions out of 5.
+        std::vector<std::size_t> crossed;
+        for (std::size_t k = 1; k < n; ++k) {
+            if (steps[k].purpose == Purpose::kContact || steps[k].purpose == Purpose::kTransit) crossed.push_back(k);
+        }
+        for (std::size_t q = crossed.size(); q > 1; --q) std::swap(crossed[q - 1], crossed[static_cast<std::size_t>(hazards.below(static_cast<int>(q)))]);
+        const bool minefield = hazards.chance(60);
+        const int wanted = hazards.range(3, 5);
+        for (const std::size_t k : crossed) {
+            if (!minefield) break;
+            const auto [far, doorways] = lanes(k);
+            if (doorways < 2) continue;
+            std::vector<Spot> spots;
+            for (const Spot& s : places_for(k, 2, 5, far)) {
+                const Spot centre{s.x - 16, s.y - 16, 0};
+                if (!off_doors(k, centre, 96) || !apart_from(centre, keep_off, 80) || !apart_from(centre, guard_spots, 80)) continue;
+                if (drawn_over(s.x, s.y) > 0) continue;
+                spots.push_back(s);
+            }
+            if (static_cast<int>(spots.size()) < wanted) continue;
+            const Spot middle = spots[static_cast<std::size_t>(hazards.below(static_cast<int>(spots.size())))];
+            std::stable_sort(spots.begin(), spots.end(), [&](const Spot& a, const Spot& b) { return dist2(a, middle) < dist2(b, middle); });
+            std::vector<Spot> field;
+            for (const Spot& s : spots) {
+                if (static_cast<int>(field.size()) == wanted || dist2(s, middle) > 224 * 224) break;
+                if (apart_from(s, field, 96)) field.push_back(s);  // one blast does not set off the next
+            }
+            if (field.size() < 3) continue;
+            for (const Spot& s : field) {
+                level.items.push_back(make_item(kShapeMine, 0, s.x, s.y, 0));
+                r.mines.push_back(s);
+                keep_off.push_back({s.x - 16, s.y - 16, 0});
+            }
+            break;
+        }
+        // The barrels: one or two in the climax, one in half the rooms
+        // crossed, 48 to 112 units from a guard of the room.
+        for (std::size_t k = 1; k < n; ++k) {
+            int count = 0;
+            if (steps[k].purpose == Purpose::kClimax) count = hazards.range(1, 2);
+            else if (steps[k].purpose == Purpose::kContact || steps[k].purpose == Purpose::kTransit) count = hazards.below(2);
+            std::vector<Spot> near_guards;
+            for (const Guard& g : r.guards) {
+                if (g.room == static_cast<int>(k)) near_guards.push_back(g.place);
+            }
+            if (!count || near_guards.empty()) continue;
+            const auto [far, doorways] = lanes(k);
+            (void)doorways;
+            std::vector<Spot> spots;
+            for (const Spot& s : places_for(k, 3, 4, far)) {
+                const Spot centre{s.x - 24, s.y - 24, 0};
+                if (!off_doors(k, centre, 96) || !apart_from(centre, keep_off, 80) || !apart_from(centre, guard_spots, 48)) continue;
+                if (apart_from(centre, near_guards, 112)) continue;
+                spots.push_back(s);
+            }
+            for (int c = 0; c < count && !spots.empty(); ++c) {
+                const Spot s = spots[static_cast<std::size_t>(hazards.below(static_cast<int>(spots.size())))];
+                level.items.push_back(make_item(kShapeBarrel, 0, s.x, s.y, 0));
+                r.barrels.push_back(s);
+                const Spot centre{s.x - 24, s.y - 24, 0};
+                keep_off.push_back(centre);
+                std::erase_if(spots, [&](const Spot& o) { return dist2({o.x - 24, o.y - 24, 0}, centre) < 96 * 96; });
+            }
         }
     }
 
@@ -2909,6 +3150,16 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     if (!r.supplies.empty()) {
         std::string line = "  supplies at";
         for (const Spot& at : r.supplies) line += " (" + std::to_string(at.x) + ", " + std::to_string(at.y) + ")";
+        r.notes.push_back(line);
+    }
+    if (guards_added) {
+        r.notes.push_back("  guards added: " + std::to_string(guards_added) + ", " + std::to_string(guards_by_cover) +
+                          " of them by cover");
+    }
+    for (const auto& [things, what] : {std::pair{&r.mines, "mines"}, std::pair{&r.barrels, "barrels"}}) {
+        if (things->empty()) continue;
+        std::string line = std::string("  ") + what + " at";
+        for (const Spot& at : *things) line += " (" + std::to_string(at.x) + ", " + std::to_string(at.y) + ")";
         r.notes.push_back(line);
     }
     for (const Steam& st : r.steams) {

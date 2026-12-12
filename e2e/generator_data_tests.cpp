@@ -28,6 +28,7 @@
 #include "engine/world/actor_anim.hpp"
 #include "engine/world/collision.hpp"
 #include "engine/world/inventory.hpp"
+#include "engine/world/projectile.hpp"
 #include "engine/world/render.hpp"
 #include "game/game.hpp"
 #include "test_saves.hpp"
@@ -575,6 +576,95 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
         }
         if (!level.supplies.empty()) std::printf("  supplies: %d of %zu reached\n", supplies_reached, level.supplies.size());
         CHECK(supplies_reached == static_cast<int>(level.supplies.size()));
+        CHECK(game->machine().faults().empty());
+    }
+
+    // The minefield: a mine of the field, walked onto from a side reached on
+    // foot, 64 to 192 units away (the player's centre on the mine's line,
+    // no other mine on the way), blows up and hurts (not to death: one
+    // blast does not set off the next).
+    if (!level.mines.empty()) {
+        auto game = play("mine");
+        World& w = game->world();
+        // Every door open (taken out), locked ones too.
+        std::vector<ObjId> doors;
+        w.for_each([&](const Item& i) {
+            const bool barrier = std::any_of(level.locks.begin(), level.locks.end(), [&](const gen::Lock& l) {
+                return i.shape == l.barrier_shape && i.x == l.barrier.x && i.y == l.barrier.y;
+            });
+            if (i.parent == 0 && (is_auto_door(i) || barrier)) doors.push_back(i.id);
+        });
+        for (ObjId d : doors) w.destroy(d);
+        const auto seen = walk_area(w, level.lifts);
+        std::vector<std::pair<std::int32_t, std::int32_t>> sides;
+        for (std::int32_t d = 64; d <= 192; d += 16) {
+            for (const auto& [sx, sy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) sides.push_back({sx * d, sy * d});
+        }
+        bool tried = false;
+        for (const gen::Spot& m : level.mines) {
+            ObjId mine = 0;
+            w.for_each([&](const Item& i) {
+                if (i.shape == 0x29F && i.x == m.x && i.y == m.y) mine = i.id;
+            });
+            CHECK(mine != 0);
+            for (const auto& [dx, dy] : sides) {
+                if (!mine || tried) break;
+                // A position reached on foot (on the walk's grid of 16 units).
+                const std::int32_t tx = m.x + 8 + dx, ty = m.y + 8 + dy;
+                const auto it_seen = std::find_if(seen.begin(), seen.end(), [&](const auto& at) {
+                    return std::abs(std::get<0>(at) - tx) <= 8 && std::abs(std::get<1>(at) - ty) <= 8 && std::get<2>(at) == 0;
+                });
+                if (it_seen == seen.end()) continue;
+                // No other mine of the field on the way (the walk's search
+                // steps over them).
+                const std::int32_t cx = std::get<0>(*it_seen) - 24, cy = std::get<1>(*it_seen) - 24;
+                const std::int32_t mx = m.x - 16, my = m.y - 16;
+                const bool crossed = std::any_of(level.mines.begin(), level.mines.end(), [&](const gen::Spot& o) {
+                    const std::int32_t ox = o.x - 16, oy = o.y - 16;
+                    if (o.x == m.x && o.y == m.y) return false;
+                    return dx ? std::abs(oy - cy) < 48 && ox >= std::min(cx, mx) - 40 && ox <= std::max(cx, mx) + 40
+                              : std::abs(ox - cx) < 48 && oy >= std::min(cy, my) - 40 && oy <= std::max(cy, my) + 40;
+                });
+                if (crossed) continue;
+                tried = true;
+                w.teleport(1, std::get<0>(*it_seen), std::get<1>(*it_seen), 0, w.current_map());
+                run_frames(*game, 2);
+                const int hp = w.npc_hp(1);
+                const Item* it = w.get(mine);
+                walk_until(*game, -dx, -dy, 90, [&] { return it->frame >= 2; });
+                run_frames(*game, 60);
+                std::printf("  mine at (%d, %d) walked onto: frame %u status %04X, hit points %d -> %u\n", m.x, m.y,
+                            it->frame, it->flags, hp, w.npc_hp(1));
+                CHECK(it->frame >= 2 && (it->flags & 0x40) && !w.is_dead(1) && w.npc_hp(1) < hp);
+            }
+        }
+        if (!tried) std::fprintf(stderr, "seed %u: no mine of the field walked onto from a side reached on foot\n", seed);
+        CHECK(tried);
+        CHECK(game->machine().faults().empty());
+    }
+
+    // An explosive barrel, shot, blows up.
+    if (!level.barrels.empty()) {
+        auto game = play("barrel");
+        World& w = game->world();
+        const gen::Spot b = level.barrels.front();
+        ObjId barrel = 0;
+        w.for_each([&](const Item& i) {
+            if (i.shape == 0xAA && i.x == b.x && i.y == b.y) barrel = i.id;
+        });
+        CHECK(barrel != 0);
+        if (barrel) {
+            w.teleport(1, b.x + 160, b.y, 0, w.current_map());
+            run_frames(*game, 2);
+            for (int k = 0; k < 12 && w.get(barrel) && w.get(barrel)->shape == 0xAA; ++k) {
+                apply_damage(game->kernel(), w, game->animations(), barrel, 1, 0, 30, 2);
+                run_frames(*game, 10);
+            }
+            run_frames(*game, 60);
+            const Item* left = w.get(barrel);
+            std::printf("  barrel at (%d, %d) shot: %s\n", b.x, b.y, left && left->shape == 0xAA ? "still there" : "blown up");
+            CHECK(!left || left->shape != 0xAA);
+        }
         CHECK(game->machine().faults().empty());
     }
 
