@@ -365,7 +365,12 @@ bool is_steam_jet(std::uint16_t shape) {
     return shape == 0x3A9 || shape == 0x4F9 || shape == 0x4FA || shape == 0x4FB || shape == 0x4FD || shape == 0x511 ||
            shape == 0x512;
 }
-constexpr float kJetReach = 128;  // from the jet's box to the hole, x and y
+// From the jet's box to the hole, x and y: the hole is found 129 units off
+// the box of the jet 6531 of map 1 (its pipe 6532, SAVEGAME VAPEUR), whose
+// leak doubled the jet (issue #37).
+constexpr float kJetReach = 192;
+// The cells, in pixels, a jet's sprite is cut in for its volumetric steam.
+constexpr int kJetCell = 6;
 
 // @orig none: port lighting (smoke)
 const Smoulder* smoulders(std::uint16_t shape, std::uint32_t frame) {
@@ -898,8 +903,11 @@ void WorldLighting::capture(const World& world, const std::vector<DrawItem>& lis
     for (const DrawItem& d : around_) decode(*d.frame);
     if (opt.liquids) gather_liquids(world);
     else liquids_.clear();
-    if (opt.smoke) gather_jets(world);
-    else jets_.clear();
+    if (opt.smoke) gather_jets(world, opt);
+    else {
+        jets_.clear();
+        hidden_jets_.clear();
+    }
     // Which item shows at each pixel, in the order they were drawn, by bands
     // of rows. Translucent items leave it to what is below; flashes and
     // explosions (drawn as sprites) only glow, and so do the fixtures that
@@ -910,6 +918,9 @@ void WorldLighting::capture(const World& world, const std::vector<DrawItem>& lis
         for (std::size_t i = 0; i < list_.size(); ++i) {
             const DrawItem& d = list_[i];
             if (d.bottom <= y0 || d.top >= y1) continue;
+            // Issue #37: a jet's sprite is replaced by volumetric steam: its
+            // pixels are left out, so its box faces are never shaded.
+            if (std::binary_search(hidden_jets_.begin(), hidden_jets_.end(), d.item->id)) continue;
             const Decoded& f = decoded(d.frame);
             const bool translucent = d.shape_flags & ShapeInfo::kTranslucent;
             for (int y = std::max(d.top, y0); y < std::min(d.bottom, y1); ++y) {
@@ -1179,10 +1190,12 @@ void WorldLighting::gather_liquids(const World& world) {
 }
 
 // The game's jets of steam around the view, open or shut (is_steam_jet):
-// the pierced pipes behind them do not leak.
+// the pierced pipes behind them do not leak. The ids gathered when
+// opt.jet_steam replaces the sprites by volumetric steam are `hidden`.
 // @orig none: port lighting (smoke)
-void WorldLighting::gather_jets(const World& world) {
+void WorldLighting::gather_jets(const World& world, const LightingOptions& opt) {
     jets_.clear();
+    hidden_jets_.clear();
     constexpr float kMargin = 900;
     const float dlo = 4.0f * view_left_ - kMargin, dhi = 4.0f * (view_left_ + width_) + kMargin;
     const float slo = 8.0f * view_top_ - kMargin, shi = 8.0f * (view_top_ + height_ + 256) + kMargin;
@@ -1190,20 +1203,39 @@ void WorldLighting::gather_jets(const World& world) {
         if (!is_steam_jet(item.shape) || item.off_map || item.parent != 0 || (item.flags & kItemContained)) return;
         const ShapeInfo* info = world.shape_info(item.shape);
         if (!info) return;
+        // The marker 0x3A9 of a shut jet is not drawn (an editor shape): no steam.
+        const bool shown = !info->is(ShapeInfo::kEditor) && !(item.flags & (kItemInvisible | kItemEthereal));
         const bool mirrored = item.flags & kItemFlipped;
         const float x = float(world_from_usecode(item.x)), y = float(world_from_usecode(item.y));
         const float dx = float((mirrored ? info->footpad_y : info->footpad_x) * kFootpadXY);
         const float dy = float((mirrored ? info->footpad_x : info->footpad_y) * kFootpadXY);
         if (x - (y - dy) < dlo || (x - dx) - y > dhi || x + y < slo || (x - dx) + (y - dy) > shi) return;
         const float z = float(item.z), top = float(item.z + info->footpad_z * kFootpadZ);
-        jets_.push_back({{x - dx, y - dy, z * kLightZScale}, {x, y, top * kLightZScale}});
+        Jet jet;
+        jet.lo = {x - dx, y - dy, z * kLightZScale};
+        jet.hi = {x, y, top * kLightZScale};
+        jet.id = item.id;
+        jet.shown = shown;
+        jet.mirrored = mirrored;
+        jet.shape = item.shape;
+        jet.frame = item.frame;
+        jet.x = world_from_usecode(item.x);
+        jet.y = world_from_usecode(item.y);
+        jet.z = item.z;
+        jets_.push_back(jet);
+        // Volumetric steam instead of the sprite (issue #37): the item's
+        // pixels are not recorded, so the shading never sees the box faces
+        // of its sprite.
+        if (opt.jet_steam && shown) hidden_jets_.push_back(item.id);
     });
+    std::sort(hidden_jets_.begin(), hidden_jets_.end());
 }
 
 // Whether `p` (lighting space) is by one of the game's jets of steam.
 // @orig none: port lighting (smoke)
 bool WorldLighting::by_jet(const Vec3& p) const {
-    for (const auto& [lo, hi] : jets_) {
+    for (const Jet& jet : jets_) {
+        const Vec3& lo = jet.lo, &hi = jet.hi;
         if (p.x >= lo.x - kJetReach && p.x <= hi.x + kJetReach && p.y >= lo.y - kJetReach &&
             p.y <= hi.y + kJetReach && p.z >= lo.z - 32 * kLightZScale && p.z <= hi.z + 32 * kLightZScale)
             return true;
@@ -1293,6 +1325,114 @@ void WorldLighting::steam(std::vector<PuffState>& out) const {
             s.emit = 0.08f;
             if (s.density <= 1e-5f) continue;
             out.push_back(s);
+            ++count;
+        }
+    }
+}
+
+// A jet's sprite frame cut in cells of kJetCell x kJetCell pixels, on a
+// grid anchored at the item's anchor: the cells it covers, with their share
+// of covered pixels, the middle of those, from the anchor, unmirrored, and
+// their brightness (in the palette shown: set_palette forgets the cells).
+// @orig none: port lighting (smoke)
+const std::vector<WorldLighting::JetCell>& WorldLighting::jet_cells(std::uint16_t shape, std::uint32_t frame) const {
+    const std::uint32_t key = std::uint32_t{shape} << 16 | (frame & 0xFFFF);
+    if (const auto it = jet_cells_.find(key); it != jet_cells_.end()) return it->second;
+    std::vector<JetCell> cells;
+    const Shape* sh = shapes_.get(shape);
+    if (sh && frame < sh->frames().size()) {
+        const ShapeFrame& f = sh->frames()[frame];
+        struct Sum {
+            float x = 0, y = 0, lum = 0;
+            int n = 0;
+        };
+        std::map<std::pair<int, int>, Sum> sums;
+        for (int fy = 0; fy < f.height; ++fy) {
+            for (int fx = 0; fx < f.width; ++fx) {
+                const int colour = f.pixel(fx, fy);
+                if (colour < 0) continue;
+                const int ox = fx - f.xoff, oy = fy - f.yoff;
+                const auto cell = std::pair{static_cast<int>(std::floor(ox / float(kJetCell))),
+                                            static_cast<int>(std::floor(oy / float(kJetCell)))};
+                Sum& sum = sums[cell];
+                sum.x += ox + 0.5f;
+                sum.y += oy + 0.5f;
+                sum.lum += lum_[colour & 0xFF];
+                ++sum.n;
+            }
+        }
+        for (const auto& [cell, sum] : sums) {
+            cells.push_back({sum.x / sum.n, sum.y / sum.n, sum.n / float(kJetCell * kJetCell), sum.lum / sum.n,
+                             static_cast<std::int16_t>(cell.first), static_cast<std::int16_t>(cell.second)});
+        }
+    }
+    return jet_cells_.emplace(key, std::move(cells)).first->second;
+}
+
+// The volumetric steam of the game's jets (issue #37), in place of their
+// sprites: the frame the item shows, cut in cells (jet_cells), each covered
+// cell a puff on the line of sight through its pixels, in the middle of the
+// jet's box (the damaging one) and kept inside it. So the steam has the
+// sprite's shape, frame by frame (opening, looping, shutting), in the box
+// that hurts; the lighting gives it its relief, the same from every side.
+// Only the noise moves within a cell: a puff keeps its seed from frame to
+// frame (its place in the grid), the sprite animation alone changes the shape.
+// @orig none: port lighting (smoke)
+void WorldLighting::jet_steam(std::vector<PuffState>& out) const {
+    constexpr std::size_t kMaxJetSteam = 640;
+    // About 0.3 pixel a lighting unit, in any direction on screen.
+    constexpr float kUnitsPerPixel = 1 / 0.3f;
+    const float t = ticks_ / 60.0f;
+    std::size_t count = 0;
+    for (const Jet& jet : jets_) {
+        if (!jet.shown) continue;
+        const std::vector<JetCell>& cells = jet_cells(jet.shape, jet.frame);
+        if (cells.empty()) continue;
+        // The sprite's anchor (projected, absolute), the box in world units.
+        const float ax = float((jet.x - jet.y) >> 2), ay = float(((jet.x + jet.y) >> 3) - jet.z);
+        const float lox = jet.lo.x, hix = jet.hi.x, loy = jet.lo.y, hiy = jet.hi.y;
+        const float loz = jet.lo.z / kLightZScale, hiz = jet.hi.z / kLightZScale;
+        const std::uint32_t own = hash32(jet.id * 2654435761u);
+        // Off screen: nothing to draw.
+        const float margin = 160;
+        if (ax + margin < float(view_left_) || ax - margin > float(view_left_ + width_) ||
+            ay + margin < float(view_top_) || ay - 2 * margin > float(view_top_ + height_))
+            continue;
+        for (const JetCell& c : cells) {
+            if (count >= kMaxJetSteam) return;
+            // The cell's pixels on screen (projected): mirrored, the sprite
+            // is flipped round its anchor.
+            const float u = ax + (jet.mirrored ? -c.x : c.x), v = ay + c.y;
+            // Its line of sight: x - y = 4u, (x + y) / 8 - z = v, along
+            // s = x + y; the stretch of it within the box, by each axis.
+            const float s0 = std::max({2 * lox - 4 * u, 2 * loy + 4 * u, 8 * (loz + v)});
+            const float s1 = std::min({2 * hix - 4 * u, 2 * hiy + 4 * u, 8 * (hiz + v)});
+            const float sm = (s0 + s1) * 0.5f;
+            const std::uint32_t serial =
+                hash32(own ^ static_cast<std::uint32_t>(c.col) * 73856093u ^ static_cast<std::uint32_t>(c.row) * 19349663u);
+            PuffState p;
+            p.radius = kJetCell * (0.6f + 0.3f * c.cover) * kUnitsPerPixel;
+            // In the middle of that stretch; a cell whose line misses the box
+            // (the sprite overflowing it) at the nearest place inside it. Kept
+            // off the box's sides by part of the puff.
+            const float inset = p.radius * 0.35f;
+            auto keep = [&](float w, float lo, float hi) {
+                return lo + inset < hi - inset ? std::clamp(w, lo + inset, hi - inset) : (lo + hi) * 0.5f;
+            };
+            const float wx = keep((sm + 4 * u) * 0.5f, lox, hix), wy = keep((sm - 4 * u) * 0.5f, loy, hiy);
+            const float wz = keep(sm * 0.125f - v, loz, hiz);
+            p.centre = {wx, wy, wz * kLightZScale};
+            // As thick as the cell is covered; as light as its pixels (the
+            // sprite's billows, darker in their folds).
+            p.density = 0.05f * std::min(1.0f, c.cover * 1.4f);
+            p.heat = 0;
+            p.grey = std::clamp(c.lum * 0.95f, 0.2f, 0.85f);
+            p.seed = puff_random(serial, 8) * 100.0f;
+            p.time = t + puff_random(serial, 9) * 10.0f;
+            p.feature = 8;
+            p.emit = 0;
+            if (p.density <= 1e-5f) continue;
+            out.push_back(p);
             ++count;
         }
     }
@@ -1450,6 +1590,7 @@ void WorldLighting::smoulder(std::vector<PuffState>& out) const {
 void WorldLighting::puff_states(std::vector<PuffState>& out) const {
     out.clear();
     steam(out);
+    jet_steam(out);
     smoulder(out);
     for (const SmokePuff& p : puffs_) {
         const float age = (ticks_ - p.born) / 60.0f;
@@ -2064,12 +2205,17 @@ Vec3 WorldLighting::smoke_over(Vec3 colour, int px, int py, bool clip, float sur
 // The palette shown (fades, colour cycling): linear colours and luminance.
 // @orig none: port lighting
 void WorldLighting::set_palette(const Palette& palette) {
+    bool changed = false;
     for (int i = 0; i < 256; ++i) {
         const Rgb& c = palette.colors[i];
         lin_[i] = {srgb_to_linear(c.r), srgb_to_linear(c.g), srgb_to_linear(c.b)};
         lum_[i] = std::sqrt(lin_[i].x * 0.3f + lin_[i].y * 0.59f + lin_[i].z * 0.11f);
-        flat_[i] = 0xFF000000u | std::uint32_t{c.r} << 16 | std::uint32_t{c.g} << 8 | c.b;
+        const std::uint32_t flat = 0xFF000000u | std::uint32_t{c.r} << 16 | std::uint32_t{c.g} << 8 | c.b;
+        changed = changed || flat != flat_[i];
+        flat_[i] = flat;
     }
+    // The jets' cells keep their pixels' brightness in this palette.
+    if (changed) jet_cells_.clear();
 }
 
 std::uint32_t WorldLighting::pack(const Vec3& c) const {

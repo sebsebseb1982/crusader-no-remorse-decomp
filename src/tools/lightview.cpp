@@ -120,10 +120,21 @@ void render(const World& world, ShapeCache& shapes, const XformTable& xform, con
     v.opt.ambient = kAmbient[v.ambient];
     const int left = ((camera.x - camera.y) >> 2) - kW / 2;
     const int top = (((camera.x + camera.y) >> 3) - camera.z) - kH / 2;
-    const auto list = build_display_list(world, shapes, View{left, top}, kW, kH);
+    auto list = build_display_list(world, shapes, View{left, top}, kW, kH);
     Surface8 screen(kW, kH);
     draw_display_list(screen, list, &xform);
-    lighting.capture(world, list, screen, left, top, palette, v.opt, v.ticks++);
+    lighting.capture(world, list, screen, left, top, palette, v.opt, v.ticks);
+    // As in the game (issue #37): lit, the jets of steam are volumetric
+    // steam, their sprites left out; the capture tells which they are.
+    if (v.lit && !lighting.hidden_jets().empty()) {
+        DisplayExtras extras;
+        extras.hidden = lighting.hidden_jets();
+        list = build_display_list(world, shapes, View{left, top}, kW, kH, nullptr, &extras);
+        screen.clear(0);
+        draw_display_list(screen, list, &xform);
+        lighting.capture(world, list, screen, left, top, palette, v.opt, v.ticks);
+    }
+    ++v.ticks;
     argb.resize(kW * kH);
     if (!v.lit) {
         for (int i = 0; i < kW * kH; ++i) {

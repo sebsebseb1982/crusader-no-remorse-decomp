@@ -133,6 +133,8 @@ struct LightingOptions {
     bool player_lamp = true;     // the Silencer's lamp (item 1): a beam in front of him
     std::optional<float> player_lamp_heading;  // continuous direction units, 16 per turn
     bool smoke = true;           // explosions and shots leave smoke, broken electric things smoulder
+    bool jet_steam = true;       // the game's jets of steam are volumetric fog instead of their
+                                 // sprites (issue #37: the sprites' box faces shaded badly)
     bool liquids = true;         // liquids glow green and steam (the steam with smoke)
     // Port addition (christmas_rockets.hpp): the rockets in flight are
     // Christmas baubles, without exhaust light nor trail of smoke, and the
@@ -281,6 +283,11 @@ public:
     bool captured() const { return width_ > 0; }
     void forget() { width_ = height_ = 0; }
 
+    // The jets of steam whose sprite the capture left out because their
+    // volumetric steam replaces it (opt.jet_steam): sorted ids, for the
+    // DisplayExtras::hidden of the next display list (issue #37).
+    const std::vector<ObjId>& hidden_jets() const { return hidden_jets_; }
+
     // The lit picture (0xAARRGGBB, `screen` size) of `screen`: its pixels
     // still showing the captured world are lit, the others shown as they are.
     // False (nothing written) when the capture does not fit `screen`.
@@ -362,9 +369,10 @@ private:
     void gather_occluders(const World& world);
     void gather_liquids(const World& world);
     void liquid_lights(std::vector<PointLight>& lights) const;
-    void gather_jets(const World& world);
+    void gather_jets(const World& world, const LightingOptions& opt);
     bool by_jet(const Vec3& p) const;
     void steam(std::vector<PuffState>& out) const;
+    void jet_steam(std::vector<PuffState>& out) const;
     void smoulder(std::vector<PuffState>& out) const;
     std::optional<std::pair<float, float>> hole(std::uint16_t shape, std::uint32_t frame, std::uint32_t whole) const;
     void spawn_smoke(const World& world);
@@ -437,8 +445,31 @@ private:
         bool steams;
     };
     std::vector<Liquid> liquids_;
-    // The game's jets of steam around the view, open or shut: their boxes.
-    std::vector<std::pair<Vec3, Vec3>> jets_;
+    // The game's jets of steam around the view, open or shut: their boxes
+    // (lighting space), their item, and the sprite it shows (the frame of its
+    // animation, its anchor in world units), when drawn.
+    struct Jet {
+        Vec3 lo, hi;
+        ObjId id = 0;
+        bool shown = false;
+        bool mirrored = false;
+        std::uint16_t shape = 0;
+        std::uint32_t frame = 0;
+        std::int32_t x = 0, y = 0, z = 0;
+    };
+    std::vector<Jet> jets_;
+    // A jet's sprite frame cut in cells of kJetCell pixels (jet_cells): each
+    // cell's covered share and the middle of its covered pixels, from the
+    // anchor (unmirrored), their brightness, and its place in the grid (the
+    // puff's seed).
+    struct JetCell {
+        float x, y, cover, lum;
+        std::int16_t col, row;
+    };
+    const std::vector<JetCell>& jet_cells(std::uint16_t shape, std::uint32_t frame) const;
+    mutable std::unordered_map<std::uint32_t, std::vector<JetCell>> jet_cells_;
+    // The ids of the jets of the capture, for hiding their sprites (opt.jet_steam).
+    std::vector<ObjId> hidden_jets_;
 
     // Smoke.
     std::vector<SmokePuff> puffs_;
