@@ -359,6 +359,28 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
     // the walls where it can (a step on a cell with less room round it, 5 x
     // 5 cells, costs 4: the engine's walls stop a box that the grid lets
     // by, at a door's frame).
+    // Force floors (`FFFLOOR*`, striking in turn: the shock throws the
+    // player back), kept off where the way can (seed 10 in version 34: a
+    // checker of them before the key room's door, which a player threads).
+    std::vector<std::uint8_t> force(grid.walk.size());
+    for (const LevelItem& i : level.level.items) {
+        if (i.shape >= game_data.class_names.size() || game_data.class_names[i.shape].rfind("FFFLOOR", 0) != 0) continue;
+        const ShapeInfo& s = game_data.shapes[i.shape];
+        const bool turned = i.flags & 0x20;
+        const int fx = std::max(1, int{turned ? s.footpad_y : s.footpad_x}), fy = std::max(1, int{turned ? s.footpad_x : s.footpad_y});
+        for (int r = std::max(0, i.y / 16 - fy + 1); r <= i.y / 16 && r < H; ++r) {
+            for (int c = std::max(0, i.x / 16 - fx + 1); c <= i.x / 16 && c < W; ++c) force[static_cast<std::size_t>(r * W + c)] = 1;
+        }
+    }
+    auto forced = [&](int row, int col) {
+        for (int dr = -1; dr <= 2; ++dr) {
+            for (int dc = -1; dc <= 2; ++dc) {
+                const int r = row + dr, c = col + dc;
+                if (r >= 0 && c >= 0 && r < H && c < W && force[static_cast<std::size_t>(r * W + c)]) return true;
+            }
+        }
+        return false;
+    };
     auto roomy = [&](int row, int col) {
         if (row < 2 || col < 2 || row >= H - 3 || col >= W - 3) return false;
         for (int dr = -2; dr <= 3; ++dr) {
@@ -395,7 +417,7 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
                     const int r = at / W + dr, c = at % W + dc;
                     if (!open(r, c)) continue;
                     if (dr && dc && (!open(at / W + dr, at % W) || !open(at / W, at % W + dc))) continue;
-                    const int step = (dr && dc ? 14 : 10) * (roomy(r, c) ? 1 : 4);
+                    const int step = (dr && dc ? 14 : 10) * (roomy(r, c) ? 1 : 4) * (forced(r, c) ? 20 : 1);
                     const std::size_t k = static_cast<std::size_t>(r * W + c);
                     if (c0 + step >= cost[k]) continue;
                     cost[k] = c0 + step;
@@ -455,16 +477,20 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
         int backs = 0;    // the steps back from a shut door
         int door_backs = 0;  // the steps back from before a door, stopped there
         int shorts = 0;      // the straight steps where an aslant walk would not start
+        int reopens = 0;     // the doors opened again on the way
         // Given up after 20 tries that bring it no nearer.
         std::int64_t nearest_yet = -1;
         int no_nearer = 0;
-        for (int tries = 0; tries < 400 && no_nearer < 20; ++tries) {
+        for (int tries = 0; tries < 400; ++tries) {
             if (in_range(to, range)) return true;
             {
+                // (Counted before the test: the last walk may have brought
+                // it nearer, seed 29 through a card door opened again.)
                 const Item* p = w.get(1);
                 const std::int64_t d = std::int64_t{p->x - to.x} * (p->x - to.x) + std::int64_t{p->y - to.y} * (p->y - to.y);
                 if (nearest_yet < 0 || d + 16 * 16 < nearest_yet) nearest_yet = d, no_nearer = 0;
                 else ++no_nearer;
+                if (no_nearer >= 20) break;
             }
             const std::vector<int> path = plan(to, range);
             if (path.empty()) {
@@ -549,8 +575,7 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
                     w.for_each([&](const Item& i) {
                         if (i.parent == 0 && i.id != 1 && std::abs(i.x - p->x) < 64 && std::abs(i.y - p->y) < 64 && i.z < 40) {
                             std::printf(" [under 0x%03X f%u (%d, %d, %d)]", i.shape, i.frame, i.x, i.y, i.z);
-                        }
-                    });
+                        }                    });
                     {
                         const auto rec = w.npc_record(1);
                         std::printf(" stasis %d hp %u anim %u dir %u screen %d", int(w.state.avatar_in_stasis), w.npc_hp(1), rec.empty() ? 0u : unsigned(rec[npc::kLastAnim]),
@@ -572,6 +597,34 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
                     if (!off) return false;
                     lx = p->x, ly = p->y;  // (not a teleporter)
                     break;
+                }
+                if (still > 20) {
+                    // A door opened before has shut again: the card through
+                    // its reader, the code on its keypad, again.
+                    // First, before the steps back from a door (seed 29: the
+                    // alarm switched off, the card door shut again), and the
+                    // walk then counted as new.
+                    bool again = false;
+                    for (std::size_t k = 0; k < level.locks.size() && reopens < 3; ++k) {
+                        const gen::Lock& lock = level.locks[k];
+                        if (!opened[k] || (lock.kind != gen::LockKind::kCardDoor && lock.kind != gen::LockKind::kKeypadDoor)) continue;
+                        if (std::abs(lock.barrier.x - p->x) > 160 || std::abs(lock.barrier.y - p->y) > 160) continue;
+                        const ObjId reader = find(lock.reader_shape, lock.reader);
+                        if (!reader) continue;
+                        game.key(0x48, true, false, 0);
+                        walking = false;
+                        if (lock.kind == gen::LockKind::kCardDoor) use_item(w, reader);
+                        else if (type_code) type_code(reader, codes[k]);
+                        step_frames(60);
+                        std::printf("  bot: %s %u opened again\n", gen::lock_name(lock.kind), lock.number);
+                        again = true;
+                    }
+                    if (again) {
+                        ++reopens;
+                        nearest_yet = -1;
+                        lx = p->x, ly = p->y;
+                        break;
+                    }
                 }
                 if (still > 20) {
                     // Stopped by a fixed thing on the floor: its footprint
@@ -697,23 +750,6 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
                         game.key(0x48, true, false, 0);
                         walking = false;
                         break;
-                    }
-                }
-                if (still > 20) {
-                    // A door opened before has shut again: the card through
-                    // its reader, the code on its keypad, again.
-                    for (std::size_t k = 0; k < level.locks.size(); ++k) {
-                        const gen::Lock& lock = level.locks[k];
-                        if (!opened[k] || (lock.kind != gen::LockKind::kCardDoor && lock.kind != gen::LockKind::kKeypadDoor)) continue;
-                        if (std::abs(lock.barrier.x - p->x) > 160 || std::abs(lock.barrier.y - p->y) > 160) continue;
-                        const ObjId reader = find(lock.reader_shape, lock.reader);
-                        if (!reader) continue;
-                        game.key(0x48, true, false, 0);
-                        walking = false;
-                        if (lock.kind == gen::LockKind::kCardDoor) use_item(w, reader);
-                        else if (type_code) type_code(reader, codes[k]);
-                        step_frames(60);
-                        std::printf("  bot: %s %u opened again\n", gen::lock_name(lock.kind), lock.number);
                     }
                 }
                 if (still > 20) {
@@ -910,6 +946,62 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
         std::printf("  bot: %s %u opened, %d frames\n", name, lock.number, frames);
     }
     if (!valves()) return gave_up(__LINE__);
+    // Storeys: the way out upstairs, by its lift (as check_lift rides it):
+    // to its foot, onto the platform, which rises under the player (its
+    // call box below brings it down first if it waits above), off at the
+    // top; then the plan on the upper storey's grid.
+    for (const gen::Lift& lift : level.lifts) {
+        if (level.exit.z < gen::kStorey - 8 || w.get(1)->z >= gen::kStorey - 8) continue;
+        if (!go(lift.bottom, 16, "the lift")) return gave_up(__LINE__);
+        ObjId platform = 0, below = 0;
+        w.for_each([&](const Item& i) {
+            if (i.parent != 0 || (i.quality & 0xFF) != lift.number) return;
+            if (i.shape == 0x12F) platform = i.id;
+            if (i.shape == lift.box_shape && i.z == lift.bottom_box.z) below = i.id;
+        });
+        if (!platform || !below) return gave_up(__LINE__);
+        auto wait_platform = [&](int z) {
+            for (int f = 0; f < 900 && w.get(platform)->z != z; ++f) step_frames(1);
+            step_frames(10);
+            return w.get(platform)->z == z;
+        };
+        if (w.get(platform)->z != 1) {
+            use_item(w, below);
+            if (!wait_platform(1)) return gave_up(__LINE__);
+        }
+        const std::int32_t dx = lift.top.x - lift.bottom.x, dy = lift.top.y - lift.bottom.y;
+        const int before = frames;
+        walk_until(game, dx, dy, 240, [&] {
+            const Item& q = *w.get(1);
+            ++frames;
+            return q.x - 47 >= lift.x0 + 8 && q.x < lift.x1 - 8 && q.y - 47 >= lift.y0 + 8 && q.y < lift.y1 - 8;
+        });
+        const bool risen = wait_platform(88);
+        if (std::getenv("BOT_TRACE")) {
+            const Item& q = *w.get(1);
+            std::printf("    lift: bottom (%d, %d), platform %d..%d x %d..%d, player (%d, %d, %d), risen %d\n", lift.bottom.x,
+                        lift.bottom.y, lift.x0, lift.x1, lift.y0, lift.y1, q.x, q.y, q.z, risen);
+        }
+        if (!risen) return gave_up(__LINE__);
+        walk_until(game, dx, dy, 240, [&] {
+            // (Along the way only: it comes onto the platform a little
+            // off its middle; seed 9 walked on to the exit.)
+            const Item& q = *w.get(1);
+            ++frames;
+            return std::abs(dx) > std::abs(dy) ? (dx > 0 ? q.x >= lift.top.x - 8 : q.x <= lift.top.x + 8)
+                                               : (dy > 0 ? q.y >= lift.top.y - 8 : q.y <= lift.top.y + 8);
+        });
+        step_frames(20);
+        if (std::getenv("BOT_TRACE")) {
+            const Item& q = *w.get(1);
+            std::printf("    lift: off towards (%d, %d), player (%d, %d, %d), exit (%d, %d, %d), start (%d, %d), platform z %d\n", lift.top.x, lift.top.y, q.x, q.y, q.z, level.exit.x, level.exit.y, level.exit.z, level.start.x, level.start.y,
+                        w.get(platform)->z);
+        }
+        if (w.get(1)->z < gen::kStorey - 8) return gave_up(__LINE__);
+        grid = gen::walk_grid(level.level.items, game_data, gen::kStorey);
+        rebuild();
+        std::printf("  bot: up the lift %u, %d frames\n", lift.number, frames - before);
+    }
     if (!go(level.exit, 32, "the exit")) return gave_up(__LINE__);
     bool arrived = false;
     (void)teleported;
@@ -1457,7 +1549,7 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
                 for (std::int32_t d = 160; d >= 80 && !placed_there; d -= 16) {
                     const std::int32_t x = along_x ? before.x - 24 : before.x + s * d;
                     const std::int32_t y = along_x ? before.y + s * d : before.y - 24;
-                    w.teleport(1, x, y, 0, w.current_map());
+                    w.teleport(1, x, y, before.z, w.current_map());  // (a door upstairs: z 96)
                     run_frames(*game, 30);
                     placed_there = std::abs(w.get(1)->x - x) <= 8 && std::abs(w.get(1)->y - y) <= 8;
                     if (placed_there) side = s;
@@ -1940,10 +2032,16 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
         // From the room's side of the jet, a walk through it toward the door.
         constexpr std::uint8_t kUp = 0x48;
         auto walk_through = [&](int frames) {
-            constexpr int far = 64;
-            const gen::Spot from = st.along_x ? gen::Spot{st.jet.x - 16, st.jet.y + far, 0}
-                                              : gen::Spot{st.jet.x + far, st.jet.y - 16, 0};
-            w.teleport(1, from.x, from.y, 0, w.current_map());
+            // From 64 units, else a little further or nearer (furniture
+            // there: seed 8 with the way out upstairs, a teleport onto it
+            // left the player at the start).
+            for (const int far : {64, 80, 48, 96, 112}) {
+                const gen::Spot from = st.along_x ? gen::Spot{st.jet.x - 16, st.jet.y + far, st.jet.z}
+                                                  : gen::Spot{st.jet.x + far, st.jet.y - 16, st.jet.z};
+                w.teleport(1, from.x, from.y, from.z, w.current_map());
+                run_frames(*game, 2);
+                if (std::abs(w.get(1)->x - from.x) <= 8 && std::abs(w.get(1)->y - from.y) <= 8) break;
+            }
             w.set_npc_word(1, 0x00, 200);
             run_frames(*game, 10);
             if (!shots_dir.empty() && frames > 0) {
@@ -2109,6 +2207,15 @@ void review(const std::filesystem::path& data, const gen::GameData& game_data, s
             shoot(game, levels[0].map, spots[k].first, spots[k].second, zs[k],
                   "mission" + std::to_string(seed) + "-" + std::to_string(v));
         }
+        // Storeys: the lifts, from below and above, and the room upstairs.
+        for (std::size_t q = 0; q < levels[0].result.lifts.size(); ++q) {
+            const gen::Lift& l = levels[0].result.lifts[q];
+            const std::string base = "mission" + std::to_string(seed) + "-lift" + std::to_string(q);
+            shoot(game, levels[0].map, l.bottom.x, l.bottom.y, l.bottom.z, base + "-below");
+            shoot(game, levels[0].map, l.top.x, l.top.y, l.top.z, base + "-above");
+            const gen::Spot in = gen::entry(levels[0].result, l.upper_room);
+            shoot(game, levels[0].map, in.x, in.y, in.z, base + "-room");
+        }
         std::printf("mission %u kept in %s\n", seed, mod.string().c_str());
     }
     // The original maps: as many views, on maps drawn among those with rooms.
@@ -2155,6 +2262,7 @@ int main(int argc, char** argv) {
         if (std::string(argv[i]) == "--review") review_dir = argv[i + 1];
         if (std::string(argv[i]) == "--bot" || std::string(argv[i + 1]) == "--bot") bot_mode = true;
         if (std::string(argv[i]) == "--views") review_views = std::stoi(argv[i + 1]);
+        if (std::string(argv[i]) == "--upstairs" || std::string(argv[i + 1]) == "--upstairs") gen::no_limit_upstairs_override = 1;
     }
     const gen::GameData game_data = gen::GameData::load(data);
     if (!review_dir.empty()) {

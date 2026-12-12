@@ -46,6 +46,13 @@ constexpr std::uint8_t kCodeMessages[] = {10, 18, 19};  // TEXTFILE texts that g
 // TRIGGER (and a monitor's search for its VALUEBOX) looks no farther than
 // global 0x40 * 32 = 3,200 units (docs/GENERATEUR.md, milestone 2).
 constexpr std::int32_t kTriggerReach = 3000;
+// Lifts (map 5, as the rule levels build them): the platform and its pad,
+// call boxes, railings round the shaft at the top.
+constexpr std::uint16_t kShapeLiftPlatform = 0x12F;  // ELEVPLAT, 8 x 8 x 1
+constexpr std::uint16_t kShapeLiftPad = 0x4CD;       // TRIGPAD, 8 x 8 x 0, on the platform
+constexpr std::uint16_t kShapeCallBoxNS = 0x081, kShapeCallBoxEW = 0x080;  // BOX_NS 2 x 1 x 4, BOX_EW 1 x 2 x 4
+constexpr std::uint16_t kRailings[2][4] = {{0x08B, 0x08C, 0x08D, 0x093}, {0x091, 0x092, 0x070, 0x093}};
+constexpr std::int32_t kLiftSize = 128, kLiftBottom = 1, kLiftCorridor = 512;
 constexpr int kFirstLink = 32;
 
 bool is_door_shape(std::uint16_t s) {
@@ -107,7 +114,17 @@ struct Joint {
     std::int32_t line = 0;         // the wall's cells: [line, line + 16) across
     std::int32_t centre = 0;       // the door's centre, along the wall
     std::int32_t from = 0, to = 0; // the two openings together, along the wall
+    // Storeys: a lift corridor (its length, kLiftCorridor) between the
+    // parent's wall line and the child's, the child upstairs; `from` and
+    // `to` are then the parent's opening, `cfrom` and `cto` the child's.
+    std::int32_t corridor = 0;
+    std::int32_t cfrom = 0, cto = 0;
     bool along_x() const { return side == kNorth || side == kSouth; }
+    // The child's wall line, past the corridor.
+    std::int32_t child_line() const {
+        if (!corridor) return line;
+        return side == kEast || side == kSouth ? line + kUnitW + corridor : line - kUnitW - corridor;
+    }
 };
 
 // A door fits in: an opening of the original map 96 to 224 units wide, or a
@@ -274,6 +291,15 @@ int no_limit_second_source(std::uint32_t seed, int source_map) {
     return others.empty() ? 0 : others[((seed * 0x85EBCA6Bu) >> 12) % others.size()];
 }
 
+int no_limit_upstairs_override = -1;
+
+bool no_limit_upstairs(std::uint32_t seed) {
+    if (no_limit_upstairs_override >= 0) return no_limit_upstairs_override != 0;
+    // One seed in two (from bits of its own, not the plan's nor the
+    // source's); the way out goes upstairs when a lift corridor fits.
+    return ((seed * 0x2C1B3C6Du) >> 17) % 2 == 0;
+}
+
 const char* purpose_name(Purpose p) {
     switch (p) {
         case Purpose::kArrival: return "arrival";
@@ -378,36 +404,51 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
 std::string check_walkable(const Result& r, const GameData& data, int* failed_room, bool* failed_panel) {
     if (failed_panel) *failed_panel = false;
     if (r.rooms.empty()) return "no room";
-    WalkGrid g = walk_grid(r.level.items, data, 0);
+    // A grid by storey (z 0, 96), joined by the lifts.
+    const int storeys = r.storeys >= 2 ? 2 : 1;
+    std::vector<WalkGrid> grids;
+    for (int s = 0; s < storeys; ++s) grids.push_back(walk_grid(r.level.items, data, s * kStorey));
+    // Both grids over the same extent (the items').
+    const int W = grids[0].W, H = grids[0].H;
+    const std::size_t N = static_cast<std::size_t>(W) * static_cast<std::size_t>(H);
+    auto storey_of = [&](std::int32_t z) { return std::min(storeys - 1, z >= kStorey - 8 ? 1 : 0); };
     // A lock's barrier (a door, an energy wall) is a way through once open.
     auto barrier_cells = [&](const Lock& lock, auto each) {
         if (lock.barrier_shape >= data.shapes.size()) return;
         const ShapeInfo& s = data.shapes[lock.barrier_shape];
+        const std::size_t base = static_cast<std::size_t>(storey_of(lock.barrier.z)) * N;
         const int c1 = lock.barrier.x / kCell, r1 = lock.barrier.y / kCell;
-        for (int rr = std::max(0, r1 - std::max(1, int{s.footpad_y}) + 1); rr <= r1 && rr < g.H; ++rr) {
-            for (int cc = std::max(0, c1 - std::max(1, int{s.footpad_x}) + 1); cc <= c1 && cc < g.W; ++cc) {
-                each(static_cast<std::size_t>(rr * g.W + cc));
+        for (int rr = std::max(0, r1 - std::max(1, int{s.footpad_y}) + 1); rr <= r1 && rr < H; ++rr) {
+            for (int cc = std::max(0, c1 - std::max(1, int{s.footpad_x}) + 1); cc <= c1 && cc < W; ++cc) {
+                each(base + static_cast<std::size_t>(rr * W + cc));
             }
         }
     };
-    for (const Lock& lock : r.locks) barrier_cells(lock, [&](std::size_t k) { g.door[k] = 1; });
+    std::vector<std::uint8_t> walk(N * storeys), door(N * storeys);
+    for (int s = 0; s < storeys; ++s) {
+        std::copy(grids[s].walk.begin(), grids[s].walk.end(), walk.begin() + static_cast<std::ptrdiff_t>(s * N));
+        std::copy(grids[s].door.begin(), grids[s].door.end(), door.begin() + static_cast<std::ptrdiff_t>(s * N));
+    }
+    for (const Lock& lock : r.locks) barrier_cells(lock, [&](std::size_t k) { door[k] = 1; });
     // A conveyor (`ROLL*`: its rollers carry what stands on them one way;
     // walked against, the player stays where he is: the bot was held in
     // front of a card reader, seeds 5 and 39) is not a way.
     for (const LevelItem& i : r.level.items) {
         if (i.shape >= data.class_names.size() || data.class_names[i.shape].rfind("ROLL", 0) != 0) continue;
         const ShapeInfo& s = data.shapes[i.shape];
+        const std::size_t base = static_cast<std::size_t>(storey_of(i.z)) * N;
         const bool turned = i.flags & 0x20;
         const int fx = std::max(1, int{turned ? s.footpad_y : s.footpad_x}), fy = std::max(1, int{turned ? s.footpad_x : s.footpad_y});
-        for (int rr = std::max(0, i.y / kCell - fy + 1); rr <= i.y / kCell && rr < g.H; ++rr) {
-            for (int cc = std::max(0, i.x / kCell - fx + 1); cc <= i.x / kCell && cc < g.W; ++cc) g.walk[static_cast<std::size_t>(rr * g.W + cc)] = 0;
+        for (int rr = std::max(0, i.y / kCell - fy + 1); rr <= i.y / kCell && rr < H; ++rr) {
+            for (int cc = std::max(0, i.x / kCell - fx + 1); cc <= i.x / kCell && cc < W; ++cc) walk[base + static_cast<std::size_t>(rr * W + cc)] = 0;
         }
     }
     // A floor mine (1 high, a step) is not walked over: it blows up.
     for (const Spot& m : r.mines) {
+        const std::size_t base = static_cast<std::size_t>(storey_of(m.z)) * N;
         for (int rr = m.y / kCell - 1; rr <= m.y / kCell; ++rr) {
             for (int cc = m.x / kCell - 1; cc <= m.x / kCell; ++cc) {
-                if (rr >= 0 && cc >= 0 && rr < g.H && cc < g.W) g.walk[static_cast<std::size_t>(rr * g.W + cc)] = 0;
+                if (rr >= 0 && cc >= 0 && rr < H && cc < W) walk[base + static_cast<std::size_t>(rr * W + cc)] = 0;
             }
         }
     }
@@ -415,56 +456,74 @@ std::string check_walkable(const Result& r, const GameData& data, int* failed_ro
     // (the player is 48 units wide; the engine's moves need a little more
     // than the grid's cells say) walkable or doors (they open), unless shut
     // (card doors not opened).
-    std::vector<std::uint8_t> shut(g.walk.size());
-    auto open = [&](int row, int col) {
-        if (row < 1 || col < 1 || row >= g.H - 2 || col >= g.W - 2) return false;
+    std::vector<std::uint8_t> shut(walk.size());
+    auto open = [&](int s, int row, int col) {
+        if (row < 1 || col < 1 || row >= H - 2 || col >= W - 2) return false;
         for (int dr = -1; dr <= 2; ++dr) {
             for (int dc = -1; dc <= 2; ++dc) {
-                const std::size_t k = static_cast<std::size_t>((row + dr) * g.W + col + dc);
-                if ((!g.walk[k] && !g.door[k]) || shut[k]) return false;
+                const std::size_t k = static_cast<std::size_t>(s) * N + static_cast<std::size_t>((row + dr) * W + col + dc);
+                if ((!walk[k] && !door[k]) || shut[k]) return false;
             }
         }
         return true;
     };
     // The open cell nearest a spot (the player's far corner), within 3 cells.
-    auto cell_of = [&](const Spot& at) -> std::pair<int, int> {
-        const int row = (at.y - 24) / kCell, col = (at.x - 24) / kCell;
+    struct Cell {
+        int s = 0, row = -1, col = -1;
+    };
+    auto cell_of = [&](const Spot& at) -> Cell {
+        const int s = storey_of(at.z), row = (at.y - 24) / kCell, col = (at.x - 24) / kCell;
         for (int d = 0; d <= 3; ++d) {
             for (int dr = -d; dr <= d; ++dr) {
                 for (int dc = -d; dc <= d; ++dc) {
-                    if (open(row + dr, col + dc)) return {row + dr, col + dc};
+                    if (open(s, row + dr, col + dc)) return {s, row + dr, col + dc};
                 }
             }
         }
-        return {-1, -1};
+        return {};
     };
-    std::vector<std::uint8_t> seen(static_cast<std::size_t>(g.W) * static_cast<std::size_t>(g.H));
-    auto walk = [&](int sr, int sc) {
+    // A lift takes the player from where he stands in front of it below to
+    // where he stands above, and back.
+    std::vector<std::pair<Cell, Cell>> lifts;
+    for (const Lift& l : r.lifts) lifts.push_back({cell_of(l.bottom), cell_of(l.top)});
+    std::vector<std::uint8_t> seen(walk.size());
+    auto walk_from = [&](const Cell& start) {
         std::fill(seen.begin(), seen.end(), std::uint8_t{0});
-        std::deque<std::pair<int, int>> queue{{sr, sc}};
-        seen[static_cast<std::size_t>(sr * g.W + sc)] = 1;
+        std::deque<Cell> queue{start};
+        seen[static_cast<std::size_t>(start.s) * N + static_cast<std::size_t>(start.row * W + start.col)] = 1;
+        auto visit = [&](const Cell& c) {
+            std::uint8_t& v = seen[static_cast<std::size_t>(c.s) * N + static_cast<std::size_t>(c.row * W + c.col)];
+            if (!v) v = 1, queue.push_back(c);
+        };
         while (!queue.empty()) {
-            const auto [row, col] = queue.front();
+            const Cell c = queue.front();
             queue.pop_front();
             const int dr[4] = {-1, 0, 1, 0}, dc[4] = {0, 1, 0, -1};
             for (int d = 0; d < 4; ++d) {
-                const int nr = row + dr[d], nc = col + dc[d];
-                if (!open(nr, nc)) continue;
-                std::uint8_t& v = seen[static_cast<std::size_t>(nr * g.W + nc)];
-                if (!v) v = 1, queue.push_back({nr, nc});
+                const int nr = c.row + dr[d], nc = c.col + dc[d];
+                if (open(c.s, nr, nc)) visit({c.s, nr, nc});
+            }
+            for (const auto& [lo, hi] : lifts) {
+                if (lo.row < 0 || hi.row < 0) continue;
+                if (c.s == lo.s && c.row == lo.row && c.col == lo.col) visit(hi);
+                if (c.s == hi.s && c.row == hi.row && c.col == hi.col) visit(lo);
             }
         }
     };
-    const auto [sr, sc] = cell_of(r.start);
-    if (sr < 0) return "the start stands on no open floor";
-    walk(sr, sc);
+    const Cell start = cell_of(r.start);
+    if (start.row < 0) return "the start stands on no open floor";
+    for (std::size_t q = 0; q < lifts.size(); ++q) {
+        if (lifts[q].first.row < 0 || lifts[q].second.row < 0) return "lift " + std::to_string(q) + " has no open floor in front of it";
+    }
+    walk_from(start);
     auto reached = [&](const Spot& at) {
+        const std::size_t base = static_cast<std::size_t>(storey_of(at.z)) * N;
         const int row = (at.y - 24) / kCell, col = (at.x - 24) / kCell;
         for (int d = 0; d <= 3; ++d) {
             for (int dr = -d; dr <= d; ++dr) {
                 for (int dc = -d; dc <= d; ++dc) {
                     const int rr = row + dr, cc = col + dc;
-                    if (rr >= 0 && cc >= 0 && rr < g.H && cc < g.W && seen[static_cast<std::size_t>(rr * g.W + cc)]) {
+                    if (rr >= 0 && cc >= 0 && rr < H && cc < W && seen[base + static_cast<std::size_t>(rr * W + cc)]) {
                         return true;
                     }
                 }
@@ -478,7 +537,14 @@ std::string check_walkable(const Result& r, const GameData& data, int* failed_ro
             return "room " + std::to_string(k) + " cannot be walked to";
         }
     }
-    if (!reached(r.exit)) return "the exit cannot be walked to";
+    if (!reached(r.exit)) {
+        std::string lift;
+        for (const Lift& l : r.lifts) {
+            lift += std::string(" (lift: below ") + (reached(l.bottom) ? "reached" : "not reached") + ", above " +
+                    (reached(l.top) ? "reached" : "not reached") + ")";
+        }
+        return "the exit cannot be walked to" + lift;
+    }
     // Each key, where it lies (a room's cells may hold a corner that the
     // player's box cannot get into).
     for (const Lock& lock : r.locks) {
@@ -497,7 +563,7 @@ std::string check_walkable(const Result& r, const GameData& data, int* failed_ro
     }
     // Each supply laid for the player.
     for (const Spot& at : r.supplies) {
-        if (!reached({at.x + 16, at.y + 16, 0})) return "a supply at (" + std::to_string(at.x) + ", " + std::to_string(at.y) + ") cannot be walked to";
+        if (!reached({at.x + 16, at.y + 16, at.z})) return "a supply at (" + std::to_string(at.x) + ", " + std::to_string(at.y) + ") cannot be walked to";
     }
     // Each valve that shuts a jet of steam.
     for (const Steam& s : r.steams) {
@@ -511,7 +577,7 @@ std::string check_walkable(const Result& r, const GameData& data, int* failed_ro
     for (const Lock& lock : r.locks) {
         std::fill(shut.begin(), shut.end(), std::uint8_t{0});
         barrier_cells(lock, [&](std::size_t k) { shut[k] = 1; });
-        walk(sr, sc);
+        walk_from(start);
         if (reached(entry(r, lock.room))) {
             if (failed_room) *failed_room = lock.room;
             return "room " + std::to_string(lock.room) + " can be walked to round its card door";
@@ -555,7 +621,7 @@ Result generate_mission(const GameData& data, const std::vector<MissionStep>& st
             for (const std::string& p : refused) r.notes.push_back("  layout drawn again: " + p);
             return r;
         }
-        refused.push_back(problem);
+        refused.push_back(problem + (r.storeys > 1 ? " (the way out upstairs)" : ""));
     }
     Result none;
     none.notes.push_back("no layout of the mission can be walked through: " + refused.back());
@@ -644,20 +710,52 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             }
         }
     };
-    auto fits = [&](const Placed& p) {
+    auto fits = [&](const Placed& p, int radius = 1) {
         const RoomPiece& piece = *p.piece;
         for (int row = 0; row < piece.rows; ++row) {
             for (int col = 0; col < piece.cols; ++col) {
                 if (!piece.outline[static_cast<std::size_t>(row * piece.cols + col)]) continue;
                 const int gr = (piece.y0 + p.dy) / kCell + row, gc = (piece.x0 + p.dx) / kCell + col;
-                for (int dr = -1; dr <= 1; ++dr) {
-                    for (int dc = -1; dc <= 1; ++dc) {
+                for (int dr = -radius; dr <= radius; ++dr) {
+                    for (int dc = -radius; dc <= radius; ++dc) {
                         if (occupied[static_cast<std::size_t>((gr + dr) * kGridCells + gc + dc)]) return false;
                     }
                 }
             }
         }
         return true;
+    };
+    // A lift corridor's cells (with its two wall lines, `lines`): free with
+    // a cell's margin (between its lines, which touch the rooms), then
+    // marked as a room's.
+    auto corridor_cells = [&](const Joint& j, auto each, bool lines = true) {
+        const bool along_x = j.along_x();
+        const std::int32_t w = lines ? 0 : kUnitW;
+        const std::int32_t u0 = std::min(j.line, j.child_line()) + w, u1 = std::max(j.line, j.child_line()) + kUnitW - w;
+        const std::int32_t c = j.centre - 128;
+        for (std::int32_t u = u0; u < u1; u += kCell) {
+            for (std::int32_t v = c; v < c + 256; v += kCell) {
+                const int gr = (along_x ? u : v) / kCell, gc = (along_x ? v : u) / kCell;
+                if (!each(gr, gc)) return false;
+            }
+        }
+        return true;
+    };
+    auto corridor_free = [&](const Joint& j) {
+        return corridor_cells(j, [&](int gr, int gc) {
+            for (int dr = -1; dr <= 1; ++dr) {
+                for (int dc = -1; dc <= 1; ++dc) {
+                    if (occupied[static_cast<std::size_t>((gr + dr) * kGridCells + gc + dc)]) return false;
+                }
+            }
+            return true;
+        }, false);
+    };
+    auto mark_corridor = [&](const Joint& j, std::uint8_t v) {
+        corridor_cells(j, [&](int gr, int gc) {
+            occupied[static_cast<std::size_t>(gr * kGridCells + gc)] = v;
+            return true;
+        });
     };
     int tries = 0;
     std::size_t deepest = 0;  // the furthest step reached, for the note when it fails
@@ -682,6 +780,15 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         for (const auto& [score, i] : scored) candidates.push_back({score + rng.below(std::max(40, best_score * 3 / 4)), i});
         std::sort(candidates.begin(), candidates.end(), std::greater<>());
         if (candidates.size() > 8) candidates.resize(8);
+        // Storeys: the way out upstairs, by a lift corridor, when one fits
+        // (mode 0); else joined as the others (mode 1).
+        const bool up_step = options.upstairs && k + 1 == n && step.purpose == Purpose::kExtraction && !step.locked &&
+                             step.parent >= 0 && children[k] == 0;
+        // (Its draws undone when no corridor fits: the mission is then the
+        // one the seed gave before storeys, item for item.)
+        const Rng before_lift = rng;
+        for (int mode = up_step ? 0 : 1; mode < 2; ++mode) {
+        if (mode == 1 && up_step) rng = before_lift;
         for (const auto& [score, i] : candidates) {
             const RoomPiece& piece = library[i];
             Placed p;
@@ -724,20 +831,40 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                     j.side = a.side;
                     j.line = a.side == kEast || a.side == kSouth ? a.edge : a.edge - kUnitW;
                     // The child's border on the far side of the wall, its
-                    // opening facing the parent's.
-                    const std::int32_t far = a.side == kEast || a.side == kSouth ? a.edge + kUnitW : a.edge - kUnitW;
+                    // opening facing the parent's (past a lift corridor and
+                    // its own wall line, upstairs).
+                    const bool lift = mode == 0;
+                    // Upstairs north or west of its parent: the raised landing
+                    // behind the corridor's lower part, not between it and the
+                    // camera (seed 2: the player at the lift's foot hidden).
+                    if (lift && a.side != kNorth && a.side != kWest) continue;
+                    const std::int32_t extra = lift ? kLiftCorridor + kUnitW : 0;
+                    const std::int32_t far =
+                        a.side == kEast || a.side == kSouth ? a.edge + kUnitW + extra : a.edge - kUnitW - extra;
                     const std::int32_t along = (a.centre() - b.centre()) / kCell * kCell;
                     if (a.side == kEast || a.side == kWest) p.dx = far - b.edge, p.dy = along;
                     else p.dx = along, p.dy = far - b.edge;
-                    // Both openings take the door (96 units).
+                    // Both openings take the door (96 units); a lift
+                    // corridor, 256 wide, is closed at its ends by the
+                    // wall lines, across the openings.
                     const std::int32_t lo = std::max(a.from, b.from + along), hi = std::min(a.to, b.to + along);
                     if (hi - lo < 96) continue;
                     j.centre = std::clamp((lo + hi) / 2 / kCell * kCell, lo + 48, hi - 48);
                     j.from = std::min(a.from, b.from + along);
                     j.to = std::max(a.to, b.to + along);
+                    j.corridor = 0;
+                    if (lift) {
+                        j.corridor = kLiftCorridor;
+                        j.from = std::min(a.from, j.centre - 128);
+                        j.to = std::max(a.to, j.centre + 128);
+                        j.cfrom = std::min(b.from + along, j.centre - 128);
+                        j.cto = std::max(b.to + along, j.centre + 128);
+                    }
                     const Rect box = p.box();
                     if (box.x0 < kMapMin || box.y0 < kMapMin || box.x1 > kMapMax || box.y1 > kMapMax) continue;
-                    if (!fits(p)) continue;
+                    // (Upstairs, clear of the others by 5 cells: what is
+                    // raised with it is what lies within 2.)
+                    if (!fits(p, lift ? 5 : 1) || (lift && !corridor_free(j))) continue;
                     p.used.assign(piece.openings.size(), false);
                     p.used[co] = true;
                     p.in = static_cast<int>(co);
@@ -746,12 +873,15 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                     placed[k] = p;
                     joints[k] = j;
                     mark(p, 1);
+                    if (lift) mark_corridor(j, 1);
                     if (place(k + 1)) return true;
+                    if (lift) mark_corridor(j, 0);
                     mark(p, 0);
                     taken[i] = false;
                     parent.used[po] = false;
                 }
             }
+        }
         }
         return false;
     };
@@ -887,6 +1017,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     std::vector<std::vector<std::pair<LevelItem, Spot>>> valve_spots(n);
     std::vector<std::uint8_t> alarm_link(n, 0);  // by room: the link of its cameras and the guards they call
     std::vector<std::pair<std::size_t, std::size_t>> room_items(n);  // by room: its items in level.items
+    std::vector<std::set<decltype(LevelItem{}.uid)>> room_uids(n);    // by room: its items, as copied (they move)
     int next_card = options.first_card;
     int weapons_left = 4, loose_left_behind = 0;
     Level& level = r.level;
@@ -1418,6 +1549,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             }
         }
         room_items[k].second = level.items.size();
+        for (std::size_t q = room_items[k].first; q < room_items[k].second; ++q) room_uids[k].insert(level.items[q].uid);
     }
     // A wall of the next room on the original map, laid on the line of the
     // room's own wall and running on past its corner: within the room the
@@ -1751,15 +1883,12 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
     });
     // The joints: the wall line between the two openings, made whole where
     // neither room has a wall, with a door in it.
-    for (std::size_t k = 1; k < n; ++k) {
-        const Joint& j = joints[k];
-        const MissionStep& step = steps[k];
-        Link link;
-        link.a = j.parent;
-        link.b = j.child;
-        const bool along_x = j.along_x();
+    // A wall line (`line`: its cells across) from `from` to `to`, but for
+    // the door at `centre` and its cells that a wall already holds.
+    auto wall_line = [&](int biome_room, bool along_x, std::int32_t line, std::int32_t from, std::int32_t to,
+                         std::int32_t centre) {
         // The line's cells (16 units each) that a wall already holds.
-        const int cells = (j.to - j.from) / kCell;
+        const int cells = (to - from) / kCell;
         std::vector<std::uint8_t> held(static_cast<std::size_t>(std::max(cells, 0)));
         for (const LevelItem& i : level.items) {
             if (i.shape >= data.shapes.size()) continue;
@@ -1767,15 +1896,15 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             if (!sh.is(ShapeInfo::kSolid) || sh.footpad_z * 8 < 64 || i.z >= 48) continue;
             const std::int32_t a1 = along_x ? i.x : i.y, a0 = a1 - (along_x ? sh.footpad_x : sh.footpad_y) * kCell + 1;
             const std::int32_t c1 = along_x ? i.y : i.x, c0 = c1 - (along_x ? sh.footpad_y : sh.footpad_x) * kCell + 1;
-            if (c1 < j.line || c0 >= j.line + kUnitW) continue;
+            if (c1 < line || c0 >= line + kUnitW) continue;
             for (int q = 0; q < cells; ++q) {
-                const std::int32_t at = j.from + q * kCell;
+                const std::int32_t at = from + q * kCell;
                 if (at + kCell - 1 >= a0 && at <= a1) held[static_cast<std::size_t>(q)] = 1;
             }
         }
-        std::vector<std::pair<std::int32_t, std::int32_t>> gaps{{j.centre - 48, j.centre + 48}};
+        std::vector<std::pair<std::int32_t, std::int32_t>> gaps{{centre - 48, centre + 48}};
         for (int q = 0; q < cells; ++q) {
-            if (held[static_cast<std::size_t>(q)]) gaps.push_back({j.from + q * kCell, j.from + (q + 1) * kCell});
+            if (held[static_cast<std::size_t>(q)]) gaps.push_back({from + q * kCell, from + (q + 1) * kCell});
         }
         // Gaps merged, so that the runs between them are whole.
         std::sort(gaps.begin(), gaps.end());
@@ -1784,14 +1913,12 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             if (!merged.empty() && g.first <= merged.back().second) merged.back().second = std::max(merged.back().second, g.second);
             else merged.push_back(g);
         }
-        wall_run(level, biome_of(static_cast<std::size_t>(j.parent)), kBack, along_x ? kAlongX : kAlongY, j.line + kUnitW - 1, j.from, j.to, 0, merged);
-        // The door.
-        const std::uint16_t door_shape = along_x ? kShapeDoorN : kShapeDoorE;
-        const std::int32_t door_x = along_x ? j.centre + 47 : j.line + kUnitW - 1;
-        const std::int32_t door_y = along_x ? j.line + kUnitW - 1 : j.centre + 47;
-        // On the floor of the way through: a room's floor may stand a few
-        // units higher (a raised floor), and the door opens up to its top
-        // plus 88, over the player's head.
+        wall_run(level, biome_of(static_cast<std::size_t>(biome_room)), kBack, along_x ? kAlongX : kAlongY, line + kUnitW - 1, from, to, 0, merged);
+    };
+    // On the floor of the way through: a room's floor may stand a few
+    // units higher (a raised floor), and the door opens up to its top
+    // plus 88, over the player's head.
+    auto door_floor = [&](bool along_x, std::int32_t line, std::int32_t centre) {
         std::int32_t floor_z = 0;
         for (const LevelItem& i : level.items) {
             if (i.shape >= data.shapes.size()) continue;
@@ -1800,21 +1927,82 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             if (!sh.is(ShapeInfo::kSolid) || sh.footpad_z > 2 || top <= 0 || top > 9) continue;
             const std::int32_t a1 = along_x ? i.x : i.y, a0 = a1 - (along_x ? sh.footpad_x : sh.footpad_y) * kCell + 1;
             const std::int32_t c1 = along_x ? i.y : i.x, c0 = c1 - (along_x ? sh.footpad_y : sh.footpad_x) * kCell + 1;
-            if (a1 < j.centre - 48 || a0 >= j.centre + 48 || c1 < j.line - 3 * kCell || c0 >= j.line + 4 * kCell) continue;
+            if (a1 < centre - 48 || a0 >= centre + 48 || c1 < line - 3 * kCell || c0 >= line + 4 * kCell) continue;
             floor_z = std::max(floor_z, top);
         }
+        return floor_z;
+    };
+    // An automatic door in a wall line, and the egg that opens it: its link.
+    auto open_door = [&](bool along_x, std::int32_t line, std::int32_t centre, std::int32_t floor_z) {
+        const std::int32_t door_x = along_x ? centre + 47 : line + kUnitW - 1;
+        const std::int32_t door_y = along_x ? line + kUnitW - 1 : centre + 47;
+        LevelItem door = make_item(along_x ? kShapeDoorN : kShapeDoorE, 0, door_x, door_y, floor_z);
+        const auto l = static_cast<std::uint8_t>(next_link++);
+        door.quality = l;
+        level.items.push_back(door);
+        LevelItem egg = make_item(kShapeTriggerEgg, 0, along_x ? door_x - 48 : door_x - kUnitW / 2,
+                                  along_x ? door_y - kUnitW / 2 : door_y - 48, floor_z);
+        egg.quality = kDoorEggType;
+        egg.npc_number = kDoorEggZone;
+        egg.map_number = l;
+        level.items.push_back(egg);
+        return l;
+    };
+    // Storeys: the lift corridor built flat (the passes that follow see a
+    // room there), raised past its lift at the end with the room upstairs.
+    struct Upstairs {
+        int step = -1, link = -1;
+        bool along_x = true, lower_lo = true;  // lower_lo: the lower part at the lower end of u (across the lines)
+        std::int32_t u0 = 0, u1 = 0, bu = 0, c = 0;  // the corridor between its lines, the parts' boundary, v from c to c + 256
+    };
+    std::optional<Upstairs> upstairs;
+    for (std::size_t k = 1; k < n; ++k) {
+        const Joint& j = joints[k];
+        const MissionStep& step = steps[k];
+        Link link;
+        link.a = j.parent;
+        link.b = j.child;
+        const bool along_x = j.along_x();
+        if (j.corridor) {
+            const std::int32_t line2 = j.child_line();
+            wall_line(j.parent, along_x, j.line, j.from, j.to, j.centre);
+            wall_line(j.child, along_x, line2, j.cfrom, j.cto, j.centre);
+            link.door_a = open_door(along_x, j.line, j.centre, door_floor(along_x, j.line, j.centre));
+            link.door_b = open_door(along_x, line2, j.centre, door_floor(along_x, line2, j.centre));
+            Upstairs u;
+            u.step = static_cast<int>(k);
+            u.link = static_cast<int>(r.links.size());
+            u.along_x = along_x;
+            u.lower_lo = j.side == kEast || j.side == kSouth;
+            u.u0 = std::min(j.line, line2) + kUnitW;
+            u.u1 = std::max(j.line, line2);
+            u.bu = u.lower_lo ? u.u0 + 256 : u.u1 - 256;
+            u.c = j.centre - 128;
+            // Its floor and side walls, each part on its own (no piece
+            // across the boundary).
+            const Biome& bio = biome_of(static_cast<std::size_t>(j.parent));
+            const int axis_u = along_x ? kAlongY : kAlongX;
+            for (std::int32_t at = u.u0; at < u.u1; at += 256) {
+                level.items.push_back(make_item(bio.floor.shape, bio.floor.frame, along_x ? u.c + 255 : at + 255,
+                                                along_x ? at + 255 : u.c + 255, 0));
+            }
+            for (const auto& [a, b] : {std::pair{u.u0, u.bu}, std::pair{u.bu, u.u1}}) {
+                wall_run(level, bio, kBack, axis_u, u.c + kUnitW - 1, a, b, 0);
+                wall_run(level, bio, kFront, axis_u, u.c + 255, a, b, 0);
+            }
+            upstairs = u;
+            r.links.push_back(link);
+            continue;
+        }
+        wall_line(j.parent, along_x, j.line, j.from, j.to, j.centre);
+        // The door.
+        const std::uint16_t door_shape = along_x ? kShapeDoorN : kShapeDoorE;
+        const std::int32_t door_x = along_x ? j.centre + 47 : j.line + kUnitW - 1;
+        const std::int32_t door_y = along_x ? j.line + kUnitW - 1 : j.centre + 47;
+        const std::int32_t floor_z = door_floor(along_x, j.line, j.centre);
         LevelItem door = make_item(door_shape, 0, door_x, door_y, floor_z);
         if (!step.locked) {
-            const auto l = static_cast<std::uint8_t>(next_link++);
-            door.quality = l;
-            level.items.push_back(door);
-            LevelItem egg = make_item(kShapeTriggerEgg, 0, along_x ? door_x - 48 : door_x - kUnitW / 2,
-                                      along_x ? door_y - kUnitW / 2 : door_y - 48, floor_z);
-            egg.quality = kDoorEggType;
-            egg.npc_number = kDoorEggZone;
-            egg.map_number = l;
-            level.items.push_back(egg);
-            link.door_a = l;
+            link.door_a = open_door(along_x, j.line, j.centre, floor_z);
         } else {
             Lock lock;
             lock.kind = lock_kind[k];
@@ -2341,7 +2529,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
         std::vector<Option> options_found;
         for (std::size_t k = 1; k < n; ++k) {
             const Joint& j = joints[k];
-            if (steps[k].locked || k - 1 >= r.links.size()) continue;
+            if (steps[k].locked || j.corridor || k - 1 >= r.links.size()) continue;
             const bool along_x = j.along_x();
             // The jet: centred on the door, against the wall's face or a
             // little off it (the walls beside a doorway may be thicker).
@@ -2365,6 +2553,12 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                 clear = clear && !stands_over(x0, y0, x1, y1, 0, 80, nullptr) && !hidden(x0, y0, x1, y1, 80, nullptr);
             }
             if (!clear) continue;
+            // Nor by the exit pad (seed 8 in version 34: the jet beside the
+            // pad, who walked into it went out of the level).
+            {
+                const std::int32_t px = r.exit.x, py = r.exit.y;  // the pad's middle (its far corner 56 past)
+                if (std::abs((x0 + x1) / 2 - px) < 192 && std::abs((y0 + y1) / 2 - py) < 192) continue;
+            }
             // No hazard of the room's own by the jet: a force floor
             // (`FFFLOOR`, striking in turn) or a death floor hurts whoever
             // walks through the jet, the steam shut or not (seeds 16 and 39,
@@ -3295,6 +3489,319 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                 again = true;
             }
         }
+    }
+
+    // Storeys (docs/GENERATEUR.md, "Storeys in missions"): the room upstairs
+    // and the corridor's upper part raised a storey, closed underneath on
+    // the sides the camera sees; the lift at the end of the lower part, as
+    // the rule levels build theirs (generator.cpp).
+    if (upstairs) {
+        const Upstairs& u = *upstairs;
+        const std::size_t k = static_cast<std::size_t>(u.step);
+        const Placed& p = placed[k];
+        const RoomPiece& piece = *p.piece;
+        const Joint& j = joints[k];
+        const bool along_x = u.along_x;
+        auto x_of = [&](std::int32_t uu, std::int32_t v) { return along_x ? v : uu; };
+        auto y_of = [&](std::int32_t uu, std::int32_t v) { return along_x ? uu : v; };
+        auto spot_at = [&](std::int32_t uu, std::int32_t v, std::int32_t z) { return Spot{x_of(uu, v), y_of(uu, v), z}; };
+        const std::int32_t line2 = j.child_line();
+        // The corridor's inside clear but for its floor: what the rooms
+        // brought past their edges (seed 7922: a 64 wall of the room
+        // upstairs across the landing's first row).
+        int cleared = 0;
+        std::erase_if(level.items, [&](const LevelItem& i) {
+            if (i.shape >= data.shapes.size()) return false;
+            const ShapeInfo& sh = data.shapes[i.shape];
+            if (is_floor_tile(sh) || !sh.is(ShapeInfo::kSolid) || !sh.footpad_z || !sh.footpad_x || !sh.footpad_y) return false;
+            const std::int32_t ia1 = along_x ? i.y : i.x, iv1 = along_x ? i.x : i.y;
+            const std::int32_t ia0 = ia1 - std::max(1, int{along_x ? sh.footpad_y : sh.footpad_x}) * kCell + 1;
+            const std::int32_t iv0 = iv1 - std::max(1, int{along_x ? sh.footpad_x : sh.footpad_y}) * kCell + 1;
+            const bool inside = ia1 >= u.u0 && ia0 < u.u1 && iv1 >= u.c + kUnitW && iv0 < u.c + 256 - kUnitW;
+            cleared += inside;
+            return inside;
+        });
+        // The upper part, across: [up0, up1).
+        const std::int32_t up0 = u.lower_lo ? u.bu : u.u0, up1 = u.lower_lo ? u.u1 : u.bu;
+        std::set<std::pair<int, int>> up;  // (row, column): the room's outline, its wall line, the upper part
+        for (int row = 0; row < piece.rows; ++row) {
+            for (int col = 0; col < piece.cols; ++col) {
+                if (piece.outline[static_cast<std::size_t>(row * piece.cols + col)]) {
+                    up.insert({(piece.y0 + p.dy) / kCell + row, (piece.x0 + p.dx) / kCell + col});
+                }
+            }
+        }
+        std::set<std::pair<int, int>> passage;  // of them, the wall line and the upper part
+        for (std::int32_t a = j.cfrom; a < j.cto; a += kCell) passage.insert({y_of(line2, a) / kCell, x_of(line2, a) / kCell});
+        for (std::int32_t uu = up0; uu < up1; uu += kCell) {
+            for (std::int32_t v = u.c; v < u.c + 256; v += kCell) passage.insert({y_of(uu, v) / kCell, x_of(uu, v) / kCell});
+        }
+        up.insert(passage.begin(), passage.end());
+        // In the corridor's strip, the lower part's side of the boundary
+        // stays down.
+        auto lower_side = [&](std::int32_t x, std::int32_t y) {
+            const std::int32_t uu = along_x ? y : x, v = along_x ? x : y;
+            const bool strip = v >= u.c - 2 * kCell && v < u.c + 256 + 2 * kCell;
+            return strip && (u.lower_lo ? uu < u.bu : uu >= u.bu);
+        };
+        // What stands within 2 cells of them (by its footprint's middle).
+        auto raised = [&](std::int32_t x, std::int32_t y) {
+            if (lower_side(x, y)) return false;
+            const int gr = y / kCell, gc = x / kCell;
+            for (int dr = -2; dr <= 2; ++dr) {
+                for (int dc = -2; dc <= 2; ++dc) {
+                    if (up.count({gr + dr, gc + dc})) return true;
+                }
+            }
+            return false;
+        };
+        int lifted = 0;
+        for (LevelItem& i : level.items) {
+            if (i.shape >= data.shapes.size()) continue;
+            const ShapeInfo& sh = data.shapes[i.shape];
+            const std::int32_t mx = i.x - std::max(1, int{sh.footpad_x}) * kCell / 2;
+            const std::int32_t my = i.y - std::max(1, int{sh.footpad_y}) * kCell / 2;
+            // (All that the room brought: its floor past its walls too, 3
+            // cells and more on seed 3.)
+            if (!raised(mx, my) && !(room_uids[k].count(i.uid) && !lower_side(mx, my))) continue;
+            i.z += kStorey;
+            ++lifted;
+        }
+        // The black tiles over the floor past the rooms, on the storey of
+        // the floor under them (the room's floor past its walls went up
+        // with it, the tiles a few cells off did not), on both if need be.
+        {
+            struct Box {
+                std::int32_t x0, y0, x1, y1;
+            };
+            std::vector<Box> floors[2];
+            for (const LevelItem& i : level.items) {
+                if (i.shape >= data.shapes.size() || i.shape == kShapeBlack8) continue;
+                const ShapeInfo& sh = data.shapes[i.shape];
+                if (!sh.is(ShapeInfo::kSolid) || sh.footpad_z > 0 || !sh.footpad_x || !sh.footpad_y) continue;
+                if (i.z > 8 && (i.z < kStorey - 8 || i.z > kStorey + 8)) continue;
+                const int s = i.z >= kStorey - 8 ? 1 : 0;
+                floors[s].push_back({i.x - sh.footpad_x * kCell, i.y - sh.footpad_y * kCell, i.x, i.y});
+            }
+            std::vector<LevelItem> copies;
+            // (A cell off a floor too: the tiles past a masked floor's near
+            // edges hide its last row of pixels.)
+            auto over = [&](const LevelItem& i, int s) {
+                const std::int32_t x0 = i.x - 128 - kCell, y0 = i.y - 128 - kCell, x1 = i.x + kCell, y1 = i.y + kCell;
+                return std::any_of(floors[s].begin(), floors[s].end(),
+                                   [&](const Box& f) { return x0 < f.x1 && f.x0 < x1 && y0 < f.y1 && f.y0 < y1; });
+            };
+            for (LevelItem& i : level.items) {
+                if (i.shape != kShapeBlack8 || i.z != 1 || !over(i, 1)) continue;
+                if (over(i, 0)) copies.push_back(make_item(kShapeBlack8, 0, i.x, i.y, kStorey + 1));
+                else i.z = kStorey + 1;
+                ++lifted;
+            }
+            level.items.insert(level.items.end(), copies.begin(), copies.end());
+            // The floor upstairs past the room and the corridor that no tile
+            // hides yet (seed 3: the room's floor past its door line, beside
+            // the landing): black tiles over it, in the void only (above a
+            // room or the corridor, they would hide it).
+            std::set<std::pair<int, int>> hidden, bare;
+            for (const LevelItem& i : level.items) {
+                if (i.shape != kShapeBlack8 || i.z != kStorey + 1) continue;
+                for (int rr = (i.y - 127) / kCell; rr <= i.y / kCell; ++rr) {
+                    for (int cc = (i.x - 127) / kCell; cc <= i.x / kCell; ++cc) hidden.insert({rr, cc});
+                }
+            }
+            // (The room's outline, squared, may run on past its door line, on
+            // the corridor's side: its floor there is no room's, seed 3.)
+            const int gr0 = (piece.y0 + p.dy) / kCell, gc0 = (piece.x0 + p.dx) / kCell;
+            auto in_outline = [&](int rr, int cc) {
+                const int lr = rr - gr0, lc = cc - gc0;
+                return lr >= 0 && lc >= 0 && lr < piece.rows && lc < piece.cols &&
+                       piece.outline[static_cast<std::size_t>(lr * piece.cols + lc)];
+            };
+            auto past_line = [&](int rr, int cc) {
+                const std::int32_t uu = (along_x ? rr : cc) * kCell;
+                return u.lower_lo ? uu < line2 : uu > line2;
+            };
+            auto taken_cell = [&](int rr, int cc) {
+                if (rr < 0 || cc < 0 || rr >= kGridCells || cc >= kGridCells) return true;
+                if (passage.count({rr, cc})) return true;
+                if (in_outline(rr, cc)) return !past_line(rr, cc);
+                return occupied[static_cast<std::size_t>(rr * kGridCells + cc)] != 0;
+            };
+            for (const Box& f : floors[1]) {
+                for (int rr = f.y0 / kCell; rr < f.y1 / kCell + (f.y1 % kCell ? 1 : 0); ++rr) {
+                    for (int cc = f.x0 / kCell; cc < f.x1 / kCell + (f.x1 % kCell ? 1 : 0); ++cc) {
+                        if (!taken_cell(rr, cc) && !hidden.count({rr, cc})) bare.insert({rr, cc});
+                    }
+                }
+            }
+            for (const auto& [orow, ocol] : bare) {
+                if (hidden.count({orow, ocol})) continue;
+                bool laid = false;
+                for (int a = 0; a < 8 && !laid; ++a) {
+                    for (int e = 0; e < 8 && !laid; ++e) {
+                        const int br0 = orow - a, bc0 = ocol - e;
+                        bool clear = true;
+                        for (int rr = br0; rr < br0 + 8 && clear; ++rr) {
+                            for (int cc = bc0; cc < bc0 + 8 && clear; ++cc) clear = !taken_cell(rr, cc);
+                        }
+                        if (!clear) continue;
+                        level.items.push_back(make_item(kShapeBlack8, 0, (bc0 + 8) * kCell - 1, (br0 + 8) * kCell - 1, kStorey + 1));
+                        for (int rr = br0; rr < br0 + 8; ++rr) {
+                            for (int cc = bc0; cc < bc0 + 8; ++cc) hidden.insert({rr, cc});
+                        }
+                        laid = true;
+                    }
+                }
+            }
+        }
+        auto lift_spot = [&](Spot& at) {
+            if ((at.x || at.y) && raised(at.x - 8, at.y - 8)) at.z += kStorey;
+        };
+        r.rooms[k].z = kStorey;
+        lift_spot(r.rooms[k].entrance);
+        lift_spot(r.exit);
+        for (std::vector<Spot>* spots : {&r.supplies, &r.mines, &r.barrels}) {
+            for (Spot& at : *spots) lift_spot(at);
+        }
+        for (std::vector<Guard>* gs : {&r.guards, &r.reinforcements}) {
+            for (Guard& g : *gs) lift_spot(g.place);
+        }
+        for (Turret& t : r.turrets) lift_spot(t.gun), lift_spot(t.panel), lift_spot(t.front);
+        for (Steam& st : r.steams) lift_spot(st.jet), lift_spot(st.valve), lift_spot(st.front);
+        for (Lock& l : r.locks) {
+            for (Spot* at : {&l.barrier, &l.key, &l.reader, &l.code_box, &l.desk, &l.front}) lift_spot(*at);
+        }
+        // Closed underneath: black walls under the south and east edges of
+        // what was raised (the near side of a building), but where the
+        // corridor's lower part goes on.
+        const Biome& bio = biome_of(k);
+        auto lower_part = [&](int gr, int gc) {
+            const std::int32_t x = gc * kCell, y = gr * kCell;
+            const std::int32_t uu = along_x ? y : x, v = along_x ? x : y;
+            return v >= u.c && v < u.c + 256 && uu >= std::min(u.u0, u.u1) && uu < std::max(u.u0, u.u1) &&
+                   (u.lower_lo ? uu < u.bu : uu >= u.bu);
+        };
+        auto south_edge = [&](int gr, int gc) {
+            return up.count({gr, gc}) && !up.count({gr + 1, gc}) && !lower_part(gr + 1, gc);
+        };
+        auto east_edge = [&](int gr, int gc) {
+            return up.count({gr, gc}) && !up.count({gr, gc + 1}) && !lower_part(gr, gc + 1) && !south_edge(gr, gc);
+        };
+        int under = 0;
+        const std::size_t first_under = level.items.size();
+        for (const auto& [gr, gc] : up) {
+            // Runs from their first cell.
+            if (south_edge(gr, gc) && !south_edge(gr, gc - 1)) {
+                int end = gc;
+                while (south_edge(gr, end + 1)) ++end;
+                wall_run(level, bio, kFront, kAlongX, (gr + 1) * kCell - 1, gc * kCell, (end + 1) * kCell, 0);
+                ++under;
+            }
+            if (east_edge(gr, gc) && !east_edge(gr - 1, gc)) {
+                int end = gr;
+                while (east_edge(end + 1, gc)) ++end;
+                wall_run(level, bio, kFront, kAlongY, (gc + 1) * kCell - 1, gr * kCell, (end + 1) * kCell, 0);
+                ++under;
+            }
+        }
+        // Black, as the designers drew a building's near side (some looks'
+        // front walls are lit: seed 3, lattices hanging in the void): the
+        // black frame of the shape, else any black wall of its size.
+        for (std::size_t q = first_under; q < level.items.size(); ++q) {
+            LevelItem& w = level.items[q];
+            if (w.shape >= data.shapes.size() || data.black_wall_frames.count({w.shape, w.frame})) continue;
+            if (const auto it = data.black_frames.find(w.shape); it != data.black_frames.end()) {
+                w.frame = it->second;
+                continue;
+            }
+            const ShapeInfo& sh = data.shapes[w.shape];
+            const auto other = std::find_if(data.black_frames.begin(), data.black_frames.end(), [&](const auto& b) {
+                const ShapeInfo& bs = data.shapes[b.first];
+                return bs.footpad_x == sh.footpad_x && bs.footpad_y == sh.footpad_y && bs.footpad_z == sh.footpad_z;
+            });
+            if (other != data.black_frames.end()) w.shape = other->first, w.frame = other->second;
+        }
+        // The lower part closed under the upper one: a black wall under the
+        // upper floor's edge, its face lit where the camera sees it (the
+        // lower part south or east of it).
+        const int across = along_x ? kAlongX : kAlongY;
+        if (u.lower_lo) wall_run(level, bio, kFront, across, u.bu + kUnitW - 1, u.c + kUnitW, u.c + 256 - kUnitW, 0);
+        else wall_run(level, biome_of(static_cast<std::size_t>(j.parent)), kBack, across, u.bu - 1, u.c + kUnitW, u.c + 256 - kUnitW, 0);
+        // The lift: the platform against the upper part, its pad, railings
+        // round the shaft at the top, a call box (and its relay) below and
+        // above on the corridor's far wall.
+        Lift lift;
+        lift.link = u.link;
+        lift.lower_room = j.parent;
+        lift.upper_room = static_cast<int>(k);
+        lift.number = static_cast<std::uint8_t>(next_link++);
+        const std::int32_t pu0 = u.lower_lo ? u.bu - kLiftSize : u.bu, pu1 = pu0 + kLiftSize;
+        const std::int32_t pv0 = u.c + 64, pv1 = pv0 + kLiftSize;
+        lift.x0 = x_of(pu0, pv0), lift.y0 = y_of(pu0, pv0);
+        lift.x1 = x_of(pu1, pv1), lift.y1 = y_of(pu1, pv1);
+        lift.platform = {lift.x1 - 1, lift.y1 - 1, kLiftBottom};
+        auto lift_trigger = [&](LevelItem& item) {
+            set_trigger_target(item, kShapeLiftPlatform);
+            item.map_number = static_cast<std::uint8_t>(item.map_number | kTriggerEquip);
+            item.quality = lift.number;
+        };
+        LevelItem platform = make_item(kShapeLiftPlatform, 0, lift.x1 - 1, lift.y1 - 1, kLiftBottom);
+        platform.quality = lift.number;
+        level.items.push_back(platform);
+        LevelItem pad = make_item(kShapeLiftPad, 0, lift.x1 - 1, lift.y1 - 1, kLiftBottom + 8);
+        lift_trigger(pad);
+        level.items.push_back(pad);
+        const int axis_u = along_x ? kAlongY : kAlongX;
+        // A railing filling [ua, ub) x [va, vb), one unit thick, along u or v.
+        auto railing = [&](bool along_u, std::int32_t ua, std::int32_t ub, std::int32_t va, std::int32_t vb) {
+            const int axis = along_u ? axis_u : across;
+            const std::int32_t x0 = x_of(ua, va), y0 = y_of(ua, va), x1 = x_of(ub, vb), y1 = y_of(ub, vb);
+            std::int32_t pos = axis == kAlongX ? x0 : y0;
+            const std::int32_t end = axis == kAlongX ? x1 : y1;
+            for (int q = 0; q < 4; ++q) {
+                const std::int32_t len = (8 >> q) * kCell;
+                while (end - pos >= len) {
+                    if (axis == kAlongX) level.items.push_back(make_item(kRailings[axis][q], 0, pos + len - 1, y1 - 1, kStorey));
+                    else level.items.push_back(make_item(kRailings[axis][q], 0, x1 - 1, pos + len - 1, kStorey));
+                    pos += len;
+                }
+            }
+        };
+        const std::int32_t ru0 = u.lower_lo ? u.bu - kLiftSize - kCell : u.bu, ru1 = ru0 + kLiftSize + kCell;
+        railing(true, ru0, ru1, pv0 - kCell, pv0);
+        railing(true, ru0, ru1, pv1, pv1 + kCell);
+        const std::int32_t end_u = u.lower_lo ? ru0 : ru1 - kCell;
+        railing(false, end_u, end_u + kCell, pv0, pv1);
+        const std::int32_t edge_u = u.lower_lo ? u.bu : u.bu - kCell;
+        railing(false, edge_u, edge_u + kCell, u.c + kUnitW, pv0 - kCell);
+        railing(false, edge_u, edge_u + kCell, pv1 + kCell, u.c + 256 - kUnitW);
+        lift.box_shape = along_x ? kShapeCallBoxEW : kShapeCallBoxNS;
+        const int dir = u.lower_lo ? 1 : -1;
+        const std::int32_t bottom_u = u.bu - dir * (kLiftSize + kCell) - (u.lower_lo ? 2 * kCell : 0);
+        const std::int32_t top_u = u.bu + dir * 3 * kCell - (u.lower_lo ? 0 : 2 * kCell);
+        auto call_box = [&](std::int32_t uu, std::int32_t z) {
+            const Spot at = spot_at(uu + 2 * kCell - 1, u.c + 2 * kUnitW - 1, z);
+            LevelItem box = make_item(lift.box_shape, 0, at.x, at.y, at.z);
+            lift_trigger(box);
+            level.items.push_back(box);
+            LevelItem relay = make_item(kShapeRelay, 0, at.x, at.y, at.z + 2 * kCell);
+            lift_trigger(relay);
+            relay.map_number = static_cast<std::uint8_t>(relay.map_number | kTriggerState1);
+            level.items.push_back(relay);
+            return at;
+        };
+        lift.bottom_box = call_box(bottom_u, 48);
+        lift.top_box = call_box(top_u, kStorey + 48);
+        const std::int32_t v_mid = u.c + 128 + 24;
+        lift.bottom = spot_at(u.lower_lo ? pu0 - kCell : pu1 + kCell + 47, v_mid, 0);
+        lift.top = spot_at(u.lower_lo ? u.bu + kCell + 47 : u.bu - kCell, v_mid, kStorey);
+        r.links[static_cast<std::size_t>(u.link)].lift = static_cast<int>(r.lifts.size());
+        r.lifts.push_back(lift);
+        r.storeys = 2;
+        char t[160];
+        std::snprintf(t, sizeof t, "  upstairs: room %d, %d things raised, %d walls under it, %d things out of its corridor, a lift at (%d, %d)",
+                      u.step, lifted, under, cleared, lift.platform.x, lift.platform.y);
+        r.notes.push_back(t);
     }
 
     char note[640];

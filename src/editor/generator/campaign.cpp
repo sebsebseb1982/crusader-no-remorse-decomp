@@ -152,6 +152,7 @@ std::vector<GeneratedLevel> regenerate_levels(Project& project, const GameData& 
             mo.source_map = l.source_map;
             mo.map = l.map;
             mo.next_map = l.next_map;
+            mo.upstairs = no_limit_upstairs(mo.seed);
             GeneratedLevel g{l.map, generate_mission(data, mission_steps(mo.seed, &mo.plan), mo), l};
             if (g.result.rooms.empty()) {
                 error = "seed " + std::to_string(l.seed) + ": " + (g.result.notes.empty() ? "no mission" : g.result.notes.front());
@@ -189,6 +190,7 @@ std::vector<GeneratedLevel> generate_mission_levels(Project& project, const Game
     o.source_map = source_map;
     o.map = map;
     o.next_map = map;
+    o.upstairs = no_limit_upstairs(seed);
     GeneratedLevel g{map, generate_mission(data, mission_steps(o.seed, &o.plan), o), {}};
     g.entry.map = map;
     g.entry.seed = seed;

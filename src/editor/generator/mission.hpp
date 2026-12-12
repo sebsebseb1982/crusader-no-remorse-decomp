@@ -61,6 +61,10 @@ int no_limit_source(std::uint32_t seed);
 // three, the steps behind the first locked door take their rooms from
 // another of those maps (and the maps that look like it); 0 for none.
 int no_limit_second_source(std::uint32_t seed, int source_map);
+// Storeys: whether a seed's way out is upstairs (MissionOptions::upstairs).
+// `no_limit_upstairs_override` (tests): -1 by the seed, 0 never, 1 always.
+bool no_limit_upstairs(std::uint32_t seed);
+extern int no_limit_upstairs_override;
 
 // The demo mission: arrival, contact, the key office off it, the locked
 // control room, machines, the climax, extraction.
@@ -81,6 +85,10 @@ struct MissionOptions {
     std::uint8_t next_egg = 0x1E;
     int first_card = 1;
     std::string plan;  // the plan's name, for the notes
+    // Two storeys (docs/GENERATEUR.md, "Storeys in missions"): the way out
+    // upstairs (z 96), its room reached by a lift corridor in place of its
+    // joint, when one fits.
+    bool upstairs = false;
 };
 
 // The level of `steps`, with its rooms from the source map. The Result's
