@@ -54,6 +54,9 @@ public:
     // after the shape's last, before any of its frames is in use (pointers to
     // them may move). Returns the number of the first, -1 without the shape.
     int append_frames(std::uint16_t shape, std::span<const ShapeFrame> frames);
+    // Port addition (the minigun, minigun.hpp): `shape` for a number the
+    // archive leaves empty; false (nothing changed) when it has one.
+    bool add_shape(std::uint16_t shape, Shape s);
 
 private:
     const FlexArchive& archive_;

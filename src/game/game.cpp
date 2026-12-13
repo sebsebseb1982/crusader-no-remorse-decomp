@@ -13,6 +13,7 @@
 #include "engine/world/ceiling_lights.hpp"
 #include "engine/world/cheats.hpp"
 #include "engine/world/auto_firer.hpp"
+#include "engine/world/minigun.hpp"
 #include "engine/world/gravity.hpp"
 #include "core/data_info.hpp"
 #include "core/dtable.hpp"
@@ -116,6 +117,8 @@ WeaponVibration weapon_vibration(std::uint16_t shape) {
     case 0x38A:  // PA-31
     case 0x386:  // UV-9
         return {15000, 9000, 55};
+    case minigun::kWeapon:  // port addition: short and strong, twenty a second
+        return {40000, 30000, 45};
     default:
         return {};
     }
@@ -331,6 +334,12 @@ Game::Game(const std::filesystem::path& data, const std::filesystem::path& saves
         }
     }
     set_no_regret_detected(no_regret_moves_.installed());
+    // Port addition: the MG-6 minigun's shapes, icons and typeflags (before
+    // the first world takes the typeflags).
+    minigun_art_.install(shapes_, gumps_, typeflags_, palette_);
+    // In the Silencer's hands: after No Regret's moves, which add frames to
+    // the big guns' overlay.
+    if (minigun_art_.installed()) minigun_art_.install_held(shapes_, weapon_overlay_, anims_, palette_);
     set_config(config_);
     reset_world();
     apply_voxel_config();
@@ -350,11 +359,21 @@ Game::Game(const std::filesystem::path& data, const std::filesystem::path& saves
 // voice.
 // @orig 1160:005F
 void Game::fire_frame(ObjId actor, int a, int b, int z) {
-    ++shots_fired_;
     const auto r = world_->npc_record(actor);
     const std::uint16_t last = r.empty() ? 0 : static_cast<std::uint16_t>(r[npc::kLastAnim] | r[npc::kLastAnim + 1] << 8);
     const ObjId item = world_->active_inventory_item(actor);
     const Item* source = world_->get(item != 0 && last == 13 ? item : world_->active_weapon(actor));
+    // Port addition (minigun.hpp): the player's minigun fires through its
+    // MinigunFirer; the frames of the shot action only turn its barrels.
+    if (source && actor == 1 && source->shape == minigun::kWeapon && !world_->state.minigun_firing) {
+        spin_minigun(*kernel_, *world_, anims_, &minigun_sounds_, [this](ObjId npc, int ma, int mb, int mz) {
+            world_->state.minigun_firing = true;
+            fire_frame(npc, ma, mb, mz);
+            world_->state.minigun_firing = false;
+        });
+        return;
+    }
+    ++shots_fired_;
     if (!source) return;
     const int type = dtable::weapon(source->shape).fire_type();
     const Item* equipped_weapon = world_->get(world_->active_weapon(actor));
@@ -1462,6 +1481,10 @@ void Game::update(std::uint32_t elapsed_us) {
         world_->set_follow_player(played.follow_player);
         world_->set_precise_aim(played.precise_aim);
         world_->set_remains_loot(played.remains_loot);
+        world_->set_minigun(played.minigun);
+        // The minigun's barrels stop for a menu or a window (their sounds
+        // would loop on).
+        if (modal() && kernel_ && world_->state.minigun != 0) stop_minigun(*kernel_, *world_);
         world_->set_fix_original_bugs(played.fix_original_bugs);
     }
     // Port addition: from 24 to 31 December, with the CHRISTMAS MODE option
@@ -2479,6 +2502,15 @@ void Game::show_weasel(int level) {
     hooks.random = [this](int n) {
         return static_cast<int>(random_range(world_->state.random_state, static_cast<std::uint16_t>(n)));
     };
+    // Port addition: the minigun and its belts (minigun.hpp).
+    if (played_config().minigun && minigun_art_.installed()) {
+        hooks.extra_items = [](int shop_level, int weapons_level) {
+            std::vector<WeaselGump::Item> items;
+            for (const minigun::ShopItem& i : minigun::shop_items(shop_level, weapons_level))
+                items.push_back({i.shape, i.price});
+            return items;
+        };
+    }
     auto gump = std::make_unique<WeaselGump>(*world_, gumps_, fonts_, std::move(stuff),
                                              world_->state.cheats.enabled ? 0 : level, weasel_intro_played_,
                                              !config_.no_weasel, std::move(hooks), kScreenWidth, kScreenHeight);
@@ -2892,6 +2924,32 @@ WeaponAnchor weapon_anchor(const WeaponOverlay::Piece& piece, const ShapeFrame& 
 
 }  // namespace
 
+// Port addition (the minigun): its frame `held` drawn at (x, y) on the far
+// side of the Silencer. His body hides it but where the big gun's frame
+// showed (his hands, what it leaves out).
+// @orig none: port addition (the minigun)
+void Game::draw_minigun_behind(Surface8& surface, const DrawItem& player, const ShapeFrame& held,
+                               std::uint16_t frame, int x, int y) {
+    const Shape* big = shapes_.get(minigun::kBigGunOverlay);
+    const ShapeFrame* shown = big && frame < big->frames().size() ? &big->frames()[frame] : nullptr;
+    const ShapeFrame* body = player.frame;
+    for (int fy = 0; fy < held.height; ++fy) {
+        const int sy = y - held.yoff + fy;
+        if (sy < 0 || sy >= surface.height) continue;
+        for (int fx = 0; fx < held.width; ++fx) {
+            const int sx = x - held.xoff + fx;
+            if (sx < 0 || sx >= surface.width) continue;
+            const int colour = held.pixel(fx, fy);
+            if (colour < 0) continue;
+            const bool hidden =
+                body && body->pixel(player.mirrored ? player.sx + body->xoff - sx : sx - player.sx + body->xoff,
+                                    sy - player.sy + body->yoff) >= 0;
+            if (hidden && !(shown && shown->pixel(sx - x + shown->xoff, sy - y + shown->yoff) >= 0)) continue;
+            surface.row(sy)[sx] = static_cast<std::uint8_t>(colour);
+        }
+    }
+}
+
 // @orig none: voxel rendering
 void Game::draw_player_weapon(Surface8& surface, const DrawItem& player) {
     if (player.item->id != 1 || player.item->shape != 1) return;
@@ -2905,10 +2963,14 @@ void Game::draw_player_weapon(Surface8& surface, const DrawItem& player) {
     if (!weapon || !header) return;
     const auto index = voxel_was_visible_ ? voxel_action_frame_ : std::size_t{record[npc::kAnimFrame]};
     const auto piece_at = [&](int direction) {
-        return weapon_overlay_.piece(weapon->shape, action, *header, direction, static_cast<int>(index));
+        auto piece = weapon_overlay_.piece(weapon->shape, action, *header, direction, static_cast<int>(index));
+        // Port addition: the minigun's own frames, in place of the big guns'.
+        if (piece && weapon->shape == minigun::kWeapon && minigun_art_.held_installed()) piece->shape = minigun::kHeld;
+        return piece;
     };
     const auto overlay = [&](const std::optional<WeaponOverlay::Piece>& piece) -> const ShapeFrame* {
         if (!piece || (piece->shape == 0 && piece->frame == 0)) return nullptr;
+        if (piece->shape == minigun::kHeld) return minigun_art_.held_frame(piece->frame);
         const auto* shape = shapes_.get(piece->shape);
         if (!shape || piece->frame >= shape->frames().size()) return nullptr;
         const auto& frame = shape->frames()[piece->frame];
@@ -2917,7 +2979,11 @@ void Game::draw_player_weapon(Surface8& surface, const DrawItem& player) {
     if (!voxel_was_visible_) {
         const auto piece = piece_at(world_->npc_direction(1));
         if (const auto* frame = overlay(piece)) {
-            frame->draw(surface, player.sx + piece->dx, player.sy + piece->dy);
+            if (piece->shape == minigun::kHeld && minigun_art_.held_behind(piece->frame))
+                draw_minigun_behind(surface, player, *frame, piece->frame, player.sx + piece->dx,
+                                    player.sy + piece->dy);
+            else
+                frame->draw(surface, player.sx + piece->dx, player.sy + piece->dy);
             gun_tip_ = drawn_gun_tip(*frame, player.sx + piece->dx, player.sy + piece->dy);
         }
         return;

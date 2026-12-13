@@ -14,7 +14,8 @@
 //     weapon slot, loaded with a full clip (0 rounds for a weapon without
 //     ammunition), and active when none was;
 //   - ammunition: one more clip on those carried (up to 20), else in a free
-//     slot with quality 1;
+//     slot with quality 1 (port addition: the minigun's belts, when the five
+//     are taken, in slot 26, minigun::kBeltSlot);
 //   - keycard 0x111: bit (quality low byte, below 32) of the keycards;
 //   - batteries 0x3A2 / 0x3A4 / 0x3A3 raise the battery to 1 / 2 / 3 and
 //     refill the energy, or when it is already that good give 2500 / 5000 /

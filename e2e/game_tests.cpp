@@ -30,6 +30,8 @@
 #include "engine/world/gravity.hpp"
 #include "engine/world/inventory.hpp"
 #include "engine/world/item_selection.hpp"
+#include "engine/world/minigun.hpp"
+#include "engine/audio/minigun_sounds.hpp"
 #include "engine/world/pathfind.hpp"
 #include "engine/world/player_commands.hpp"
 #include "engine/world/sprite_process.hpp"
@@ -9818,6 +9820,283 @@ void test_debris_sink_in_acid(const std::filesystem::path& data) {
                                            1));
 }
 
+// Port addition, the MG-6 minigun (minigun.hpp): its two shapes, which
+// SHAPES.FLX leaves empty, its icons and its typeflags are the port's, and
+// its tables those of a weapon of fire type 1 with belts of 200 rounds. With
+// MINIGUN_SHOTS set, its pictures and a view of it on the floor, then in the
+// Silencer's hands, are written there.
+void test_minigun_art(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.load_save(13);
+    World& w = game.world();
+    const Shape* weapon = game.shapes().get(minigun::kWeapon);
+    const Shape* belt = game.shapes().get(minigun::kBelt);
+    CHECK(weapon && belt && weapon->frames().size() == 1 && belt->frames().size() == 1);
+    if (!weapon || !belt) return;
+    const ShapeFrame& item = weapon->frames()[0];
+    CHECK(item.runs_match_width() && belt->frames()[0].runs_match_width());
+    // About as big as the other big guns on the floor (the AC-88: 54 x 26).
+    CHECK(item.width >= 40 && item.width <= 64 && item.height >= 16 && item.height <= 36);
+    const Shape* icons = game.gumps().get(3);
+    const Shape* ammo_icons = game.gumps().get(5);
+    CHECK(icons && ammo_icons && dtable::weapon_icon(minigun::kWeapon) + 1u == icons->frames().size() &&
+          dtable::ammo_icon(minigun::kBelt) + 1u == ammo_icons->frames().size());
+    if (!icons || !ammo_icons) return;
+    const ShapeFrame& icon = icons->frames()[dtable::weapon_icon(minigun::kWeapon)];
+    CHECK(icon.runs_match_width() && icon.width >= 40 && icon.width <= 64 && icon.height <= 30);
+    CHECK(w.family_of(minigun::kWeapon) == 10 && w.family_of(minigun::kBelt) == 11);
+    CHECK(dtable::weapon_index(minigun::kWeapon) == dtable::kMinigunRecord);
+    CHECK(dtable::weapon(minigun::kWeapon).fire_type() == minigun::kFireType);
+    CHECK(dtable::ammo_shape(minigun::kWeapon) == minigun::kBelt && dtable::clip_size(minigun::kWeapon) == 200);
+    CHECK(std::string(dtable::weapon_name(minigun::kWeapon)) == "MG-6 MINIGUN");
+    CHECK(dtable::overlay_shape(minigun::kWeapon) == dtable::overlay_shape(0x38B));
+    std::printf("minigun art: item %dx%d (anchor %d,%d), icon %dx%d, belt %dx%d\n", item.width, item.height, item.xoff,
+                item.yoff, icon.width, icon.height, belt->frames()[0].width, belt->frames()[0].height);
+    // A weapon made by a script comes with a full belt.
+    const ObjId made = w.create(minigun::kWeapon, 0);
+    CHECK(made && w.get(made)->quality == 200);
+    if (made) w.destroy(made);
+
+    // In his hands, in combat, facing each direction: the big gun (the AC-88)
+    // and the minigun, which shows more of itself (the barrels) facing the
+    // viewer's side.
+    const char* shots = std::getenv("MINIGUN_SHOTS");
+    Game turning(data, test_saves(data));
+    turning.config().voxel_silencer = false;  // the sprites, whatever CRUSADER.CFG says
+    turning.load_save(3);
+    World& tw = turning.world();
+    for (int i = 0; i < 5; ++i) turning.update(kFrameUs);
+    Item* gun = tw.get(tw.active_weapon(1));
+    CHECK(gun != nullptr);
+    std::array<int, 16> differing{};
+    std::array<Surface8, 16> big_gun;
+    Surface8 screen(640, 480);
+    for (int which = 0; gun && which < 2; ++which) {
+        const std::uint16_t shape = which ? minigun::kWeapon : std::uint16_t{0x38B};
+        gun->shape = shape;
+        for (int dir = 0; dir < 16; ++dir) {
+            tw.npc_record(1)[npc::kDirection] = static_cast<std::uint8_t>(dir);
+            do_anim(turning.kernel(), tw, turning.animations(), 1, 4, kDirCurrent, 0, true);
+            for (int i = 0; i < 12; ++i) turning.update(kFrameUs);
+            turning.render(screen);
+            if (which == 0) {
+                big_gun[static_cast<std::size_t>(dir)] = screen;
+            } else {
+                int n = 0;
+                for (int y = 150; y < 320; ++y)  // around him, not the HUD (whose icon changes too)
+                    for (int x = 240; x < 410; ++x)
+                        n += screen.row(y)[x] != big_gun[static_cast<std::size_t>(dir)].row(y)[x];
+                differing[static_cast<std::size_t>(dir)] = n;
+            }
+            if (shots) {
+                char name[64];
+                std::snprintf(name, sizeof name, "held-%03X-%02d.png", shape, dir);
+                write_png(std::filesystem::path(shots) / name, screen, turning.palette());
+            }
+        }
+    }
+    std::printf("minigun held: pixels changed from the AC-88's by direction:");
+    for (int n : differing) std::printf(" %d", n);
+    std::printf("\n");
+    for (int dir = 1; dir <= 9; ++dir) CHECK(differing[static_cast<std::size_t>(dir)] > 150);
+
+    if (!shots) return;
+    const std::filesystem::path out(shots);
+    for (int p = 0; p < MinigunArt::kPictures; ++p) {
+        const MinigunArt::Image image = MinigunArt::picture(static_cast<MinigunArt::Picture>(p), game.palette());
+        constexpr int kZoom = 6;
+        Surface8 big(image.width * kZoom, image.height * kZoom, 0);
+        for (int y = 0; y < big.height; ++y) {
+            for (int x = 0; x < big.width; ++x) {
+                const int c = image.pixels[static_cast<std::size_t>(y / kZoom) * image.width + x / kZoom];
+                big.row(y)[x] = static_cast<std::uint8_t>(c < 0 ? 0 : c);
+            }
+        }
+        write_png(out / ("minigun-picture-" + std::to_string(p) + ".png"), big, game.palette());
+    }
+    settle(game);
+    const Item* player = w.get(1);
+    const ObjId lying = w.create(minigun::kWeapon, 0);
+    w.pop_to_coords(player->x - 64, player->y + 24, player->z);
+    const ObjId box = w.create(minigun::kBelt, 0);
+    w.pop_to_coords(player->x - 30, player->y + 70, player->z);
+    CHECK(lying && box);
+    screen = Surface8(640, 480);
+    for (int i = 0; i < 10; ++i) game.update(kFrameUs);
+    game.render(screen);
+    write_png(out / "minigun-floor.png", screen, game.palette());
+    Item* held = w.get(w.active_weapon(1));
+    if (held) held->shape = minigun::kWeapon;
+    for (int i = 0; i < 10; ++i) game.update(kFrameUs);
+    game.render(screen);
+    write_png(out / "minigun-held.png", screen, game.palette());
+    // Its sounds as they follow one another: winding up, the first shots, two
+    // seconds of fire, the shutdown (8-bit WAV).
+    const MinigunSounds sounds;
+    std::vector<int> mix;
+    std::size_t at = 0;
+    const auto add = [&mix, &at](const SoundSample& s, std::size_t length) {
+        if (mix.size() < at + length) mix.resize(at + length, 0);
+        for (std::size_t i = 0; i < length; ++i) mix[at + i] += s.pcm[i % s.pcm.size()];
+        at += length;
+    };
+    add(sounds.wind_up(), sounds.wind_up().pcm.size());
+    add(sounds.start(), sounds.start().pcm.size());
+    add(sounds.fire(), 2 * kMinigunSoundRate);
+    add(sounds.shutdown(), sounds.shutdown().pcm.size());
+    std::ofstream wav(out / "minigun.wav", std::ios::binary);
+    const auto u32 = [&wav](std::uint32_t v) { wav.write(reinterpret_cast<const char*>(&v), 4); };
+    const auto u16 = [&wav](std::uint16_t v) { wav.write(reinterpret_cast<const char*>(&v), 2); };
+    wav.write("RIFF", 4), u32(static_cast<std::uint32_t>(36 + mix.size())), wav.write("WAVEfmt ", 8);
+    u32(16), u16(1), u16(1), u32(kMinigunSoundRate), u32(kMinigunSoundRate), u16(1), u16(8);
+    wav.write("data", 4), u32(static_cast<std::uint32_t>(mix.size()));
+    for (const int s : mix) wav.put(static_cast<char>(std::clamp(s, -128, 127) + 128));
+}
+
+// The minigun fires nothing for kSpinUpTicks once the fire key is held, then
+// kShotsPerSecond bullets a second, each taking a round; released, its
+// barrels turn down and the MinigunFirer ends within kSpinDownTicks.
+void test_minigun_fire(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.load_save(13);
+    World& w = game.world();
+    Item* weapon = w.get(w.active_weapon(1));
+    CHECK(weapon != nullptr);
+    if (!weapon) return;
+    weapon->shape = minigun::kWeapon;
+    weapon->quality = 200;
+    settle(game);
+    std::set<Pid> alive;
+    int launched = 0;
+    const auto count = [&] {
+        std::set<Pid> now;
+        game.kernel().for_each_process([&](const Process& p) {
+            if (dynamic_cast<const ProjectileProcess*>(&p)) now.insert(p.pid());
+        });
+        for (const Pid pid : now) launched += !alive.count(pid);
+        alive = std::move(now);
+    };
+    const auto firer = [&]() -> const MinigunFirer* {
+        return w.state.minigun ? dynamic_cast<const MinigunFirer*>(game.kernel().get(w.state.minigun)) : nullptr;
+    };
+    const int fired_before = game.shots_fired();
+    game.key(0x39, false, true, 0, ' ');
+    int started = -1, first_shot = -1, shots = 0;
+    for (int i = 0; i < 180; ++i) {
+        game.update(kFrameUs);
+        count();
+        if (const MinigunFirer* f = firer()) {
+            if (started < 0) started = i;
+            if (first_shot < 0 && f->shots() > 0) first_shot = i;
+            shots = f->shots();
+        }
+    }
+    const int launched_held = launched;
+    const int rounds_used = 200 - weapon->quality;
+    game.key(0x39, false, false, 0, 0);
+    int stopped = -1;
+    for (int i = 0; i < 120; ++i) {
+        game.update(kFrameUs);
+        count();
+        if (stopped < 0 && !firer()) stopped = i;
+    }
+    std::printf("minigun: barrels turning at frame %d, first bullet at %d, %d bullets in 3 s (%d projectiles, %d "
+                "rounds), %d after the release, still %d frames later\n",
+                started, first_shot, shots, launched_held, rounds_used, launched - launched_held, stopped);
+    CHECK(started >= 0 && first_shot - started >= minigun::kSpinUpTicks - 2);
+    // About 3 s minus the spin-up and the first shot action, at 20 a second.
+    CHECK(shots >= 35 && shots <= 50);
+    CHECK(rounds_used == shots && game.shots_fired() - fired_before == shots);
+    CHECK(launched_held >= shots / 2);
+    CHECK(launched - launched_held <= 1);
+    CHECK(stopped >= 0 && stopped <= minigun::kSpinDownTicks + 2 && w.state.minigun == 0);
+}
+
+// The belts: in an ammunition slot, else (the five taken) in the minigun's
+// own slot; the shot action reloads the empty minigun from them.
+void test_minigun_belts(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.load_save(13);
+    World& w = game.world();
+    for (const std::uint16_t clip : {0x33D, 0x33E, 0x33F, 0x340, 0x341}) {
+        if (carried(w, clip)) continue;
+        const ObjId id = w.create(clip, 0);
+        w.pop_to_coords(0, 0, 0);
+        CHECK(id && add_item_cru(w, id, false));
+    }
+    CHECK(free_equip_slot(w, 6, 5) == 0);
+    CHECK(may_add_item(w, minigun::kBelt));
+    const ObjId belt = w.create(minigun::kBelt, 0);
+    w.pop_to_coords(0, 0, 0);
+    CHECK(belt && add_item_cru(w, belt, false));
+    CHECK(w.npc_equip(1, minigun::kBeltSlot) == belt && carried(w, minigun::kBelt) == belt);
+    // A second one adds to the first.
+    const ObjId second = w.create(minigun::kBelt, 0);
+    w.pop_to_coords(0, 0, 0);
+    CHECK(second && add_item_cru(w, second, false) && w.get(belt)->quality == 2);
+    Item* weapon = w.get(w.active_weapon(1));
+    CHECK(weapon != nullptr);
+    if (!weapon) return;
+    weapon->shape = minigun::kWeapon;
+    weapon->quality = 0;
+    settle(game);
+    game.key(0x39, false, true, 0, ' ');
+    for (int i = 0; i < 30; ++i) game.update(kFrameUs);
+    game.key(0x39, false, false, 0, 0);
+    for (int i = 0; i < 60; ++i) game.update(kFrameUs);
+    std::printf("minigun: reloaded to %d rounds, %d belts left\n", weapon->quality,
+                w.get(belt) ? static_cast<int>(w.get(belt)->quality) : 0);
+    CHECK(weapon->quality == 200 && w.get(belt) && w.get(belt)->quality == 1);
+}
+
+// Weasel sells the minigun from level kWeaselLevel with the MINIGUN option,
+// and F10 gives it with 20 belts; without the option, neither.
+void test_minigun_shop_and_cheat(const std::filesystem::path& data) {
+    const auto shop = [&](bool option, int level) {
+        Game game(data, test_saves(data));
+        game.config().minigun = option;
+        game.load_save(5);
+        game.update(kFrameUs);
+        game.show_weasel(level);
+        const auto* gump = dynamic_cast<const WeaselGump*>(game.screen());
+        CHECK(gump != nullptr);
+        int price = -1;
+        if (gump) {
+            for (const auto& i : gump->items()) {
+                if (i.shape == minigun::kWeapon) price = i.price;
+            }
+        }
+        return price;
+    };
+    const int sold = shop(true, minigun::kWeaselLevel), before = shop(true, minigun::kWeaselLevel - 1),
+              off = shop(false, 12);
+    std::printf("minigun: Weasel's price %d at level %d, %d before, %d without the option\n", sold,
+                minigun::kWeaselLevel, before, off);
+    CHECK(sold == minigun::kPrice && before == -1 && off == -1);
+    CHECK(minigun::shop_items(1, minigun::kWeaselLevel).size() == 1 && minigun::shop_items(1, 3).empty() &&
+          minigun::shop_items(0, -1).size() == 1 && minigun::shop_items(0, -1)[0].price == 0);
+
+    for (const bool option : {true, false}) {
+        Game game(data, test_saves(data));
+        game.config().minigun = option;
+        game.load_save(1);
+        settle(game);
+        World& w = game.world();
+        w.state.cheats.enabled = w.state.cheats.on = true;
+        const bool room = free_equip_slot(w, 1, 5) != 0;
+        game.key(0x44, false, true, 0, 0);
+        game.key(0x44, false, false, 0, 0);
+        const ObjId gun = carried(w, minigun::kWeapon), belts = carried(w, minigun::kBelt);
+        std::printf("minigun: F10 with the option %d: gun %u (room %d), belts %d\n", option, gun, room,
+                    belts ? static_cast<int>(w.get(belts)->quality) : 0);
+        if (option) {
+            CHECK(room && gun && w.get(gun)->quality == 200 && belts && w.get(belts)->quality == minigun::kMaxBelts);
+        } else {
+            CHECK(!gun && !belts);
+        }
+    }
+}
+
 int run_tests(int argc, char** argv) {
     set_languages_dir(CRUSADER_LANGUAGES_DIR);  // the French texts (languages/fr/port.txt)
     const std::filesystem::path data = argc > 1 ? argv[1] : "data";
@@ -9846,6 +10125,14 @@ int run_tests(int argc, char** argv) {
     }
     if (argc > 2 && std::string(argv[2]) == "--scenery-animation") {
         test_scenery_animation(data);
+        std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
+        return failures ? 1 : 0;
+    }
+    if (argc > 2 && std::string(argv[2]) == "--minigun") {
+        test_minigun_art(data);
+        test_minigun_fire(data);
+        test_minigun_belts(data);
+        test_minigun_shop_and_cheat(data);
         std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
         return failures ? 1 : 0;
     }
@@ -10132,6 +10419,10 @@ int run_tests(int argc, char** argv) {
     test_combat_zone(data);
     test_machine_gun_vibration(data);
     test_auto_firer(data);
+    test_minigun_art(data);
+    test_minigun_fire(data);
+    test_minigun_belts(data);
+    test_minigun_shop_and_cheat(data);
     test_anim_end(data);
     test_special_frames(data);
     test_combat_height(data);

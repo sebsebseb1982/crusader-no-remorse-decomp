@@ -32,6 +32,13 @@ int ShapeCache::append_frames(std::uint16_t shape, std::span<const ShapeFrame> f
     return first;
 }
 
+// @orig none: port addition, the minigun
+bool ShapeCache::add_shape(std::uint16_t shape, Shape s) {
+    if (get(shape)) return false;
+    cache_[shape] = std::move(s);
+    return true;
+}
+
 namespace {
 
 // World units (2 x usecode). Same rounding as the original (SHAPHAND.C,

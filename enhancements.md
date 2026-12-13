@@ -37,6 +37,7 @@ The changes fall into four groups:
    - [9b. Original game bug fixes](#9b-original-game-bug-fixes)
 10. [Keypad navigation with arrows or gamepad](#10-keypad-navigation-with-arrows-or-gamepad)
    - [10b. Loot from remains (cheat)](#10b-loot-from-remains-cheat)
+   - [10c. MG-6 minigun](#10c-mg-6-minigun)
 11. [Window, fullscreen, mouse and picture](#11-window-fullscreen-mouse-and-picture)
 12. [Version lines on the main menu](#12-version-lines-on-the-main-menu)
    - [12b. Christmas hat and Christmas rockets](#12b-christmas-hat-and-christmas-rockets)
@@ -122,6 +123,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | ORIGINAL BUG FIXES / CORRECTIFS ORIGINAL | Corrects bugs of the original game that can block a mission | `fixoriginalbugs` |
 | LANGUAGE / LANGUE | Cycles the language: AUTO → each folder of `languages` → AUTO; a language's game files need a restart (section 8b) | `language` |
 | ONLINE NEWS / NOUVEAUTES EN LIGNE | The update notice and the news of the main menu (section 12c) | `checkupdates` |
+| MINIGUN / MINIGUN | The MG-6 minigun, sold by Weasel and given by F10 (section 10c); on by default | `minigun` |
 | CHRISTMAS MODE / MODE NOEL | Shown only from 24 to 31 December (or with `--christmas`): the menu's Christmas hat, the rockets as baubles bursting into fireworks, the energy shots as candy canes, little Christmas trees on the desks, snow falling and settling on the levels, "Silent Night" by Necros as the missions' music (section 12b); OFF: those days are like any other | `christmas` |
 
 *CHEATS / TRICHE*
@@ -883,10 +885,39 @@ The original keypad (door and chest codes) only works with the mouse or the numb
 
 ---
 
+## 10c. MG-6 minigun
+
+**Option:** MINIGUN / MINIGUN, on the GAME / JEU page (`minigun`, on by default; written in `CRUSADER.CFG` only when off)
+**Files:** `src/engine/world/minigun.*`, `src/engine/audio/minigun_sounds*` (made from `assets/sounds/minigun/*.wav` by `scripts/gen_minigun_sounds.py`), `src/core/dtable.*`, `src/core/weapon_overlay.cpp`, `src/engine/world/inventory.cpp`, `src/engine/world/cheats.cpp`, `src/engine/ui/weasel_gump.*`, `src/game/game.cpp`; tests `test_minigun_*` in `e2e/game_tests.cpp` (`game_tests data --minigun`)
+
+The original has no such weapon. The port adds one: the **MG-6 MINIGUN**. Its barrels take a moment to wind up, then it pours out bullets.
+
+**The weapon**
+- Shape `0x5F0`, its belts `0x5F1`: two numbers that `SHAPES.FLX` leaves empty in every version. The port draws them from a small 3D model in the game's palette, lit from the top left. The weapon is all gun metal (blue-grey steels): six barrels held by two clamps, the motor's housing with a polished band, a carrying handle, a grip, and the belt's dull rounds hanging out of the feed. The belts come in an olive drab can. It also draws their icons, added after the last frames of `GUMPS.FLX` shapes 3 (weapons) and 5 (ammunition). Their typeflags are the AC-88's (`0x38B`) and the RP-22 clips' (`0x33F`).
+- Weapon record 14, the first the original leaves empty: fire type 1 (the RP rifles' bullets: 18 to 25 damage, a third on robots; their casings, impact marks and muzzle flash), ammunition type 6, the rifles' reload sound. The Silencer holds it as the big guns (overlay class 3, the AC-88's: `WPNOVLAY.DAT`'s offsets).
+- **In his hands**: the same model, drawn in place of each frame of the big guns' overlay shape (`0x36E`, with the frames No Regret's moves add), turned as the gun of that frame. Its direction stays close to the one the Silencer faces in the actions showing that frame, and level, turned so that it shows along the frame's gun and about as long; the rear hand stays where the big gun's was. On his far side (facing up or left on the screen), his body hides it, except where the big gun showed, and its place comes from the muzzle of the action's firing frame. The big gun's muzzle flash is left out (the minigun's shot frame fires nothing). Each frame is drawn the first time it shows (about a millisecond), not when the game starts.
+- **Belts** of 200 rounds, 20 at most. A belt takes an ammunition slot as the clips do. When the five are taken (one per clip of the game), it goes in slot 26 of the player's equipment, which the game leaves empty.
+
+**Firing**
+- The firing frames of the shot action fire nothing: the first one starts the barrels turning. They need **0.74 s** with the fire key held to reach their speed.
+- From then on, while the key is held, **20 bullets a second** leave the muzzle of that frame in the Silencer's direction. Each bullet takes a round and gets the same aiming and spread as the other guns. The shot action keeps playing.
+- Released, the barrels slow down over **1.5 s**. Held again meanwhile, they pick up from the speed they still have.
+- With no round left, the barrels keep turning while the key is held. The shot action reloads a belt, as with any gun.
+- Changing weapons, dying, a menu or a window stops the barrels at once.
+- **Sounds**: those of an M134, from "M134 Minigun - Sound Effects" by Code Renard (`assets/sounds/minigun/SOURCE.txt`; no licence is stated for them), made 8-bit mono at 22050 Hz with the same gain, the gunshots 1.6 times louder (with a soft knee rather than clipping). The barrels winding up; the first shots, then the fire's loop while firing; the barrels turning without firing (no round left, reloading); released, the shutdown (the last shots, then the barrels winding down) after firing, else just the winding down. Released while still winding up, the winding down fades out with the barrels.
+- The controller vibrates with each bullet.
+
+**Getting it**
+- **Weasel** sells it from level 8 of `STUFF.DAT`, for 6000 credits, after the weapons of the level (beyond its 20 items if need be). The belts are listed with the ammunition from that level, at 400 credits each. When cheating, the minigun is free with the rest, and the belts keep their price, as the ammunition does.
+- **F10** (cheats) gives the minigun first, loaded, so that it gets a weapon slot, then the weapons of its table. It also gives 20 belts.
+- Off (or in F3's original game), the shop does not sell it and F10 does not give it. A minigun already carried stays, and still fires.
+
+---
+
 ## 11. Window, fullscreen, mouse and picture
 
 - **Alt+Enter**, at any time: switches between window and desktop fullscreen. The key is not passed to the game.
-- **F3**, at any time: switches between the original game and the enhanced one, a before / after. The original game plays with every enhancement of the Enhancements screen off, whatever their settings: the controls (directional move and aim, draw on aim, precise aim, toggle run, the Silencer's free movement), the view (640 x 480 instead of the native resolution, no zoom, no widescreen, sharp pixels), the camera (no follow), the effects (no 3D lighting, no laser sight: the crosshair and the target marker are back, no impact and blood marks, casings, glass and scenery debris, the explosive barrels as the original's), the game (no autosave, the original's bugs as they are), the cheats (no loot from remains), No Regret's moves and the Christmas mode. The settings are not changed (the Enhancements screen shows and edits them, `CRUSADER.CFG` keeps them): F3 again plays with them. The picture's enhancements keep running unseen (lighting, marks, casings, debris, the voxel Silencer): F3 again shows the marks and casings left meanwhile; the leaking barrels' pools and fires are gone. What the original has too (volumes, subtitles...) and what is not part of the game (bindings, controller, language, window, news) stay as they are, and so do the always-on changes of sections 11 to 17. "ORIGINAL GAME" / "JEU ORIGINAL" or "ENHANCED GAME" / "JEU AMELIORE" shows 2 s in the top left corner. Not saved: the game always starts enhanced (`--original` starts with the original game). The key is not passed to the game. It can be moved on the keyboard and mouse screen (section 2b): like every binding, the new input works in play only, and F3 keeps switching unless given to another action. It was F12 at first, Steam's screenshot key (GitHub issue #51); it only switched the picture's enhancements until December 2026.
+- **F3**, at any time: switches between the original game and the enhanced one, a before / after. The original game plays with every enhancement of the Enhancements screen off, whatever their settings: the controls (directional move and aim, draw on aim, precise aim, toggle run, the Silencer's free movement), the view (640 x 480 instead of the native resolution, no zoom, no widescreen, sharp pixels), the camera (no follow), the effects (no 3D lighting, no laser sight: the crosshair and the target marker are back, no impact and blood marks, casings, glass and scenery debris, the explosive barrels as the original's), the game (no autosave, the original's bugs as they are), the cheats (no loot from remains), the MG-6 minigun (neither sold nor given), No Regret's moves and the Christmas mode. The settings are not changed (the Enhancements screen shows and edits them, `CRUSADER.CFG` keeps them): F3 again plays with them. The picture's enhancements keep running unseen (lighting, marks, casings, debris, the voxel Silencer): F3 again shows the marks and casings left meanwhile; the leaking barrels' pools and fires are gone. What the original has too (volumes, subtitles...) and what is not part of the game (bindings, controller, language, window, news) stay as they are, and so do the always-on changes of sections 11 to 17. "ORIGINAL GAME" / "JEU ORIGINAL" or "ENHANCED GAME" / "JEU AMELIORE" shows 2 s in the top left corner. Not saved: the game always starts enhanced (`--original` starts with the original game). The key is not passed to the game. It can be moved on the keyboard and mouse screen (section 2b): like every binding, the new input works in play only, and F3 keeps switching unless given to another action. It was F12 at first, Steam's screenshot key (GitHub issue #51); it only switched the picture's enhancements until December 2026.
 - The choice is remembered: Alt+Enter writes `fullscreen=true` in `CRUSADER.CFG` (and removes it when back in a window), and the next start opens the same way.
 - `--fullscreen` starts in fullscreen, without changing the remembered choice.
 - The window is resizable. Title: "Crusader: No Remorse — DECOMP". The game has its own icon (`src/game/res/crusader.ico`, a Windows resource).

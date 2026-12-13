@@ -42,7 +42,8 @@
 //   check_updates): the update notice and news of the main menu
 //   (news_screen.hpp), and "mode noel" (GameConfig::christmas): the
 //   Christmas mode of 24 to 31 December (christmas_hat.hpp), offered only
-//   then (set_christmas_option);
+//   then (set_christmas_option), and "minigun" (GameConfig::minigun): the
+//   MG-6 minigun sold by Weasel and given by F10 (minigun.hpp);
 // - "no regret": the Crusader: No Regret moves (GitHub issue #25), offered
 //   only when the player's No Regret data is found (core/no_regret.hpp): the
 //   front roll and the crouched steps (GameConfig::front_roll and
@@ -100,7 +101,7 @@ public:
         // Effects.
         Impact, Blood, Casings, BarrelLeaks, GlassDebris, SceneryDebris, LaserSight, LaserColour,
         // Game.
-        Autosave, FixBugs, Language, Online, Christmas, VoxelSilencer, AnalogueMovement,
+        Autosave, FixBugs, Language, Online, Christmas, VoxelSilencer, AnalogueMovement, Minigun,
         // Cheats.
         RemainsLoot,
         // No Regret (only offered when No Regret's data is found).

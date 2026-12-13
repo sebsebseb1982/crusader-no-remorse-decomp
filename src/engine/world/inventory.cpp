@@ -4,6 +4,7 @@
 #include "engine/world/actor_create.hpp"
 #include "engine/world/attack.hpp"
 #include "engine/world/chargers.hpp"
+#include "engine/world/minigun.hpp"
 
 #include <algorithm>
 
@@ -133,7 +134,9 @@ bool add_item_cru(World& world, ObjId item_id, bool show) {
     }
     if (fam == kFamilyAmmo) {
         if (const ObjId c = carried(world, shape)) return add_one(world, item_id, c, 20, show);
-        const int slot = free_slot(world, 6, 5);
+        int slot = free_slot(world, 6, 5);
+        // Port addition: the minigun's belts have a slot of their own besides.
+        if (slot == 0 && shape == minigun::kBelt) slot = free_slot(world, minigun::kBeltSlot, 1);
         if (slot == 0) return false;
         set_quality_and_combine(world, item_id, 1);
         take(world, item_id, slot);
@@ -198,7 +201,10 @@ bool may_add_item(const World& world, std::uint16_t shape) {
     if (shape == 0x4ED) return c ? quality < 60000 : free_slot(world, 11, 15) != 0;
     const std::uint8_t fam = world.family_of(shape);
     if (fam == kFamilyWeapon) return free_slot(world, 1, 5) != 0;
-    if (fam == kFamilyAmmo) return c ? quality < 20 : free_slot(world, 6, 5) != 0;
+    if (fam == kFamilyAmmo) {
+        if (c) return quality < 20;
+        return free_slot(world, 6, 5) != 0 || (shape == minigun::kBelt && free_slot(world, minigun::kBeltSlot, 1) != 0);
+    }
     if (fam != 12 && fam != 13) return false;
     if (shape == 0x111 || shape == 0x3A2 || shape == 0x3A3 || shape == 0x3A4) return true;
     if (!c) return free_slot(world, 11, 15) != 0;

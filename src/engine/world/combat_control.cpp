@@ -9,6 +9,7 @@
 #include "engine/world/actor_anim.hpp"
 #include "engine/world/attack.hpp"
 #include "engine/world/auto_firer.hpp"
+#include "engine/world/minigun.hpp"
 #include "engine/world/player_commands.hpp"
 
 namespace crusader {
@@ -207,7 +208,9 @@ bool CombatControl::fire(bool explicit_call) {
             const auto& rec = dtable::weapon(weapon->shape);
             const std::uint16_t action = kneeling(world_, npc) ? kActionKneelShoot : kActionShoot;
             if (do_anim(kernel(), world_, anims_, npc, action, kDirCurrent) != 0) {
-                if (npc == 1) use_round(npc);
+                // Port addition: the minigun's rounds go with its bullets
+                // (MinigunFirer), not with the shot actions.
+                if (npc == 1 && weapon->shape != minigun::kWeapon) use_round(npc);
                 // CRUSADER_1138_2d72 / 2daf: the NPCs on screen wake up, at
                 // most once every 240 ticks.
                 if (!woke_ || kernel().ticks() - last_wake_ >= 240) {

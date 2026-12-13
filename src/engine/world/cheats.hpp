@@ -31,6 +31,8 @@
 //     0x33E (CRUSADER_1138_01BD): quality 100 for the one carried (combine),
 //     else a new one equipped in a free ammunition slot (Item::I_setQuality
 //     only works for family 1, so it stays empty: as in the original).
+//   Port addition (minigun.hpp): with the MINIGUN option, the minigun first,
+//   loaded (so that it gets a slot), and 20 of its belts.
 //
 // Keys of the game view (World_on_key, 13E8:14B4), out of the item selection:
 //   ~       (cheats enabled) cheats on / off: "CHEATS ON" / "CHEATS OFF";

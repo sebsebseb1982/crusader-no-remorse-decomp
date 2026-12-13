@@ -48,6 +48,7 @@
 #include "engine/world/casings.hpp"
 #include "engine/world/damage_marks.hpp"
 #include "engine/world/lighting.hpp"
+#include "engine/world/minigun.hpp"
 #include "engine/world/no_regret_moves.hpp"
 #include "engine/world/render.hpp"
 #include "engine/world/world.hpp"
@@ -302,6 +303,7 @@ public:
     bool weapon_out() const;
     const WorldMouse& world_mouse() const { return *world_mouse_; }
     ShapeCache& shapes() { return shapes_; }
+    ShapeCache& gumps() { return gumps_; }
 
     // In-game menu (Escape, WORLD_13e8_10c3). Closing it with "quit" sets
     // quit_requested(); with a slot chosen in "load", that game is loaded at
@@ -504,6 +506,8 @@ private:
     bool voxel_library_outdated() const;
     std::function<VoxelGeneratorInput()> voxel_generator_input() const;
     void draw_player_weapon(Surface8& surface, const DrawItem& player);
+    void draw_minigun_behind(Surface8& surface, const DrawItem& player, const ShapeFrame& held, std::uint16_t frame,
+                             int x, int y);
     void update_player_heading();
     std::optional<float> player_aim_heading() const;
     bool turn_player_freely(const GameKeyEvent& event);
@@ -589,6 +593,10 @@ private:
     // Port addition (GitHub issue #25): Crusader: No Regret's moves, from the
     // player's copy of No Regret (no_regret_moves.hpp).
     NoRegretMoves no_regret_moves_;
+    // Port addition (GameConfig::minigun): the MG-6 minigun's pictures, made
+    // at start-up, and sounds (minigun.hpp).
+    MinigunArt minigun_art_;
+    MinigunSounds minigun_sounds_;
     FlexArchive gumps_flex_;
     ShapeCache gumps_;
     FontSet fonts_;

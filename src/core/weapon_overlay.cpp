@@ -13,9 +13,11 @@ struct WeaponClass {
     std::uint16_t shape;
     int weapon_class;
 };
-constexpr std::array<WeaponClass, 13> kClasses = {{
+// The last one is a port addition: the MG-6 minigun (engine/world/minigun.hpp),
+// held as the big guns.
+constexpr std::array<WeaponClass, 14> kClasses = {{
     {0x32E, 0}, {0x32F, 0}, {0x330, 1}, {0x38C, 2}, {0x332, 4}, {0x333, 2}, {0x334, 2},
-    {0x38E, 3}, {0x388, 3}, {0x38A, 2}, {0x38D, 3}, {0x38B, 3}, {0x386, 3},
+    {0x38E, 3}, {0x388, 3}, {0x38A, 2}, {0x38D, 3}, {0x38B, 3}, {0x386, 3}, {0x5F0, 3},
 }};
 // DS:2B64.
 constexpr std::array<std::uint16_t, 5> kClassShapes = {0x1A1, 0x36D, 0x36F, 0x36E, 0x33B};

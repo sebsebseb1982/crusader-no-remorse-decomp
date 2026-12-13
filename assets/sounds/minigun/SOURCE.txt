@@ -1,0 +1,11 @@
+M134 minigun sound effects: MinigunWindup, MinigunSpinLoop, MinigunStartup,
+MinigunLoop, MinigunShutdown, MinigunWindDown (44.1 / 48 kHz, 16-bit stereo WAV).
+
+Source: "M134 Minigun - Sound Effects" by Code Renard,
+https://www.youtube.com/watch?v=gFG1TA1ZcYE
+(the individual files linked from its description:
+https://www.mediafire.com/file/ql1m3l7am4s16ov/m134.zip/file).
+No licence is stated for them.
+
+scripts/gen_minigun_sounds.py turns them into src/engine/audio/minigun_sounds_data.cpp
+(the MG-6 minigun, src/engine/world/minigun.hpp).

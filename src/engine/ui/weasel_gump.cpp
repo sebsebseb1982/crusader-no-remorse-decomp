@@ -145,6 +145,9 @@ void WeaselGump::load_items(int level) {
         if (kept_level_ < 5 && item.shape == 0x341) item.shape = 0;
         if (kept_level_ < 6 && item.shape == 0x340) item.shape = 0;
     }
+    if (hooks_.extra_items) {
+        for (const Item& item : hooks_.extra_items(level, kept_level_)) items_.push_back(item);
+    }
     current_ = 0;
     while (current_ < static_cast<int>(items_.size()) && items_[static_cast<std::size_t>(current_)].shape == 0) {
         ++current_;

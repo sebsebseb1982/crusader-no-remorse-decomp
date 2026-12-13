@@ -91,6 +91,7 @@
 //   - STUFF.DAT is read whole once, rather than at each change of level; a
 //     level with no item gives an empty gump instead of an endless loop;
 //   - the screen repaints of NEWGUMP (the port draws everything each frame).
+// Port addition: Hooks::extra_items, the minigun and its belts.
 
 #include "core/font.hpp"
 #include "core/surface.hpp"
@@ -153,6 +154,10 @@ public:
         std::function<void(const std::string&)> play_movie;
         // 0 .. n - 1 (random_range).
         std::function<int(int)> random;
+        // Port addition (the minigun, minigun.hpp): items added after those
+        // of STUFF.DAT for `level` (1: the ammunition, for the weapons of
+        // `weapons_level`), beyond its 20 if need be.
+        std::function<std::vector<Item>(int level, int weapons_level)> extra_items;
     };
 
     // `stuff_dat`: STATIC/STUFF.DAT; `intro_played`: DS:5ECF, kept by the

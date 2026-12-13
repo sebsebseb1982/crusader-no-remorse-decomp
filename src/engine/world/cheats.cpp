@@ -5,6 +5,7 @@
 #include "engine/world/actor_create.hpp"
 #include "engine/world/chargers.hpp"
 #include "engine/world/inventory.hpp"
+#include "engine/world/minigun.hpp"
 
 #include <array>
 #include <cstdio>
@@ -86,6 +87,41 @@ void give_ammo(World& world, std::uint16_t shape) {
     }
 }
 
+// Port addition (minigun.hpp): with the MINIGUN option, the minigun first
+// (so that it has a slot), loaded...
+// @orig none: port addition (the minigun)
+void give_minigun(World& world) {
+    if (carried(world, minigun::kWeapon) == 0) {
+        if (const int slot = free_equip_slot(world, 1, 5)) {
+            if (const ObjId id = world.create(minigun::kWeapon, 0)) {
+                const World::Point at = player_feet(world);
+                world.pop_to_coords(at.x, at.y, at.z);
+                set_equip(world, kPlayer, slot, id);
+                world.get(id)->quality = dtable::clip_size(minigun::kWeapon);
+                if (world.active_weapon(kPlayer) == 0) world.set_npc_word(kPlayer, 0x15, static_cast<std::uint16_t>(slot));
+            }
+        }
+    }
+}
+
+// ... and, after the game's ammunition (which keeps its slots), a full stack
+// of belts.
+// @orig none: port addition (the minigun)
+void give_belts(World& world) {
+    ObjId belts = carried(world, minigun::kBelt);
+    if (belts == 0) {
+        const ObjId id = world.create(minigun::kBelt, 0);
+        if (id == 0) return;
+        world.pop_to_coords(0, 0, 0);
+        if (!add_item_cru(world, id, true)) {
+            world.destroy(id);
+            return;
+        }
+        belts = id;
+    }
+    world.get(belts)->quality = minigun::kMaxBelts;
+}
+
 // @orig 1138:0896
 void give_everything(World& world, std::uint16_t flags) {
     // NPC_10f0_3dbf: the credits carried.
@@ -94,6 +130,7 @@ void give_everything(World& world, std::uint16_t flags) {
     give(world, 0x530);
     // NPC_10f0_34ca(npc, 0): the energy full.
     world.set_npc_word(kPlayer, 0x57, static_cast<std::uint16_t>(max_energy(world, kPlayer)));
+    if (world.minigun()) give_minigun(world);
     const std::uint16_t* table = (flags & kCtrl) ? kCtrlWeapons.data() : (flags & kAlt) ? kAltWeapons.data() : kWeapons.data();
     for (int i = 0; table[i] != kEndOfTable; ++i) {
         const int slot = free_equip_slot(world, 1, 5);  // NPC_10f0_2b03
@@ -113,6 +150,7 @@ void give_everything(World& world, std::uint16_t flags) {
         }
     }
     for (const std::uint16_t shape : kAmmo) give_ammo(world, shape);
+    if (world.minigun()) give_belts(world);
 }
 
 }  // namespace
