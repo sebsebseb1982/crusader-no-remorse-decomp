@@ -2,6 +2,20 @@
   "format": 1,
   "news": [
     {
+      "date": "2026-12-13",
+      "min_version": "1.117.0",
+      "title": {
+        "en": "The MG-6 minigun",
+        "fr": "La minigun MG-6",
+        "de": "Das MG-6-Minigun"
+      },
+      "body": {
+        "en": "The original has none, so the port adds one: the MG-6 MINIGUN, sold by Weasel from level 8 (6000 credits, belts of 200 rounds at 400) and given by F10. Its barrels take 0.74 s to wind up, then pour out 20 bullets a second while the fire key is held, with the sounds of an M134. Fire long enough and they heat up: past 2 s they glow, from a dull red to a bright orange. On by default; the MINIGUN option (game page) turns it off, and F3 plays the original without it.",
+        "fr": "L'original n'en a pas, le portage en ajoute donc une : la MG-6 MINIGUN, vendue par Weasel dès le niveau 8 (6000 crédits, des bandes de 200 cartouches à 400) et donnée par F10. Ses canons mettent 0,74 s à monter en régime, puis crachent 20 balles par seconde tant que la touche de tir est tenue, avec les sons d'un M134. Tirez assez longtemps et ils chauffent : au-delà de 2 s, ils luisent, du rouge sombre à un orange vif. Activée par défaut ; l'option MINIGUN (page jeu) la désactive, et F3 rejoue l'original sans elle.",
+        "de": "Das Original hat keine, also fügt der Port eine hinzu: das MG-6-MINIGUN, verkauft von Weasel ab Stufe 8 (6000 Credits, Gurte mit 200 Schuss für 400) und von F10 gegeben. Die Läufe brauchen 0,74 s zum Hochfahren, dann speien sie 20 Schuss pro Sekunde, solange die Feuertaste gedrückt ist, mit den Sounds eines M134. Feuert ihr lange genug, werden sie heiß: nach 2 s fangen sie an zu glühen, von dunklem Rot bis hellem Orange. Die Waffe ist standardmäßig an; die Option MINIGUN (Seite Spiel) schaltet sie ab, und F3 spielt das Original ohne sie."
+      }
+    },
+    {
       "date": "2026-12-08",
       "min_version": "1.109.0",
       "title": {
