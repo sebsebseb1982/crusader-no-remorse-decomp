@@ -7,6 +7,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 if(MSVC)
   add_compile_options(/W4 /permissive- /utf-8)
+  # A test function can hold several Game objects on its stack (each is over
+  # 150 KB): test_autosave alone needs 1.5 MB, over the 1 MB default stack of
+  # a Windows executable (__chkstk overflows it). Linux tests run on the 8 MB
+  # of the main thread; give the executables the same.
+  set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} /STACK:8388608")
 else()
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
