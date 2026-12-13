@@ -30,6 +30,13 @@
 // the model in the direction of the gun of that frame, held where it was;
 // the overlay's offsets (WPNOVLAY.DAT, class 3) are those of the big guns.
 //
+// Its barrels heat up (GameState::minigun_heat): kHeatPerShotTick a tick of
+// fire, kCoolPerTick a tick otherwise, even once the firer has ended (heat_at
+// counts the kernel's ticks since). Past kGlowFrom (about 2 s of fire) they
+// glow, from a dull red to a bright orange at kMaxHeat (5.6 s), in kGlowLevels
+// steps: their front, the muzzles' bores and the front clamp; they are cold
+// again within 5.4 s.
+//
 // How to get it: Weasel sells it from kWeaselLevel (6000 credits; free with
 // the rest when cheating) and its belts with the ammunition (400 each, from
 // that level); F10 (cheats) gives it first, loaded, then the weapons of its
@@ -78,6 +85,19 @@ constexpr int kBeltSlot = 26;
 constexpr int kWeaselLevel = 8;
 constexpr std::uint16_t kPrice = 6000;
 constexpr std::uint16_t kBeltPrice = 400;
+// The barrels' heat (see above), in ticks of the kernel (60 a second).
+constexpr int kMaxHeat = 1000;
+constexpr int kHeatPerShotTick = 3;
+constexpr int kCoolPerTick = 2;
+constexpr int kGlowFrom = 350;
+constexpr int kGlowLevels = 6;
+
+// The heat at kernel tick `now`, cooled since it was last set.
+int heat_at(const GameState& state, std::uint32_t now);
+// Sets it at `now`: cooled, and heated when the barrels fire.
+void heat(GameState& state, std::uint32_t now, bool firing);
+// The glow of a heat: 0 (none) .. kGlowLevels.
+int glow_level(int heat);
 
 // What Weasel adds to the items of `level` (1: the ammunition, whose weapons'
 // level is `weapons_level`; 0: everything free, when cheating).
@@ -116,28 +136,32 @@ public:
                       const Palette& palette);
     bool held_installed() const { return !held_.empty(); }
     // The minigun in place of that frame of kBigGunOverlay (same anchor),
-    // drawn the first time it is asked for (about a millisecond); null when
-    // the frame shows no gun.
-    const ShapeFrame* held_frame(std::uint16_t frame);
+    // its barrels glowing at `glow` (minigun::glow_level), drawn the first
+    // time it is asked for (about a millisecond); null when the frame shows
+    // no gun.
+    const ShapeFrame* held_frame(std::uint16_t frame, int glow = 0);
     // The frame's gun is on the far side of the Silencer: his body hides it,
     // except where the big gun's frame showed (its own frame drawn there).
     bool held_behind(std::uint16_t frame) const { return frame < held_.size() && held_[frame].behind; }
 
 private:
+    struct Drawn {
+        bool drawn = false;
+        ShapeFrame frame;
+        std::vector<std::uint8_t> data;
+    };
     struct Held {
         int yaw = -1, pitch = 0;  // in steps of 2.5 degrees; yaw -1: no gun
         int x = 0, y = 0;         // the rear hand, from the frame's anchor
         bool behind = false;
-        bool drawn = false;
-        ShapeFrame frame;
-        std::vector<std::uint8_t> data;
+        std::array<Drawn, minigun::kGlowLevels + 1> glowing;  // by glow level
     };
     std::array<std::vector<std::uint8_t>, kPictures> data_;
     bool installed_ = false;
     std::vector<Held> held_;
     double held_scale_ = 1;
     Palette held_palette_;
-    std::map<std::pair<int, int>, Image> turned_;  // the renders, by yaw and pitch
+    std::map<std::array<int, 3>, Image> turned_;  // the renders, by yaw, pitch and glow
 };
 
 // The minigun's sounds, those of an M134 (assets/sounds/minigun, made into

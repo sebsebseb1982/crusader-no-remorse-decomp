@@ -30,6 +30,27 @@ std::vector<ShopItem> shop_items(int level, int weapons_level) {
     return {{kWeapon, kPrice}};
 }
 
+// @orig none: port addition (the minigun)
+int heat_at(const GameState& state, std::uint32_t now) {
+    // A kernel started again since (a game loaded): long cold.
+    if (state.minigun_heat <= 0 || now < state.minigun_heat_at) return 0;
+    const std::uint32_t cooled = (now - state.minigun_heat_at) * static_cast<std::uint32_t>(kCoolPerTick);
+    return cooled >= static_cast<std::uint32_t>(state.minigun_heat) ? 0 : state.minigun_heat - static_cast<int>(cooled);
+}
+
+// @orig none: port addition (the minigun)
+void heat(GameState& state, std::uint32_t now, bool firing) {
+    const int h = firing && now == state.minigun_heat_at + 1 ? state.minigun_heat : heat_at(state, now);
+    state.minigun_heat = firing ? std::min(kMaxHeat, h + kHeatPerShotTick) : h;
+    state.minigun_heat_at = now;
+}
+
+// @orig none: port addition (the minigun)
+int glow_level(int heat) {
+    if (heat <= kGlowFrom) return 0;
+    return 1 + std::min(kGlowLevels - 1, (heat - kGlowFrom - 1) * kGlowLevels / (kMaxHeat - kGlowFrom));
+}
+
 }  // namespace minigun
 
 namespace {
@@ -55,6 +76,7 @@ struct Colour {
 struct Material {
     Colour colour;
     double shine = 0.3;  // strength of the highlight
+    double heats = 0;    // how much it glows with the barrels' heat (0..1)
 };
 
 // The model, in its own axes: a along the barrels (towards the muzzle), u up,
@@ -159,9 +181,9 @@ void sample(const Prim& p, double step, F&& f) {
 }
 
 // Gun metal: blue-grey steels, from the polished barrels to the dark grip.
-const Material kSteel{{150, 156, 166}, 0.75};
-const Material kBore{{24, 25, 29}, 0.1};
-const Material kClamp{{108, 113, 123}, 0.55};
+const Material kSteel{{150, 156, 166}, 0.75, 1};
+const Material kBore{{24, 25, 29}, 0.1, 1};
+const Material kClamp{{108, 113, 123}, 0.55, 0.8};
 const Material kRotor{{84, 89, 98}, 0.5};
 const Material kGunmetal{{62, 67, 76}, 0.45};
 const Material kBand{{96, 101, 112}, 0.7};
@@ -172,6 +194,10 @@ const Material kBrass{{150, 140, 112}, 0.55};
 const Material kCopper{{128, 116, 100}, 0.45};
 const Material kOlive{{80, 90, 54}, 0.15};
 const Material kOliveDark{{62, 70, 42}, 0.15};
+
+// Along the barrels (the model's a): from where they start to glow to where
+// they glow most.
+constexpr double kGlowRear = 26, kGlowFront = 46;
 
 // The MG-6: six barrels held by two clamps, the rotor, the motor's housing
 // with a polished band, the carrying handle, the grip and the belt's feed on its
@@ -243,8 +269,10 @@ const View kSide{{1, 0, 0}, {0, 0, -1}, {0, 1, 0}, {-0.45, 0.55, 0.7}};
 // nearest to the viewer at the bottom, icons in their middle, and with `pin`
 // (a point of the model) the anchor is there.
 // @orig none: port addition (the minigun)
+// `glow` (0..1): the barrels' heat, which makes their front shine by itself
+// (from a dull red to a bright orange).
 MinigunArt::Image render(const std::vector<Prim>& model, const Placement& at, const View& view, bool item,
-                         const Palette& palette, const V3* pin = nullptr) {
+                         const Palette& palette, const V3* pin = nullptr, double glow = 0) {
     // The minigun in the hands (`pin`) is small and drawn many times: a smaller
     // canvas, and samples less close (still several a pixel).
     const int kSize = pin ? 128 : 256, kOrigin = kSize / 2;
@@ -282,6 +310,18 @@ MinigunArt::Image render(const std::vector<Prim>& model, const Placement& at, co
             const double highlight = m.shine * h8 * h8 * h2 * 150;  // to the 18th
             const double k = 0.36 + 0.78 * diffuse;
             colour[i] = {m.colour.r * k + highlight, m.colour.g * k + highlight, m.colour.b * k + highlight};
+            // The heat: the barrels' front glows (the rotor's end of them
+            // keeps cooler), lit by itself.
+            if (glow > 0 && m.heats > 0) {
+                const double t = glow * m.heats * std::clamp((q.x - kGlowRear) / (kGlowFront - kGlowRear), 0.0, 1.0);
+                if (t > 0) {
+                    const Colour hot{110 + 145 * t, 28 + 120 * t * std::sqrt(t), 8 + 40 * t * t * t};
+                    const double mix = std::min(1.0, 0.25 + 0.95 * t);
+                    colour[i] = {colour[i].r * (1 - mix) + hot.r * mix + highlight * 0.3 * mix,
+                                 colour[i].g * (1 - mix) + hot.g * mix + highlight * 0.3 * mix,
+                                 colour[i].b * (1 - mix) + hot.b * mix};
+                }
+            }
         });
     }
     // The outline: a pixel on the edge, or in front of a much deeper one, darker.
@@ -614,13 +654,15 @@ bool MinigunArt::install_held(ShapeCache& shapes, const WeaponOverlay& overlay, 
 }
 
 // @orig none: port addition (the minigun)
-const ShapeFrame* MinigunArt::held_frame(std::uint16_t frame) {
+const ShapeFrame* MinigunArt::held_frame(std::uint16_t frame, int glow) {
     if (frame >= held_.size() || held_[frame].yaw < 0) return nullptr;
     Held& h = held_[frame];
-    if (!h.drawn) {
-        h.drawn = true;
+    glow = std::clamp(glow, 0, minigun::kGlowLevels);
+    Drawn& d = h.glowing[static_cast<std::size_t>(glow)];
+    if (!d.drawn) {
+        d.drawn = true;
         // Drawn once for each of its directions (several frames share them).
-        auto it = turned_.find({h.yaw, h.pitch});
+        auto it = turned_.find({h.yaw, h.pitch, glow});
         if (it == turned_.end()) {
             constexpr double kStep = 2.5 * kPi / 180;
             const double yaw = h.yaw * kStep, p = h.pitch * kStep;
@@ -628,17 +670,18 @@ const ShapeFrame* MinigunArt::held_frame(std::uint16_t frame) {
             const V3 u = unit(V3{0, 0, 1} - a * a.z);
             const V3 s{u.y * a.z - u.z * a.y, u.z * a.x - u.x * a.z, u.x * a.y - u.y * a.x};
             static const std::vector<Prim> model = minigun_model();
-            it = turned_.emplace(std::make_pair(h.yaw, h.pitch),
-                                 render(model, {a, u, s, held_scale_}, kIsometric, false, held_palette_, &kHeldPin))
+            it = turned_.emplace(std::array<int, 3>{h.yaw, h.pitch, glow},
+                                 render(model, {a, u, s, held_scale_}, kIsometric, false, held_palette_, &kHeldPin,
+                                        static_cast<double>(glow) / minigun::kGlowLevels))
                      .first;
         }
         // No flash: the minigun's shot frame fires nothing (MinigunFirer).
         const Image& image = it->second;
         if (image.width > 0)
             christmas_encode_frame(image.pixels, image.width, image.height, image.xoff - h.x, image.yoff - h.y,
-                                   h.data, h.frame);
+                                   d.data, d.frame);
     }
-    return h.frame.width > 0 && h.frame.height > 0 ? &h.frame : nullptr;
+    return d.frame.width > 0 && d.frame.height > 0 ? &d.frame : nullptr;
 }
 
 namespace {
@@ -702,6 +745,8 @@ void MinigunFirer::tick() {
             wait_ = minigun::kShotTicks;
         }
     }
+    // The barrels heat while they fire (the ticks of bullets and between).
+    minigun::heat(world_.state, kernel().ticks(), firing_);
     sounds(world_.audio(), held);
 }
 

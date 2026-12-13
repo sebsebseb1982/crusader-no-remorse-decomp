@@ -10012,6 +10012,72 @@ void test_minigun_fire(const std::filesystem::path& data) {
     CHECK(stopped >= 0 && stopped <= minigun::kSpinDownTicks + 2 && w.state.minigun == 0);
 }
 
+// Its barrels glow after a long burst: the heat climbs while it fires (to
+// kMaxHeat in under 6 s), still glows once the barrels stand still, and is
+// gone within a few seconds: orange pixels on the Silencer's minigun, then
+// none.
+void test_minigun_heat(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.config().voxel_silencer = false;  // the sprites, whatever CRUSADER.CFG says
+    game.load_save(13);
+    World& w = game.world();
+    Item* weapon = w.get(w.active_weapon(1));
+    CHECK(weapon != nullptr);
+    if (!weapon) return;
+    weapon->shape = minigun::kWeapon;
+    weapon->quality = 200;
+    settle(game);
+    const auto glow = [&] { return minigun::glow_level(minigun::heat_at(w.state, game.kernel().ticks())); };
+    CHECK(glow() == 0);
+    game.key(0x39, false, true, 0, ' ');
+    int glowing_at = -1;
+    for (int i = 0; i < 7 * 60; ++i) {
+        game.update(kFrameUs);
+        if (glowing_at < 0 && glow() > 0) glowing_at = i;
+    }
+    const int hot = minigun::heat_at(w.state, game.kernel().ticks());
+    game.key(0x39, false, false, 0, 0);
+    // The barrels stopped, the last bullets gone: only the glow is orange.
+    for (int i = 0; i < 150; ++i) game.update(kFrameUs);
+    const int after_stop = glow();
+    const auto shot = [&](const char* name) {
+        Surface8 screen(640, 480);
+        game.render(screen);
+        if (const char* shots = std::getenv("MINIGUN_SHOTS"))
+            write_png(std::filesystem::path(shots) / name, screen, game.palette());
+        return screen;
+    };
+    const Surface8 hot_screen = shot("minigun-hot.png");
+    for (int i = 0; i < 8 * 60; ++i) game.update(kFrameUs);
+    const int cold_glow = glow();
+    const Surface8 cold_screen = shot("minigun-cold.png");
+    // At its hottest, standing still.
+    w.state.minigun_heat = minigun::kMaxHeat;
+    w.state.minigun_heat_at = game.kernel().ticks();
+    const Surface8 hottest_screen = shot("minigun-hottest.png");
+    // The orange pixels around him that the cold minigun has not.
+    const auto orange = [&](const Surface8& screen) {
+        int n = 0;
+        for (int y = 150; y < 320; ++y) {
+            for (int x = 240; x < 410; ++x) {
+                const Rgb& c = game.palette().colors[screen.row(y)[x]];
+                n += screen.row(y)[x] != cold_screen.row(y)[x] && c.r >= 110 && c.g * 10 >= c.r * 2 &&
+                     c.g * 10 <= c.r * 8 && c.b * 2 <= c.g;
+            }
+        }
+        return n;
+    };
+    const int orange_hot = orange(hot_screen), orange_hottest = orange(hottest_screen);
+    std::printf("minigun heat: glowing after %d frames of the key held, heat %d after 7 s, glow %d once still "
+                "(%d orange pixels), %d at its hottest, glow %d 8 s later\n",
+                glowing_at, hot, after_stop, orange_hot, orange_hottest, cold_glow);
+    CHECK(glowing_at > 60 && glowing_at < 4 * 60);
+    CHECK(hot == minigun::kMaxHeat);
+    CHECK(after_stop >= minigun::kGlowLevels - 2);
+    CHECK(orange_hot > 15 && orange_hottest >= orange_hot);
+    CHECK(cold_glow == 0);
+}
+
 // The belts: in an ammunition slot, else (the five taken) in the minigun's
 // own slot; the shot action reloads the empty minigun from them.
 void test_minigun_belts(const std::filesystem::path& data) {
@@ -10131,6 +10197,7 @@ int run_tests(int argc, char** argv) {
     if (argc > 2 && std::string(argv[2]) == "--minigun") {
         test_minigun_art(data);
         test_minigun_fire(data);
+        test_minigun_heat(data);
         test_minigun_belts(data);
         test_minigun_shop_and_cheat(data);
         std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
@@ -10421,6 +10488,7 @@ int run_tests(int argc, char** argv) {
     test_auto_firer(data);
     test_minigun_art(data);
     test_minigun_fire(data);
+    test_minigun_heat(data);
     test_minigun_belts(data);
     test_minigun_shop_and_cheat(data);
     test_anim_end(data);

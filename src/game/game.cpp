@@ -2970,7 +2970,9 @@ void Game::draw_player_weapon(Surface8& surface, const DrawItem& player) {
     };
     const auto overlay = [&](const std::optional<WeaponOverlay::Piece>& piece) -> const ShapeFrame* {
         if (!piece || (piece->shape == 0 && piece->frame == 0)) return nullptr;
-        if (piece->shape == minigun::kHeld) return minigun_art_.held_frame(piece->frame);
+        if (piece->shape == minigun::kHeld)
+            return minigun_art_.held_frame(
+                piece->frame, kernel_ ? minigun::glow_level(minigun::heat_at(world_->state, kernel_->ticks())) : 0);
         const auto* shape = shapes_.get(piece->shape);
         if (!shape || piece->frame >= shape->frames().size()) return nullptr;
         const auto& frame = shape->frames()[piece->frame];

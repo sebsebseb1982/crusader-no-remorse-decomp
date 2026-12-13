@@ -904,6 +904,7 @@ The original has no such weapon. The port adds one: the **MG-6 MINIGUN**. Its ba
 - Released, the barrels slow down over **1.5 s**. Held again meanwhile, they pick up from the speed they still have.
 - With no round left, the barrels keep turning while the key is held. The shot action reloads a belt, as with any gun.
 - Changing weapons, dying, a menu or a window stops the barrels at once.
+- **Heat**: the barrels heat up while they fire and cool down otherwise, even with the minigun put away. After about **2 s** of continuous fire, their front starts to glow (the muzzles' bores and the front clamp too, the rotor's end stays cooler), from a dull red to a bright orange at its hottest, after **5.6 s** of fire, in 6 steps. They are cold again **5.4 s** after the fire stops. Each step of each direction is drawn the first time it shows.
 - **Sounds**: those of an M134, from "M134 Minigun - Sound Effects" by Code Renard (`assets/sounds/minigun/SOURCE.txt`; no licence is stated for them), made 8-bit mono at 22050 Hz with the same gain, the gunshots 1.6 times louder (with a soft knee rather than clipping). The barrels winding up; the first shots, then the fire's loop while firing; the barrels turning without firing (no round left, reloading); released, the shutdown (the last shots, then the barrels winding down) after firing, else just the winding down. Released while still winding up, the winding down fades out with the barrels.
 - The controller vibrates with each bullet.
 

@@ -158,6 +158,10 @@ struct GameState {
     // its shots in progress (Game::fire_frame fires them).
     Pid minigun = 0;
     bool minigun_firing = false;
+    // Its barrels' heat (0 .. minigun::kMaxHeat) at the kernel's tick
+    // minigun_heat_at; it cools from there (minigun::heat_at).
+    int minigun_heat = 0;
+    std::uint32_t minigun_heat_at = 0;
     // The large shield's sprite (0x52B), which follows the player (FR DS:2875,
     // US g_281d; cleared at its end through the avatar mover, event 1), and its item.
     Pid shield_sprite = 0;
