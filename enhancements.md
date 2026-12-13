@@ -284,7 +284,7 @@ The screen lists 28 actions, each with one input (a key, a mouse button or a tur
 - the combinations: run (Shift + up), roll left / right (Ctrl + left / right), step left / right (Alt + left / right), kneel or stand (Ctrl + down), front roll (Ctrl + up);
 - jump, previous / next weapon, previous / next item, use item, medical kit, select object, enter, flashlight, detonate bomb;
 - drop weapon: Ctrl + D, the active weapon dropped at the player's feet (GitHub issue #57). Its row shows CTRL + D while D is on no action; with D on a direction (WASD) the combination is lost, so bind the action to a key of its own;
-- original display: switches between the original display and the enhanced one (section 11), on F3 by default.
+- original game: switches between the original game and the enhanced one (section 11), on F3 by default.
 
 ### 2b.2 Defaults and unbound inputs
 - By default each action is on its original key, and the combinations are on nothing: they work with the keys of their parts, as in the original. Their row shows those keys ("CTRL + LEFT ARROW"), following the modifier and the arrow wherever they are bound.
@@ -749,7 +749,7 @@ Some scenery has no DAMAGE.FLX record: its own usecode breaks it (the luggage LU
 - The pieces are not items and are not saved: a load or a map change forgets them, and switching the option off clears them. At most 1500; past that the oldest at rest go.
 - They only read the world, and use their own numbers, never the game's random generators: the game plays as the original.
 - With the 3D lighting (section 7d), they are lit as what lies on the floor, but give no light, do not glow and do not smoulder as what they come from (their own flames apart, above): the pieces of a lamp are not lamps (they lit a room white long after a fight), those of a robot are not lit as an actor.
-- F3 (the original display) hides them; they keep running unseen.
+- F3 (the original game) hides them; they keep running unseen.
 
 ---
 
@@ -886,7 +886,7 @@ The original keypad (door and chest codes) only works with the mouse or the numb
 ## 11. Window, fullscreen, mouse and picture
 
 - **Alt+Enter**, at any time: switches between window and desktop fullscreen. The key is not passed to the game.
-- **F3**, at any time: switches between the original display and the enhanced one, a before / after. The original display hides the picture's enhancements: sharp pixels (no smooth scaling), unlit (no 3D lighting), the crosshair and the target marker are back (no laser sight), and the impact and blood marks, the casings and the glass and scenery debris are not drawn. Their settings stay as they are and they keep running unseen: F3 again shows the marks and casings left meanwhile. The view's size (native resolution, zoom), the camera (following the player or not) and the gameplay enhancements (controls, precise aim, leaking barrels, autosave, fixes...) are not affected. "ORIGINAL DISPLAY" / "AFFICHAGE ORIGINAL" or "ENHANCED DISPLAY" / "AFFICHAGE AMELIORE" shows 2 s in the top left corner. Not saved: the game always starts with the enhanced display (`--original` starts with the original one). The key is not passed to the game. It can be moved on the keyboard and mouse screen (section 2b): like every binding, the new input works in play only, and F3 keeps switching unless given to another action. It was F12 at first, Steam's screenshot key (GitHub issue #51).
+- **F3**, at any time: switches between the original game and the enhanced one, a before / after. The original game plays with every enhancement of the Enhancements screen off, whatever their settings: the controls (directional move and aim, draw on aim, precise aim, toggle run, the Silencer's free movement), the view (640 x 480 instead of the native resolution, no zoom, no widescreen, sharp pixels), the camera (no follow), the effects (no 3D lighting, no laser sight: the crosshair and the target marker are back, no impact and blood marks, casings, glass and scenery debris, the explosive barrels as the original's), the game (no autosave, the original's bugs as they are), the cheats (no loot from remains), No Regret's moves and the Christmas mode. The settings are not changed (the Enhancements screen shows and edits them, `CRUSADER.CFG` keeps them): F3 again plays with them. The picture's enhancements keep running unseen (lighting, marks, casings, debris, the voxel Silencer): F3 again shows the marks and casings left meanwhile; the leaking barrels' pools and fires are gone. What the original has too (volumes, subtitles...) and what is not part of the game (bindings, controller, language, window, news) stay as they are, and so do the always-on changes of sections 11 to 17. "ORIGINAL GAME" / "JEU ORIGINAL" or "ENHANCED GAME" / "JEU AMELIORE" shows 2 s in the top left corner. Not saved: the game always starts enhanced (`--original` starts with the original game). The key is not passed to the game. It can be moved on the keyboard and mouse screen (section 2b): like every binding, the new input works in play only, and F3 keeps switching unless given to another action. It was F12 at first, Steam's screenshot key (GitHub issue #51); it only switched the picture's enhancements until December 2026.
 - The choice is remembered: Alt+Enter writes `fullscreen=true` in `CRUSADER.CFG` (and removes it when back in a window), and the next start opens the same way.
 - `--fullscreen` starts in fullscreen, without changing the remembered choice.
 - The window is resizable. Title: "Crusader: No Remorse — DECOMP". The game has its own icon (`src/game/res/crusader.ico`, a Windows resource).
@@ -1034,7 +1034,7 @@ The original reads much of its data from the CD and needs it in the drive. The p
   - `--menu`, `--menu-load`, `--menu-credits`, `--menu-options`, `--menu-gamepad`, `--menu-new`, `--movie NAME`, `--movie-overlay NAME`;
   - `--debug-title`: diagnostics in the window title (FPS, processes, missing intrinsics…).
   - `--perf`: the performance overlay from the start (F11 in play; section 7d).
-  - `--original`: the original display from the start (F3 in play; section 11), also for `--png` pictures.
+  - `--original`: the original game from the start (F3 in play; section 11), also for `--png` pictures.
   - `--offline`: no update notice nor news for this run; `--check-online`: fetches them, prints what the menu would show and exits; `--online-from DIR` (with `--online-ask`, `--menu-news`): reads `DIR/release.json` and `DIR/news.json` instead of the network (section 12c). `--port-version V`: the program believes it is version V (to test the update notice and the install with `--online-from`, whose DIR then also holds the release's archive and `SHA256SUMS`, found by name); `--install-update DIR`: installs the latest release from the network into the folder DIR, prints the steps and exits.
 - Bundled tools: `shapeview`, `mapview` (shape and map viewers), `shapedump`, `sortcheck`, `ucsmoke` (runs the scripts of every map and reports missing intrinsics), `useprobe`, `diffcheck` (runs the original routines in an emulator and compares them with the port).
 

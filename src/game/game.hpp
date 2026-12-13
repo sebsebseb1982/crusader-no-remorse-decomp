@@ -130,16 +130,21 @@ public:
     // The floppy disk is on screen.
     bool autosave_icon_shown() const { return autosave_icon_us_ > 0; }
 
-    // Port addition (F3 by default, a before / after): the game drawn as the original
-    // draws it, the picture's enhancements (smooth scaling, 3D lighting,
-    // laser sight, impact and blood marks, casings, glass and scenery debris) hidden but
-    // kept switched on and running, so that F3 again shows them as they
-    // are. Not saved; the settings (GameConfig) are not changed. The view's
-    // size (native resolution, zoom), the camera and the gameplay
-    // enhancements (controls, precise aim, leaking barrels, fixes...) stay as
-    // they are.
+    // Port addition (F3 by default, a before / after): the original game,
+    // every enhancement of the port off (GameConfig::without_enhancements):
+    // the controls, the camera, the 640 x 480 view with sharp pixels, the
+    // precise aim, the leaking barrels, the autosave, the fixes, the cheats,
+    // No Regret's moves, the Christmas mode. The picture's enhancements (3D
+    // lighting, laser sight, impact and blood marks, casings, glass and
+    // scenery debris, the voxel Silencer) are hidden but kept running, so
+    // that F3 again shows them as they are. Not saved; the settings
+    // (config(), CRUSADER.CFG, the enhancements window) are not changed: the
+    // game plays with played_config().
     void toggle_original_view();
     bool original_view() const { return original_view_; }
+    // The settings the game plays with: config(), or with F3 the original
+    // game's (toggle_original_view).
+    const GameConfig& played_config() const { return original_view_ ? original_config_ : config_; }
 
     // Port only: where the saved games are read and written (data/SAVEGAME
     // by default); the slot names are read again from there.
@@ -398,14 +403,14 @@ public:
     // with the option by update()).
     void set_christmas(bool on) {
         christmas_ = on;
-        if (audio_) audio_->music.set_christmas(on && config_.christmas);
+        if (audio_) audio_->music.set_christmas(on && played_config().christmas);
     }
     // The Christmas mode is on: the date (set_christmas), the option on
     // (GameConfig::christmas, the enhancements window's CHRISTMAS MODE) and
     // not turned off by Ctrl+M. The rockets are then Christmas baubles
     // (christmas_rockets.hpp).
     bool christmas_on() const {
-        return christmas_ && config_.christmas && (!audio_ || audio_->music.christmas_allowed());
+        return christmas_ && played_config().christmas && (!audio_ || audio_->music.christmas_allowed());
     }
     // Port addition (core/news.hpp, engine/ui/news_screen.hpp, GitHub issue
     // #36): the game may go online. `fetch` gets the body at a URL
@@ -604,6 +609,9 @@ private:
     std::span<const std::uint16_t> intrinsic_numbering_;  // of the usecode (intrinsic_numbering.hpp)
     std::filesystem::path save_dir_;  // data_/SAVEGAME unless set_save_dir
     GameConfig config_;
+    // config_ without its enhancements (played_config), kept up to date by
+    // update() while F3 shows the original game.
+    GameConfig original_config_;
     std::filesystem::path config_file_;
     std::unique_ptr<Audio> audio_;  // kept across loads, as the sound driver
     std::function<void(std::uint16_t, std::uint16_t, std::uint32_t)> vibration_handler_;
@@ -714,7 +722,7 @@ private:
     std::uint32_t autosave_give_up_ = 0;
     bool run_toggled_ = false;         // GameConfig::toggle_run: running is switched on
     std::uint32_t autosave_icon_us_ = 0;  // what is left of the floppy disk's display
-    bool original_view_ = false;          // F3: the display enhancements hidden (toggle_original_view)
+    bool original_view_ = false;          // F3: the original game, enhancements off (toggle_original_view)
     std::uint32_t view_label_us_ = 0;     // what is left of the display of its label
     std::vector<std::uint8_t> floppy_;    // its palette indices (0xFF: transparent), built when first drawn
     int pending_load_ = 0;             // save to load at the next update (1-based)

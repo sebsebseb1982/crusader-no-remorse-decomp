@@ -246,6 +246,28 @@ void GameConfig::set_fresh_install_defaults() {
 #endif
 }
 
+// @orig none: port addition (F3, the original game)
+GameConfig GameConfig::without_enhancements() const {
+    GameConfig out = *this;
+    out.front_roll = out.crouched_steps = false;
+    out.voxel_silencer = out.analogue_movement = false;
+    out.follow_player = false;
+    out.directional_move = out.directional_aim = out.draw_on_aim = out.precise_aim = false;
+    out.toggle_run = false;
+    out.native_resolution = out.widescreen_16_9 = false;
+    out.view_zoom_pct = 0;
+    out.smooth_scaling = false;
+    out.autosave = false;
+    out.impact_marks = out.blood_marks = out.gore_mode = out.casings = false;
+    out.barrel_leaks = out.glass_debris = out.scenery_debris = false;
+    out.laser_sight = false;
+    out.remains_loot = false;
+    out.fix_original_bugs = false;
+    out.lighting = false;
+    out.christmas = false;
+    return out;
+}
+
 // @orig 1020:0C7F
 std::string GameConfig::text() const {
     GameConfig out = *this;

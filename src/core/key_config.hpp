@@ -87,7 +87,7 @@ constexpr std::array<PadAction, kKeyActionCount> kKeyActions = {{
     kPadActions[kPadConfirm],
     kPadActions[kPadFlashlight],
     kPadActions[kPadDetonate],
-    {"ORIGINAL DISPLAY", kScOriginalView, false, 0},
+    {"ORIGINAL GAME", kScOriginalView, false, 0},
     {"DROP WEAPON", kScDrop, false, 0, kScCtrl},
 }};
 
