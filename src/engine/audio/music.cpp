@@ -1,9 +1,11 @@
 #include "engine/audio/music.hpp"
 
 #include "core/amf_module.hpp"
+#include "engine/audio/xmas_music.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <span>
 #include <system_error>
 
 namespace crusader {
@@ -67,6 +69,11 @@ void Music::stop() {
     mixer_.stop_music();
 }
 
+// @orig none: port addition (the Christmas mode)
+bool Music::christmas_track(int track) const {
+    return christmas_ && christmas_allowed_ && track >= 1 && track <= kM16;
+}
+
 // @orig 1200:0143
 void Music::play(int track) {
     stop();
@@ -74,15 +81,25 @@ void Music::play(int track) {
     const auto name = file_name(track);
     // The original builds the path whatever the file; a missing one is
     // silence here.
+    std::shared_ptr<const ItModule> christmas;
     std::optional<AmfModule> module;
-    if (name) module = AmfModule::load(find_module(dir_, *name));
-    if (!module) {
+    if (christmas_track(track)) {
+        if (!christmas_music_) {
+            if (auto parsed = ItModule::parse(std::span<const std::uint8_t>(kXmasMusic, kXmasMusicSize))) {
+                christmas_music_ = std::make_shared<const ItModule>(std::move(*parsed));
+            }
+        }
+        christmas = christmas_music_;
+    }
+    if (!christmas && name) module = AmfModule::load(find_module(dir_, *name));
+    if (!christmas && !module) {
         flags_ = 0;
         current_ = 0;
         return;
     }
     pause();
-    mixer_.play_music(std::make_shared<const AmfModule>(std::move(*module)));
+    if (christmas) mixer_.play_it(std::move(christmas));
+    else mixer_.play_music(std::make_shared<const AmfModule>(std::move(*module)));
     flags_ |= kPlaying;
     current_ = track;
     resume();

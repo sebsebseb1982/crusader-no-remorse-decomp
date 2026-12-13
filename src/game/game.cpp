@@ -1460,6 +1460,10 @@ void Game::update(std::uint32_t elapsed_us) {
         world_->set_remains_loot(config_.remains_loot);
         world_->set_fix_original_bugs(config_.fix_original_bugs);
     }
+    // Port addition: from 24 to 31 December, with the CHRISTMAS MODE option
+    // on, the missions' tracks play the Christmas music (Music::set_christmas):
+    // from the next track asked for, as in No Regret.
+    if (audio_) audio_->music.set_christmas(christmas_ && config_.christmas);
     // The right stick aims for whichever NPC is controlled (a robot taken over
     // too), with the fire key's conditions (CombatControl::handle_key): not
     // for a dead NPC, nor for the player held in stasis.

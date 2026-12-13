@@ -1,12 +1,17 @@
 // Sound: the Asylum mixer, the voices (SNDMGR), the sound sources (SNDSRC) and
-// the music player, on synthetic data (no game data).
+// the music player, on synthetic data (no game data); the Christmas music's
+// IT module, compiled into the program.
 
 #include "core/amf_module.hpp"
+#include "core/it_module.hpp"
 #include "core/sound_flex.hpp"
 #include "engine/audio/audio.hpp"
+#include "engine/audio/it_player.hpp"
+#include "engine/audio/xmas_music.hpp"
 #include "engine/world/teleport.hpp"
 #include "engine/world/world.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -282,6 +287,112 @@ void test_music_player() {
     m.stop_music();
     CHECK(!m.music_playing());
 }
+// The Christmas music: "Silent Night" by Necros, an IT module in sample mode.
+std::shared_ptr<const ItModule> christmas_module() {
+    auto m = ItModule::parse(std::span<const std::uint8_t>(kXmasMusic, kXmasMusicSize));
+    CHECK(m.has_value());
+    return m ? std::make_shared<const ItModule>(std::move(*m)) : nullptr;
+}
+
+void test_it_module() {
+    const auto m = christmas_module();
+    if (!m) return;
+    CHECK(m->speed == 6 && m->tempo == 126 && m->global_volume == 128 && m->linear_slides);
+    CHECK(m->orders.size() == 33 && m->orders[0] == 20 && m->orders[32] == ItModule::kEndOrder);
+    CHECK(m->samples.size() == 30 && m->patterns.size() == 48);
+    // Sample 9, IT 2.14 compressed: one cycle of a sine, 190 frames, looped.
+    const ItSample& sine = m->samples[8];
+    CHECK(sine.pcm.size() == 190 && sine.loop && !sine.ping_pong && sine.loop_end == 190 && sine.c5_speed == 8313);
+    CHECK(sine.pcm[0] == -1 * 256 && sine.pcm[1] == 3 * 256 && sine.pcm[47] == 126 * 256 && sine.pcm[189] == 1 * 256);
+    // Sample 30: 16 bits.
+    CHECK(m->samples[29].pcm.size() == 28699 && m->samples[29].c5_speed == 22050);
+    // Sample 1: a ping-pong loop over the whole sample.
+    CHECK(m->samples[0].ping_pong && m->samples[0].loop_begin == 0 && m->samples[0].loop_end == 29676);
+    // Pattern 20 (the first order), row 0: channel 0 plays D#-6 (75) with
+    // sample 26 at volume 40 from offset 6 * 256 (O06); channel 1 sets the
+    // tempo to 116 (T74); channel 2 has nothing.
+    const ItPattern& first = m->patterns[20];
+    const ItCell& c0 = first.cell(0, 0);
+    CHECK(first.rows == 64 && c0.note == 75 && c0.sample == 26 && c0.volume == 40 && c0.command == 15 && c0.param == 6);
+    const ItCell& c1 = first.cell(0, 1);
+    CHECK(c1.note == ItCell::kNoNote && c1.sample == 0 && c1.volume == ItCell::kNone && c1.command == 20 && c1.param == 116);
+    CHECK(first.cell(0, 2).note == ItCell::kNoNote && first.cell(0, 2).command == 0);
+    // Not an IT module, or a truncated one: refused.
+    CHECK(!ItModule::parse(std::span<const std::uint8_t>(kXmasMusic, 0x100)).has_value());
+    std::vector<std::uint8_t> bad(kXmasMusic, kXmasMusic + kXmasMusicSize);
+    bad[0] = 'X';
+    CHECK(!ItModule::parse(bad).has_value());
+}
+
+void test_it_player() {
+    const auto m = christmas_module();
+    if (!m) return;
+    ItPlayer p(22050);
+    p.load(m);
+    CHECK(p.playing() && p.speed() == 6 && p.tempo() == 126);
+    // 2.5 / 126 s a tick: 437.5 samples, the halves adding up.
+    CHECK(p.tick_length() == 437 && p.tick_length() == 438);
+    p.tick();
+    CHECK(p.order() == 0 && p.row() == 0);
+    int active = 0;
+    for (int c = 0; c < ItModule::kChannels; ++c) active += p.active(c);
+    CHECK(active == 4 && p.active(0) && p.active(3) && p.active(7) && p.active(8));  // the notes of row 0
+    for (int i = 0; i < 5; ++i) p.tick();
+    p.tick();
+    CHECK(p.row() == 1);
+    // The whole song (32 orders of 64 rows, pattern 48 missing), then again
+    // from the start with the initial tempo.
+    int ticks = 7;
+    while (ticks < 20000 && !(p.order() == 0 && p.row() == 0 && ticks > 100)) {
+        p.tick();
+        ++ticks;
+    }
+    CHECK(ticks > 11000 && ticks < 13000 && p.tempo() == 116);  // T74 on the first row again
+
+    // Through the mixer, at the music volume: sound, not clipped.
+    AsylumMixer mixer;
+    mixer.set_filter(false);
+    mixer.set_music_volume(AsylumMixer::kMaxVolume);
+    mixer.play_it(m);
+    CHECK(mixer.music_playing());
+    const auto out = mix(mixer, 22050 * 4);
+    double energy = 0;
+    int clipped = 0;
+    for (const std::int16_t s : out) {
+        energy += double(s) * s;
+        clipped += s == 32767 || s == -32768;
+    }
+    const double rms = std::sqrt(energy / out.size());
+    CHECK(rms > 1000 && rms < 12000 && clipped == 0);
+    mixer.pause_music(true);
+    flush(mixer);
+    const auto paused = mix(mixer, 64);
+    CHECK(paused[0] == 0 && paused[63] == 0 && mixer.music_playing());
+    mixer.pause_music(false);
+    mixer.stop_music();
+    CHECK(!mixer.music_playing());
+}
+
+// Music: from 24 to 31 December, the missions' tracks play the Christmas music.
+void test_christmas_music() {
+    AsylumMixer mixer;
+    Music music(mixer, std::filesystem::path("no such folder"));
+    music.play(1);  // no SOUND/M01.AMF: silence
+    CHECK(!mixer.music_playing() && music.current() == 0);
+    music.set_christmas(true);
+    CHECK(music.christmas_track(1) && music.christmas_track(0x10));
+    CHECK(!music.christmas_track(0) && !music.christmas_track(Music::kCredits) && !music.christmas_track(Music::kMenu));
+    music.play(3);
+    CHECK(mixer.music_playing() && music.current() == 3);  // the saved track stays the mission's
+    music.push(Music::kMenu);  // the menu keeps its own (missing here)
+    CHECK(!mixer.music_playing());
+    music.pop();
+    CHECK(mixer.music_playing() && music.current() == 3);
+    music.allow_christmas(false);  // Ctrl+M
+    CHECK(!music.christmas_track(3));
+    music.play(3);
+    CHECK(!mixer.music_playing());
+}
 }  // namespace
 
 int main() {
@@ -290,6 +401,9 @@ int main() {
     test_sources();
     test_teleport_sounds();
     test_music_player();
+    test_it_module();
+    test_it_player();
+    test_christmas_music();
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

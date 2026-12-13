@@ -17,11 +17,17 @@
 // Credits_done) play their own track over the game's: push() keeps the
 // current one on a stack of 4 (DS:861C), pop() plays it again from its
 // start.
+//
+// Port addition, the Christmas mode: the missions' tracks (1..16) play
+// "Silent Night" by Necros, an IT module compiled into the program
+// (xmas_music.hpp, it_player.hpp), instead, as No Regret's maps play its
+// XMAS.AMF from 24 to 31 December; the menu and the credits keep theirs.
 
 #include "engine/audio/asylum_mixer.hpp"
 
 #include <array>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -65,6 +71,13 @@ public:
     // as No Regret's DS:46CA turns its Christmas music off.
     void allow_christmas(bool allowed) { christmas_allowed_ = allowed; }
     bool christmas_allowed() const { return christmas_allowed_; }
+    // The date is 24 to 31 December and the CHRISTMAS MODE option is on
+    // (set by the game from the clock, never by the tests): the next mission
+    // track asked for plays the Christmas music. current() stays the track
+    // asked for, which a saved game keeps.
+    void set_christmas(bool christmas) { christmas_ = christmas; }
+    // The Christmas music plays in place of `track`.
+    bool christmas_track(int track) const;
 
 private:
     AsylumMixer& mixer_;
@@ -75,6 +88,8 @@ private:
     std::array<int, 4> stack_{};  // DS:861C
     int depth_ = 0;               // DS:3BFD
     bool christmas_allowed_ = true;
+    bool christmas_ = false;
+    std::shared_ptr<const ItModule> christmas_music_;  // parsed on first play
 };
 
 }  // namespace crusader

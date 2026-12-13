@@ -69,15 +69,26 @@ void AsylumMixer::set_filter(bool on) {
     filter_ = on;
 }
 
+// _ASS_PlayMusic then _ASS_StartMusic.
+// @orig ASYLUM.DLL:1018:0772 ASYLUM.DLL:1018:024A
 void AsylumMixer::play_music(std::shared_ptr<const AmfModule> module) {
     std::lock_guard lock(mutex_);
+    it_.stop();
     music_.load(std::move(module));
     music_.start();
+}
+
+// @orig none: port addition (the Christmas music)
+void AsylumMixer::play_it(std::shared_ptr<const ItModule> module) {
+    std::lock_guard lock(mutex_);
+    music_.stop();
+    it_.load(std::move(module));
 }
 
 void AsylumMixer::stop_music() {
     std::lock_guard lock(mutex_);
     music_.stop();
+    it_.stop();
 }
 
 void AsylumMixer::pause_music(bool paused) {
@@ -97,7 +108,7 @@ int AsylumMixer::music_volume() const {
 
 bool AsylumMixer::music_playing() const {
     std::lock_guard lock(mutex_);
-    return music_.playing();
+    return music_.playing() || it_.playing();
 }
 
 std::size_t AsylumMixer::buffered() const {
@@ -137,9 +148,15 @@ void AsylumMixer::apply_requests() {
 
 // @orig ASYLUM.DLL:1000:0D6C
 void AsylumMixer::fill() {
-    buffer_.assign(static_cast<std::size_t>(std::max(music_.tick_length(), 1)), 0);
+    const int length = it_.playing() ? it_.tick_length() : music_.tick_length();
+    buffer_.assign(static_cast<std::size_t>(std::max(length, 1)), 0);
     next_ = 0;
-    if (music_.playing() && !music_paused_) {
+    if (it_.playing()) {
+        if (!music_paused_) {
+            it_.tick();
+            it_.mix(buffer_.data(), buffer_.size(), music_volume_);
+        }
+    } else if (music_.playing() && !music_paused_) {
         music_.tick();
         for (AsylumVoice& v : music_.voices()) v.mix(buffer_.data(), buffer_.size(), scale(v.volume, music_volume_));
     }

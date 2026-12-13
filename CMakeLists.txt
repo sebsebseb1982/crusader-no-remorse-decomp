@@ -63,6 +63,7 @@ add_library(crusader_core
   src/core/anim_dat.cpp
   src/core/sound_flex.cpp
   src/core/amf_module.cpp
+  src/core/it_module.cpp
   src/core/png_writer.cpp
   src/core/avi_movie.cpp
   src/core/movie_subtitles.cpp
@@ -97,6 +98,8 @@ add_library(crusader_engine
   src/engine/audio/music.cpp
   src/engine/audio/sound_manager.cpp
   src/engine/audio/xmas_bells_data.cpp
+  src/engine/audio/xmas_music_data.cpp
+  src/engine/audio/it_player.cpp
   src/engine/audio/sound_sources.cpp
   src/engine/world/world.cpp
   src/engine/world/item_search.cpp

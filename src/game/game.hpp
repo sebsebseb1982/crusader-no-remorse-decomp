@@ -393,8 +393,13 @@ public:
     void set_auto_save_names(bool on) { auto_save_names_ = on; }
     // Port addition: the date is 24 to 31 December (is_christmas), set by the
     // program from the clock: the main menu's Silencer wears a Christmas hat
-    // until Ctrl+M turns the Christmas mode off (christmas_hat.hpp).
-    void set_christmas(bool on) { christmas_ = on; }
+    // until Ctrl+M turns the Christmas mode off (christmas_hat.hpp), and the
+    // missions play the Christmas music (Music::set_christmas, kept up to date
+    // with the option by update()).
+    void set_christmas(bool on) {
+        christmas_ = on;
+        if (audio_) audio_->music.set_christmas(on && config_.christmas);
+    }
     // The Christmas mode is on: the date (set_christmas), the option on
     // (GameConfig::christmas, the enhancements window's CHRISTMAS MODE) and
     // not turned off by Ctrl+M. The rockets are then Christmas baubles

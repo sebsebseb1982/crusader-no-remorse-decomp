@@ -23,12 +23,18 @@
 // CRUSADER.CFG, the default) each output is the mean of the sum and the
 // previous one.
 //
+// Port addition: an Impulse Tracker module (play_it, the Christmas music,
+// it_player.hpp) can take the Asylum player's place: its ticks set the
+// buffers' length and it is mixed, every channel, at the music volume.
+//
 // Thread-safe: the game posts requests, the audio device pulls mix().
 
 #include "core/amf_module.hpp"
+#include "core/it_module.hpp"
 #include "core/sound_flex.hpp"
 #include "engine/audio/asylum_music.hpp"
 #include "engine/audio/asylum_voice.hpp"
+#include "engine/audio/it_player.hpp"
 
 #include <array>
 #include <cstdint>
@@ -59,6 +65,8 @@ public:
 
     // _ASS_PlayMusic then _ASS_StartMusic: plays `module` from the start.
     void play_music(std::shared_ptr<const AmfModule> module);
+    // Port addition: plays an IT module from the start instead.
+    void play_it(std::shared_ptr<const ItModule> module);
     void stop_music();  // _ASS_StopMusic
     void pause_music(bool paused);  // _ASS_PauseMusic / _ASS_ResumeMusic
     void set_music_volume(int volume);  // _ASS_SetMusicVolume (DS:464D, 0x20)
@@ -91,6 +99,7 @@ private:
     std::array<Request, kChannels> requests_{};
     std::array<AsylumVoice, kChannels> voices_{};
     AsylumMusic music_{kMixRate};
+    ItPlayer it_{kMixRate};  // port addition (play_it)
     bool music_paused_ = false;  // DS:0099
     int sound_volume_ = kMaxVolume;
     int music_volume_ = 0x20;
