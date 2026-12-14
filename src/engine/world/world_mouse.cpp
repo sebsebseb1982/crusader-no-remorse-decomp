@@ -6,6 +6,7 @@
 #include "engine/world/collision.hpp"
 #include "engine/world/gravity.hpp"
 #include "engine/world/item_selection.hpp"
+#include "engine/world/minigun.hpp"
 
 #include <cstdlib>
 
@@ -269,7 +270,12 @@ void WorldMouse::send_arrow(std::uint8_t scancode, bool pressed, std::uint16_t f
 
 // @orig 1150:05E8
 void WorldMouse::send_fire(bool pressed) {
-    if (actor_busy(kernel_, world_.state.controlled_npc)) return;  // DS:285A
+    const ObjId npc = world_.state.controlled_npc;  // DS:285A
+    // Port addition (minigun.hpp): the minigun's barrels turn while the fire
+    // key is held (GameState::fire_held), and the Silencer is in his shot
+    // action nearly all the time they fire: its release, dropped here, would
+    // leave them firing for good.
+    if (actor_busy(kernel_, npc) && (pressed || !holds_minigun(world_, npc))) return;
     GameKeyEvent k;
     k.ascii = ' ';
     k.scancode = kKeySpace;

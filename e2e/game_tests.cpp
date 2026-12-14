@@ -10012,6 +10012,40 @@ void test_minigun_fire(const std::filesystem::path& data) {
     CHECK(stopped >= 0 && stopped <= minigun::kSpinDownTicks + 2 && w.state.minigun == 0);
 }
 
+// Fired with the left mouse button (save "MINIGUN"), the minigun stops when
+// it is released: the view's release came while the Silencer was in his shot
+// action, which drops the fire key events it builds (1150:05E8), and the
+// barrels went on firing for good.
+void test_minigun_mouse_release(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.load_save_file(test_saves(data) / "minigun-souris-tir-sans-fin.sav");
+    World& w = game.world();
+    const Item* weapon = w.get(w.active_weapon(1));
+    CHECK(weapon && weapon->shape == minigun::kWeapon);
+    settle(game);
+    const auto firer = [&]() -> const MinigunFirer* {
+        return w.state.minigun ? dynamic_cast<const MinigunFirer*>(game.kernel().get(w.state.minigun)) : nullptr;
+    };
+    const int x = WorldMouse::kCentreX + 60, y = WorldMouse::kCentreY;
+    game.mouse_move(x, y);
+    game.mouse_button(true, x, y);
+    int shots = 0;
+    for (int i = 0; i < 180; ++i) {
+        game.update(kFrameUs);
+        if (const MinigunFirer* f = firer()) shots = f->shots();
+    }
+    game.mouse_button(false, x, y);
+    int stopped = -1;
+    for (int i = 0; i < 240; ++i) {
+        game.update(kFrameUs);
+        if (stopped < 0 && !firer()) stopped = i;
+    }
+    std::printf("minigun, left button: %d bullets in 3 s, barrels still %d frames after the release (fire held %d)\n",
+                shots, stopped, w.state.fire_held ? 1 : 0);
+    CHECK(shots > 10);
+    CHECK(stopped >= 0 && stopped <= minigun::kSpinDownTicks + 2 && !w.state.fire_held);
+}
+
 // While the barrels turn, they turn in the drawing too (their roll's steps
 // all show, each drawn differently), and as each bullet goes out the gun
 // kicks a pixel or two, back to its rest once the barrels stand still. No
@@ -10347,6 +10381,7 @@ int run_tests(int argc, char** argv) {
     if (argc > 2 && std::string(argv[2]) == "--minigun") {
         test_minigun_art(data);
         test_minigun_fire(data);
+        test_minigun_mouse_release(data);
         test_minigun_spin_and_kick(data);
         test_minigun_kneeling(data);
         test_minigun_heat(data);
@@ -10640,6 +10675,7 @@ int run_tests(int argc, char** argv) {
     test_auto_firer(data);
     test_minigun_art(data);
     test_minigun_fire(data);
+    test_minigun_mouse_release(data);
     test_minigun_spin_and_kick(data);
     test_minigun_kneeling(data);
     test_minigun_heat(data);
