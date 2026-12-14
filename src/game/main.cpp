@@ -1085,6 +1085,7 @@ int main(int argc, char** argv) {
                 if (pad_debug) std::printf("[key] pad %02x%s %s\n", k.scancode, k.extended ? " ext" : "", k.pressed ? "down" : "up");
                 game.key(k.scancode, k.extended, k.pressed, k.flags, k.ascii);
             }
+            game.set_fire_partial(gamepad.fire_partial());
             game.update_roll_input(gamepad.roll_mode_held(), gamepad.take_roll_direction());
             if (int dx, dy; (gamepad.mouse_motion(seconds, &dx, &dy), dx || dy)) {
                 game.mouse_move(game.cursor().x() + dx, game.cursor().y() + dy);

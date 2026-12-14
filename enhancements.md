@@ -229,6 +229,7 @@ Each controller input is **translated into a key, or a key combination, of the o
 
 ### 2.6 Thresholds and stick response
 - **Digital directions** (sticks and triggers): on above **16000** / 32767, off below **10000** (hysteresis against bouncing).
+- **Fire on a trigger, with the MG-6 minigun** (section 10c): past that threshold the barrels turn; pressed to the end (above **30000**, let up below **26000**) it fires.
 - **Right stick as mouse**:
   - dead zone, 5 levels: 3000, 5000, 7000, 10000, 13000 (default: level 2 = 7000);
   - speed, 5 levels: 300, 450, 700, 950, 1250 px/s at full tilt (default: level 3 = 700);
@@ -904,11 +905,12 @@ The original has no such weapon. The port adds one: the **MG-6 MINIGUN**. Its ba
 - From then on, while the key is held, **20 bullets a second** leave the muzzle of that frame in the Silencer's direction. Each bullet takes a round and gets the same aiming and spread as the other guns. The shot action keeps playing.
 - Released, the barrels slow down over **1.5 s**. Held again meanwhile, they pick up from the speed they still have.
 - With no round left, the barrels keep turning while the key is held. The shot action reloads a belt, as with any gun.
+- **On a controller's trigger** (the fire on RT or LT, an analogue input): pressed **part of the way**, past its threshold (section 2.6), the barrels only turn -- up to their speed, and they keep it, without a shot; pressed **to the end** (above **30000** / 32767, let up below **26000**), they fire. Let up part of the way, the fire stops and the barrels go on turning. A trigger that is only a button (some controllers) is pressed to the end at once. The other weapons fire as soon as the trigger is past its threshold.
 - Changing weapons, dying, a menu or a window stops the barrels at once.
 - **The barrels turn** in his hands as they do in the sounds: drawn in 4 steps of the 60 degrees after which the six barrels look the same, a step a tick at full speed, slower as they wind up or down; they stop where they are.
 - **The gun kicks** as each bullet goes out: one or two pixels back along the barrels and up to one to the side, a little different for each bullet, for two ticks out of the three between bullets, so that it shakes while it fires and is still again once it stops.
 - **Heat**: the barrels heat up while they fire and cool down otherwise, even with the minigun put away. After about **4 s** of continuous fire, their front starts to glow (the muzzles' bores and the front clamp too, the rotor's end stays cooler), from a dull red to a bright orange at its hottest, after **11.1 s** of fire, in 6 steps. They are cold again **10.8 s** after the fire stops. Each step of each direction is drawn the first time it shows.
-- **Sounds**: those of an M134, from "M134 Minigun - Sound Effects" by Code Renard (`assets/sounds/minigun/SOURCE.txt`; no licence is stated for them), made 8-bit mono at 22050 Hz with the same gain, the gunshots 1.6 times louder (with a soft knee rather than clipping). The barrels winding up; the first shots, then the fire's loop while firing; the barrels turning without firing (no round left, reloading); released, the shutdown (the last shots, then the barrels winding down) after firing, else just the winding down. Released while still winding up, the winding down fades out with the barrels.
+- **Sounds**: those of an M134, from "M134 Minigun - Sound Effects" by Code Renard (`assets/sounds/minigun/SOURCE.txt`; no licence is stated for them), made 8-bit mono at 22050 Hz with the same gain, the gunshots 1.6 times louder (with a soft knee rather than clipping). The barrels winding up; the first shots, then the fire's loop while firing; the barrels turning without firing (no round left, reloading, a trigger part of the way); released, the shutdown (the last shots, then the barrels winding down) after firing, else just the winding down. Released while still winding up, the winding down fades out with the barrels.
 - The controller vibrates with each bullet.
 
 **Getting it**

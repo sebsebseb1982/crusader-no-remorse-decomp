@@ -296,6 +296,12 @@ public:
         aim_stick_deg_ = screen_deg;
     }
     void set_move_stick(bool active, double screen_deg, std::uint8_t scancode = 0);
+    // The fire key comes from a trigger pressed part of the way
+    // (Gamepad::fire_partial): the minigun only turns its barrels.
+    // @orig none: port-only gamepad (the minigun's partial press)
+    void set_fire_partial(bool partial) {
+        if (world_) world_->state.fire_partial = partial;
+    }
     bool spider_control_active() const;
     void set_free_movement(bool enabled);
     bool mouse_in_play() const { return !modal() && !movie_; }

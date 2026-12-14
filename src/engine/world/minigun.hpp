@@ -22,7 +22,9 @@
 // kSpinDownTicks (1.5 s): held again meanwhile, they pick up from their
 // speed. No round left, they keep turning while the key is held, and the shot
 // action reloads a belt as with any gun. Changing weapons, dying, a menu or
-// a window stops them at once. Its sounds are an M134's (MinigunSounds,
+// a window stops them at once. With the fire on a controller's trigger
+// pressed only part of the way (GameState::fire_partial), the barrels turn
+// but fire nothing: pressed to the end, it fires. Its sounds are an M134's (MinigunSounds,
 // assets/sounds/minigun/SOURCE.txt).
 //
 // In the Silencer's hands (MinigunArt::install_carry, carry_at, carry_frame):

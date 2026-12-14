@@ -119,6 +119,12 @@ public:
 
     bool connected() const { return controller_ != nullptr; }
 
+    // The fire action is on a trigger (an analogue input) pressed only part of
+    // the way: past its threshold, so the fire key is down, but not to the
+    // full press (kTriggerFull). The minigun then only turns its barrels
+    // (GameState::fire_partial); a trigger pressed to the end fires it.
+    bool fire_partial() const;
+
     // Select + Start held together: the way out on handhelds, where nothing
     // else (PortMaster's gptokeyb is not used) can quit the game.
     bool quit_requested() const;
@@ -163,6 +169,7 @@ private:
     // The key each configurable button sent when pressed, for its release.
     std::array<const PadAction*, kPadButtonCount> sent_{};
     bool triggers_[2] = {};
+    bool triggers_full_[2] = {};  // pressed to the end (kTriggerFull)
     int right_x_ = 0, right_y_ = 0;
     int left_x_ = 0, left_y_ = 0;
     bool left_moved_ = false, right_moved_ = false;  // a vector stick awaiting update()

@@ -17,6 +17,10 @@ constexpr int kStickOff = 10000;
 constexpr int kFirmTurn = 24000;
 constexpr int kTriggerOn = 16000;
 constexpr int kTriggerOff = 8000;
+// A trigger pressed to the end (fire_partial): on above, off below, with the
+// same kind of hysteresis. A trigger that is only a button reads 32767 at once.
+constexpr int kTriggerFullOn = 30000;
+constexpr int kTriggerFullOff = 26000;
 
 // CRUSADER_PAD_DEBUG=1 prints the controller and every raw / mapped input to
 // stdout, to diagnose a device whose SDL mapping is off (the PortMaster log).
@@ -117,6 +121,15 @@ void Gamepad::open(int device_index) {
     }
 }
 
+// @orig none: port-only gamepad (the minigun's partial press)
+bool Gamepad::fire_partial() const {
+    for (int t = 0; t < 2; ++t) {
+        const int slot = t == 0 ? kPadLeftTrigger : kPadRightTrigger;
+        if (sent_[slot] == &kPadActions[kPadFire] && !triggers_full_[t]) return true;
+    }
+    return false;
+}
+
 bool Gamepad::quit_requested() const {
     return held_[SDL_CONTROLLER_BUTTON_BACK] && held_[SDL_CONTROLLER_BUTTON_START];
 }
@@ -127,6 +140,7 @@ void Gamepad::release_all() {
     }
     trigger(0, false);
     trigger(1, false);
+    triggers_full_[0] = triggers_full_[1] = false;
     roll_held_ = false;  // a held RB lets go without its action
     for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b) button(b, false);
     right_x_ = right_y_ = 0;
@@ -541,11 +555,12 @@ void Gamepad::axis(int a, int value) {
             else stick(kPadRightStickUp, kUp, kDown, value);
             break;
         case SDL_CONTROLLER_AXIS_TRIGGERLEFT:
-            trigger(0, triggers_[0] ? value > kTriggerOff : value > kTriggerOn);
+        case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: {
+            const int t = a == SDL_CONTROLLER_AXIS_TRIGGERLEFT ? 0 : 1;
+            triggers_full_[t] = triggers_full_[t] ? value > kTriggerFullOff : value > kTriggerFullOn;
+            trigger(t, triggers_[t] ? value > kTriggerOff : value > kTriggerOn);
             break;
-        case SDL_CONTROLLER_AXIS_TRIGGERRIGHT:
-            trigger(1, triggers_[1] ? value > kTriggerOff : value > kTriggerOn);
-            break;
+        }
         default: break;
     }
 }

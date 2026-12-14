@@ -158,6 +158,10 @@ struct GameState {
     // its shots in progress (Game::fire_frame fires them).
     Pid minigun = 0;
     bool minigun_firing = false;
+    // The fire key comes from a controller's trigger pressed only part of the
+    // way (Gamepad::fire_partial, set every frame by Game::set_fire_partial):
+    // the minigun's barrels turn, it fires once the trigger is pressed to the end.
+    bool fire_partial = false;
     // Its barrels' heat (0 .. minigun::kMaxHeat) at the kernel's tick
     // minigun_heat_at; it cools from there (minigun::heat_at).
     int minigun_heat = 0;

@@ -396,6 +396,26 @@ void test_gamepad() {
     fresh.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 0));
     keys = fresh.take_keys();
     CHECK(keys.size() == 2 && keys[0].scancode == 0x39);
+    // Pressed part of the way, RT holds the fire key down but is no full press
+    // (the minigun turns without firing); to the end, it is; let up a little, still.
+    CHECK(!fresh.fire_partial());
+    fresh.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 20000));
+    keys = fresh.take_keys();
+    CHECK(keys.size() == 1 && keys[0].scancode == 0x39 && keys[0].pressed && fresh.fire_partial());
+    fresh.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 32767));
+    CHECK(!fresh.fire_partial() && fresh.take_keys().empty());
+    fresh.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 28000));
+    CHECK(!fresh.fire_partial());
+    fresh.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 20000));
+    CHECK(fresh.fire_partial());
+    fresh.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 0));
+    keys = fresh.take_keys();
+    CHECK(keys.size() == 1 && !keys[0].pressed && !fresh.fire_partial());
+    // LT (the detonator) pressed part of the way is not the fire.
+    fresh.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 20000));
+    CHECK(!fresh.fire_partial());
+    fresh.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 0));
+    fresh.take_keys();
     fresh.feed(button(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_DPAD_UP));  // use item, no arrow
     fresh.feed(button(SDL_CONTROLLERBUTTONUP, SDL_CONTROLLER_BUTTON_DPAD_UP));
     keys = fresh.take_keys();

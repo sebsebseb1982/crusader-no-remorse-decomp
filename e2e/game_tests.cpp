@@ -10012,6 +10012,56 @@ void test_minigun_fire(const std::filesystem::path& data) {
     CHECK(stopped >= 0 && stopped <= minigun::kSpinDownTicks + 2 && w.state.minigun == 0);
 }
 
+// With the fire on a controller's trigger pressed part of the way
+// (Gamepad::fire_partial), the minigun's barrels turn up to their speed and
+// keep turning, but fire nothing; pressed to the end, it fires; let up part
+// of the way again, it stops firing and its barrels go on turning.
+void test_minigun_partial_trigger(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.load_save(13);
+    World& w = game.world();
+    Item* weapon = w.get(w.active_weapon(1));
+    CHECK(weapon != nullptr);
+    if (!weapon) return;
+    weapon->shape = minigun::kWeapon;
+    weapon->quality = 200;
+    settle(game);
+    const auto firer = [&]() -> const MinigunFirer* {
+        return w.state.minigun ? dynamic_cast<const MinigunFirer*>(game.kernel().get(w.state.minigun)) : nullptr;
+    };
+    const auto run = [&](int frames, bool partial) {
+        for (int i = 0; i < frames; ++i) {
+            game.set_fire_partial(partial);
+            game.update(kFrameUs);
+        }
+    };
+    const int fired_before = game.shots_fired();
+    game.set_fire_partial(true);
+    game.key(0x39, false, true, 0, ' ');
+    run(150, true);  // 2.5 s: well past the spin-up
+    const MinigunFirer* f = firer();
+    const bool spinning = f && f->speed() == MinigunFirer::kFullSpeed && !f->firing();
+    const int partial_shots = f ? f->shots() : -1;
+    const int partial_rounds = 200 - weapon->quality;
+    run(60, false);  // pressed to the end: a second of fire
+    f = firer();
+    const int full_shots = f ? f->shots() : -1;
+    run(60, true);  // let up part of the way
+    f = firer();
+    const int after_shots = f ? f->shots() - full_shots : -1;
+    const bool still_spinning = f && f->speed() == MinigunFirer::kFullSpeed && !f->firing();
+    game.key(0x39, false, false, 0, 0);
+    run(120, false);
+    std::printf("minigun, trigger part of the way: full speed %d, %d bullets (%d rounds); to the end %d in 1 s; "
+                "let up %d more, still turning %d; stopped %d\n",
+                spinning, partial_shots, partial_rounds, full_shots, after_shots, still_spinning, firer() == nullptr);
+    CHECK(spinning && partial_shots == 0 && partial_rounds == 0);
+    CHECK(full_shots >= 15 && full_shots <= 21);
+    CHECK(after_shots >= 0 && after_shots <= 1 && still_spinning);
+    CHECK(game.shots_fired() - fired_before == full_shots + after_shots);
+    CHECK(firer() == nullptr && w.state.minigun == 0);
+}
+
 // Fired with the left mouse button (save "MINIGUN"), the minigun stops when
 // it is released: the view's release came while the Silencer was in his shot
 // action, which drops the fire key events it builds (1150:05E8), and the
@@ -10381,6 +10431,7 @@ int run_tests(int argc, char** argv) {
     if (argc > 2 && std::string(argv[2]) == "--minigun") {
         test_minigun_art(data);
         test_minigun_fire(data);
+        test_minigun_partial_trigger(data);
         test_minigun_mouse_release(data);
         test_minigun_spin_and_kick(data);
         test_minigun_kneeling(data);
@@ -10675,6 +10726,7 @@ int run_tests(int argc, char** argv) {
     test_auto_firer(data);
     test_minigun_art(data);
     test_minigun_fire(data);
+    test_minigun_partial_trigger(data);
     test_minigun_mouse_release(data);
     test_minigun_spin_and_kick(data);
     test_minigun_kneeling(data);

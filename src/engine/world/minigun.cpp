@@ -806,7 +806,9 @@ void MinigunFirer::tick() {
         terminate();
         return;
     }
-    firing_ = held && speed_ >= kFullSpeed && CombatControl::rounds(world_, npc) > 0 && in_combat_stance(world_, npc);
+    // A controller's trigger pressed part of the way only turns the barrels.
+    firing_ = held && !world_.state.fire_partial && speed_ >= kFullSpeed && CombatControl::rounds(world_, npc) > 0 &&
+              in_combat_stance(world_, npc);
     if (!firing_) {
         wait_ = 0;
     } else if (wait_ > 0) {
@@ -860,7 +862,12 @@ void MinigunFirer::sounds(Audio* audio, bool held) {
             fired_ = false;
             motor_voice_ = voices.play_sample(sounds_->wind_up(), kMotorTag, volume, 0, false);
             break;
-        case Motor::kTurning: motor_voice_ = voices.play_sample(sounds_->spin(), kMotorTag, volume, 0, true); break;
+        case Motor::kTurning:
+            // Turning without firing (no round, a trigger let up part of the
+            // way): released from there, they only wind down.
+            fired_ = false;
+            motor_voice_ = voices.play_sample(sounds_->spin(), kMotorTag, volume, 0, true);
+            break;
         case Motor::kDown:
             down_from_ = speed_;
             motor_voice_ = voices.play_sample(fired_ ? sounds_->shutdown() : sounds_->wind_down(), kMotorTag,
