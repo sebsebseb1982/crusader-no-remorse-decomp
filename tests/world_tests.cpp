@@ -2001,6 +2001,34 @@ void test_blood_marks() {
     torn.bleed(w, Wound{7, 3, 1060, 976, 0, 80, true, true}, true);
     CHECK(torn.size() > gore.size());
 
+    // The minigun: its bullets taken in a row make a volley, a pause of more
+    // than kVolleyGap starts another; each NPC has its own.
+    DamageMarks mg;
+    CHECK(mg.volley(7, 100) == 1 && mg.volley(7, 103) == 2 && mg.volley(7, 106) == 3);
+    CHECK(mg.volley(8, 106) == 1);
+    CHECK(mg.volley(7, 106 + DamageMarks::kVolleyGap + 1) == 1);
+    // Every bullet bleeds (a rifle's only most of the time), the more of
+    // the volley, the more blood.
+    const Wound hit{7, 1, 1100, 976, 20, 20, false, true};
+    DamageMarks first, tenth, rifle;
+    first.bleed(w, hit, false, 1);
+    tenth.bleed(w, hit, false, 10);
+    rifle.bleed(w, hit);
+    CHECK(count(first, MarkKind::BloodSpray, wall) >= 1);
+    CHECK(tenth.size() > first.size() && tenth.size() > rifle.size());
+    // The burst ending a long volley tears him apart more than the rifle's.
+    DamageMarks burst;
+    burst.bleed(w, Wound{7, 1, 1100, 976, 20, 20, true, true}, false, 12);
+    CHECK(count(burst, MarkKind::BloodPool, near_tile) == 1 && burst.size() > marks.size());
+    // A body: the rifle's bullets leave it be, the minigun's riddle it.
+    Wound body{7, 1, 1100, 976, 20, 0, false, true};
+    body.shooter = 1;
+    body.body = true;
+    DamageMarks still, riddled;
+    still.bleed(w, body);
+    riddled.bleed(w, body, false, 8);
+    CHECK(still.size() == 0 && riddled.size() > 0);
+
     // Each option forgets its own marks only: a hole on the wall's +x face
     // goes with the impacts, the blood stays; then the blood goes.
     marks.record(w, wall, {944, 980, 20}, 1);

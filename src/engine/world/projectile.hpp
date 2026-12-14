@@ -105,14 +105,16 @@ bool takes_full_bullet_damage(std::uint16_t shape);
 
 // Port addition (blood marks): an NPC's hit points before a hit
 // (watch_wound), then the wound it took reported to WorldHooks::npc_wounded
-// (report_wound). Nothing is watched without the hook.
+// (report_wound), with who fired the shot; a shot into the body of an NPC
+// already dead too (Wound::body). Nothing is watched without the hook.
 struct WoundWatch {
     ObjId npc = 0;
     int hp = 0;
     bool bleeds = false;
 };
 WoundWatch watch_wound(const World& world, ObjId target);
-void report_wound(const World& world, const WoundWatch& before, int fire_type, const World::Point& from);
+void report_wound(const World& world, const WoundWatch& before, int fire_type, const World::Point& from,
+                  ObjId shooter = 0);
 
 class ProjectileProcess : public Process {
 public:

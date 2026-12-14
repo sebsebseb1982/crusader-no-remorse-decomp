@@ -10329,6 +10329,73 @@ void test_minigun_heat(const std::filesystem::path& data) {
     CHECK(cold_glow == 0);
 }
 
+// The minigun's blood (DamageMarks::bleed's volley): a human placed in front
+// of the Silencer, two seconds of fire. Every bullet that hits him bleeds,
+// his body too once he is dead, far more than the same burst of an RP
+// rifle's bullets would.
+void test_minigun_blood(const std::filesystem::path& data) {
+    const auto burst = [&](bool minigun, const char* picture) {
+        Game game(data, test_saves(data));
+        game.config().voxel_silencer = false;
+        game.config().blood_marks = true;
+        game.config().gore_mode = false;
+        game.load_save(13);
+        World& w = game.world();
+        Item* weapon = w.get(w.active_weapon(1));
+        CHECK(weapon != nullptr);
+        if (!weapon) return 0;
+        weapon->shape = minigun::kWeapon;
+        weapon->quality = 200;
+        settle(game);
+        const Item* player = w.get(1);
+        ObjId victim = 0;
+        for (ObjId id = 2; id < 256 && !victim; ++id) {
+            const Item* it = w.get(id);
+            if (it && !it->off_map && !w.is_dead(id) && (it->z & 0xFF) != 254 && w.npc_hp(id) > 0 &&
+                takes_full_bullet_damage(it->shape) && game.animations().action(it->shape, 0x12))
+                victim = id;
+        }
+        CHECK(victim != 0);
+        if (!victim) return 0;
+        const int dir = w.npc_direction(1) & 0xE;
+        w.move_item(victim, player->x + kDirectionDx[dir] * 96, player->y + kDirectionDy[dir] * 96, player->z);
+        // The rifle's burst: the same bullets, told as an RP rifle's
+        // (another shooter than the minigun's holder).
+        int wounds = 0, bodies = 0;
+        WorldHooks hooks = w.hooks();
+        const auto bleed = hooks.npc_wounded;
+        hooks.npc_wounded = [&](const Wound& wound) {
+            Wound told = wound;
+            if (wound.npc == victim) {
+                ++wounds;
+                bodies += wound.body;
+            }
+            if (!minigun) told.shooter = 0;
+            bleed(told);
+        };
+        w.set_hooks(hooks);
+        game.key(0x39, false, true, 0, ' ');
+        for (int i = 0; i < 120; ++i) game.update(kFrameUs);
+        game.key(0x39, false, false, 0, 0);
+        for (int i = 0; i < 30; ++i) game.update(kFrameUs);
+        int blood = 0;
+        for (const DamageMarks::Mark& m : game.damage_marks().marks()) blood += is_blood(m.kind);
+        std::printf("minigun blood (%s): victim %u, %d hits (%d on the body), dead %d, %d blood marks\n",
+                    minigun ? "minigun" : "as a rifle", victim, wounds, bodies, w.is_dead(victim), blood);
+        CHECK(wounds >= 5 && w.is_dead(victim));
+        if (const char* shots = std::getenv("TRAIL_SHOTS")) {
+            Surface8 screen(640, 480);
+            game.render(screen);
+            write_png(std::filesystem::path(shots) / picture, screen, game.palette());
+        }
+        return blood;
+    };
+    const int minigun = burst(true, "minigun-blood.png");
+    const int rifle = burst(false, "minigun-blood-rifle.png");
+    CHECK(minigun > 3 * rifle && minigun >= 40);
+}
+
+
 // The belts: in an ammunition slot, else (the five taken) in the minigun's
 // own slot; the shot action reloads the empty minigun from them.
 void test_minigun_belts(const std::filesystem::path& data) {
@@ -10453,6 +10520,7 @@ int run_tests(int argc, char** argv) {
         test_minigun_spin_and_kick(data);
         test_minigun_kneeling(data);
         test_minigun_heat(data);
+        test_minigun_blood(data);
         test_minigun_belts(data);
         test_minigun_shop_and_cheat(data);
         std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
@@ -10748,6 +10816,7 @@ int run_tests(int argc, char** argv) {
     test_minigun_spin_and_kick(data);
     test_minigun_kneeling(data);
     test_minigun_heat(data);
+    test_minigun_blood(data);
     test_minigun_belts(data);
     test_minigun_shop_and_cheat(data);
     test_anim_end(data);

@@ -450,12 +450,13 @@ bool DamageMarks::spray_wall(const World& world, World::Point from, double ux, d
 }
 
 // @orig none: port-only blood marks
-void DamageMarks::bleed(const World& world, const Wound& wound, bool gore) {
+void DamageMarks::bleed(const World& world, const Wound& wound, bool gore, int volley) {
     if (world.current_map() != map_) {
         clear();
         map_ = world.current_map();
     }
-    if (!wound.bleeds || wound.dealt <= 0) return;
+    // A body bleeds again only under the minigun.
+    if (!wound.bleeds || (wound.dealt <= 0 && volley == 0)) return;
     const MarkKind shot = mark_kind(wound.fire_type);
     if (shot == MarkKind::Burn) return;  // energy weapons burn, freeze or melt
     const Item* npc = world.get(wound.npc);
@@ -513,6 +514,42 @@ void DamageMarks::bleed(const World& world, const Wound& wound, bool gore) {
         }
         return;
     }
+    if (volley > 0) {
+        // The minigun: every bullet bleeds, more and further with each one
+        // of the volley (counted up to 24).
+        const int v = std::min(volley, 24);
+        const World::Point chest_at{centre.x, centre.y, chest};
+        const int radius = gore ? std::min(7 + v / 2, 18) : std::min(5 + v / 3, 13);
+        const int reach = gore ? std::min(100 + v * 6, 230) : std::min(70 + v * 5, 180);
+        if (!wound.body) {
+            // Out through the back: a spray on the wall behind, then more of
+            // them fanned around it as the volley goes on.
+            spray_wall(world, chest_at, ux, uy, reach, radius);
+            const int fanned = std::min(v / (gore ? 2 : 3), gore ? 8 : 5);
+            const int spread = std::min(20 + v * 2, 60);
+            for (int k = 0; k < fanned; ++k) {
+                double tx = 0, ty = 0;
+                turned(roll(2 * spread + 1) - spread, tx, ty);
+                spray_wall(world, chest_at, tx, ty, reach, std::max(radius - 2 - roll(4), 3));
+            }
+        }
+        // Drops and sprays thrown on the floor behind, wider and further.
+        fan(gore ? std::min(4 + v, 26) : std::min(2 + v / 2, 14), std::min(20 + v * 2, 70),
+            gore ? std::min(60 + v * 8, 220) : std::min(48 + v * 6, 170), gore ? 4 + v / 6 : 3 + v / 8, gore ? 3 : 2);
+        if (wound.body) {
+            // Riddled where it lies: the pool under it grows.
+            if (roll(3) == 0)
+                drop(world, centre, MarkKind::BloodPool, (gore ? 10 : 7) + std::min(v / 3, 6) + roll(4), ux, uy);
+        } else if (wound.killed) {
+            // The end of the volley: a pool and, the longer it went on, the
+            // more torn apart: pieces in a wide fan, sprays on the walls round.
+            drop(world, centre, MarkKind::BloodPool, (gore ? 12 : 8) + std::min(v / 2, 8) + roll(4), ux, uy);
+            fan(std::min((gore ? 12 : 6) + v * (gore ? 2 : 1), gore ? 50 : 30), gore ? 100 : 80,
+                std::min(100 + v * 6, 220), gore ? 5 : 4, 2);
+            walls(gore ? 90 : 60, std::max(gore ? 10 : 15, 40 - v * 2), reach, gore ? 8 : 6);
+        }
+        return;
+    }
     // A bullet (or a blast that did not kill): a spray on the wall behind,
     // always when it killed, most of the time otherwise (always in gore
     // mode), and drops on the floor around, more for a harder hit. A kill
@@ -545,6 +582,16 @@ void DamageMarks::bleed(const World& world, const Wound& wound, bool gore) {
         drop(world, centre, MarkKind::BloodPool, gore ? 9 + roll(6) : 5 + roll(4), ux, uy);
         if (gore) fan(6 + roll(5), 40, 120, 4, 2);
     }
+}
+
+// @orig none: port-only blood marks
+int DamageMarks::volley(ObjId npc, std::uint32_t tick) {
+    Volley& v = volleys_[npc];
+    v.hits = v.hits > 0 && tick - v.last <= kVolleyGap ? v.hits + 1 : 1;
+    v.last = tick;
+    const int hits = v.hits;
+    if (volleys_.size() > 64) std::erase_if(volleys_, [&](const auto& e) { return tick - e.second.last > kVolleyGap; });
+    return hits;
 }
 
 // @orig none: port-only casings
@@ -675,6 +722,7 @@ void DamageMarks::clear() {
     marks_.clear();
     by_host_.clear();
     masks_.clear();
+    volleys_.clear();
 }
 
 }  // namespace crusader

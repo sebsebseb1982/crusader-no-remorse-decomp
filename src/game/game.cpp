@@ -637,7 +637,14 @@ void Game::reset_world() {
             lighting_->shot_fired(shooter, x, y, z, dir, fire_type, kernel_->ticks(), holds_minigun(*world_, shooter));
     };
     hooks.npc_wounded = [this](const Wound& wound) {
-        if (config_.blood_marks) damage_marks_.bleed(*world_, wound, config_.gore_mode);
+        if (config_.blood_marks) {
+            // Port addition: the minigun's bullets bleed more, the more of
+            // them an NPC takes in a row.
+            const bool by_minigun = wound.shooter != 0 && wound.fire_type == minigun::kFireType &&
+                                    holds_minigun(*world_, wound.shooter);
+            const int volley = by_minigun && wound.bleeds ? damage_marks_.volley(wound.npc, kernel_->ticks()) : 0;
+            damage_marks_.bleed(*world_, wound, config_.gore_mode, volley);
+        }
         // A robot that dies bursts into metal (SceneryDebris::breaking skips the others).
         if (config_.scenery_debris && wound.killed && !wound.bleeds)
             scenery_debris_.breaking(*world_, shapes_, wound.npc, kernel_->ticks());

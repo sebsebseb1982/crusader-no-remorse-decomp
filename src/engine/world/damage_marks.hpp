@@ -18,7 +18,8 @@
 // behind (in the shot's direction, with drips running down), drops on the
 // floor around, a pool under a body; killed by a blast, a bigger pool, pieces
 // and drops thrown in a fan away from it and sprays on the walls around. The
-// gore mode (GameConfig::gore_mode) throws much more of it, further. Robots,
+// gore mode (GameConfig::gore_mode) throws much more of it, further; so does
+// the minigun, more with each of its bullets an NPC takes in a row. Robots,
 // energy weapons (they burn, freeze or melt) and the dead do not bleed. Blood
 // marks follow the same rules as the others.
 //
@@ -81,7 +82,8 @@ std::vector<MarkPixel> mark_pattern(MarkKind kind, int radius, bool flat, std::u
 
 class DamageMarks {
 public:
-    static constexpr std::size_t kMaxMarks = 2048;
+    // The minigun's blood throws a lot of marks: room for a few volleys.
+    static constexpr std::size_t kMaxMarks = 4096;
     static constexpr std::size_t kMaxCasings = 512;
     static constexpr int kShades = 12;
     enum Shade : std::uint8_t { kBrassLight = 7, kBrass = 8, kBrassDark = 9, kShellRed = 10, kShellDark = 11 };
@@ -111,8 +113,17 @@ public:
     void record(const World& world, ObjId hit, World::Point at, int fire_type);
 
     // An NPC lost hit points (WorldHooks::npc_wounded): its blood, much more
-    // of it in `gore` mode (GameConfig::gore_mode).
-    void bleed(const World& world, const Wound& wound, bool gore = false);
+    // of it in `gore` mode (GameConfig::gore_mode). `volley`: the minigun's
+    // bullets that NPC took in a row, this one included (volley()), 0 for any
+    // other shot. Each of them bleeds, and the more of them, the more blood:
+    // sprays fanned on the walls behind and drops thrown further, a body
+    // riddled after its death too (Wound::body), and the burst ending a long
+    // volley tears it apart as a blast does.
+    void bleed(const World& world, const Wound& wound, bool gore = false, int volley = 0);
+    // The minigun hit `npc` at `tick` (the kernel's): how many of its bullets
+    // it took in a row, no more than kVolleyGap ticks apart.
+    int volley(ObjId npc, std::uint32_t tick);
+    static constexpr std::uint32_t kVolleyGap = 30;  // 0.5 s
 
     // A casing (`shell`: a shotgun shell) landed at `at`: it lies on the
     // floor under it, at most 16 below. False when there is none.
@@ -153,6 +164,11 @@ private:
 
     std::deque<Mark> marks_;
     std::unordered_map<ObjId, std::vector<std::uint32_t>> by_host_;
+    struct Volley {
+        std::uint32_t last = 0;
+        int hits = 0;
+    };
+    std::unordered_map<ObjId, Volley> volleys_;  // volley()
     int map_ = -1;
     std::uint32_t next_seed_ = 0x9E3779B9u;
     std::array<std::array<std::uint8_t, 256>, kShades> shade_{};

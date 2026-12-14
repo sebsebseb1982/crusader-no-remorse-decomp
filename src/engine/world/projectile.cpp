@@ -101,12 +101,15 @@ WoundWatch watch_wound(const World& world, ObjId target) {
 }
 
 // @orig none: port-only blood marks
-void report_wound(const World& world, const WoundWatch& before, int fire_type, const World::Point& from) {
+void report_wound(const World& world, const WoundWatch& before, int fire_type, const World::Point& from,
+                  ObjId shooter) {
     if (before.npc == 0 || !world.hooks().npc_wounded || !world.get(before.npc)) return;
     const int hp = world.npc_hp(before.npc);
-    if (hp >= before.hp) return;
-    world.hooks().npc_wounded(
-        Wound{before.npc, fire_type, from.x, from.y, from.z, before.hp - hp, hp == 0, before.bleeds});
+    // A shot into a body (the dead take no damage): told too, dealing 0.
+    const bool body = before.hp == 0 && hp == 0 && shooter != 0 && world.is_dead(before.npc);
+    if (hp >= before.hp && !body) return;
+    world.hooks().npc_wounded(Wound{before.npc, fire_type, from.x, from.y, from.z, before.hp - hp, hp == 0 && !body,
+                                    before.bleeds, shooter, body});
 }
 
 namespace {
@@ -652,7 +655,7 @@ void ProjectileProcess::impact(ObjId hit) {
         if (!is_npc_id(hit) && world_.hooks().item_hit)
             world_.hooks().item_hit({hit, fire_type_, false, start_.x, start_.y, start_.z, pos_.x, pos_.y, pos_.z});
         apply_damage(kernel(), world_, anims_, hit, shooter_, dir, damage_, fire_type_, &pos_);
-        report_wound(world_, wound, fire_type_, start_);
+        report_wound(world_, wound, fire_type_, start_, shooter_);
     }
     // SPRITE_1140_1e09: splash damage of the fire type around the impact,
     // sparing the item hit and the shooter (unless it is the controlled NPC).

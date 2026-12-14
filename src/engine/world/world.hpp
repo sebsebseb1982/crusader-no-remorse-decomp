@@ -325,6 +325,10 @@ struct Wound {
     int dealt = 0;        // hit points lost
     bool killed = false;  // down to 0
     bool bleeds = false;  // a shape bullets fully hurt: not a robot
+    ObjId shooter = 0;    // who fired the shot (0: a blast, or not known)
+    // A shot hit the body of an NPC already dead (dealt 0, not killed): only
+    // the minigun's bullets bleed from it (DamageMarks::bleed).
+    bool body = false;
 };
 
 // Port addition (glass debris, glass_debris.hpp): an item, not an NPC, about
