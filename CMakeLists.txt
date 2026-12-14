@@ -105,6 +105,7 @@ add_library(crusader_engine
   src/engine/audio/xmas_bells_data.cpp
   src/engine/audio/xmas_music_data.cpp
   src/engine/audio/minigun_sounds_data.cpp
+  src/engine/audio/casing_sounds_data.cpp
   src/engine/audio/it_player.cpp
   src/engine/audio/sound_sources.cpp
   src/engine/world/world.cpp

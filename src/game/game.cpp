@@ -3354,8 +3354,9 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
 
     // Port addition: the impact and blood marks and the casings on the
     // floor, over each item just drawn; the casings in flight after their
-    // shooter.
-    if (config_.casings) casings_.advance(*world_, kernel_->ticks(), damage_marks_);
+    // shooter. The landing sounds follow the display enhancements (F3: the
+    // original's silence).
+    if (config_.casings) casings_.advance(*world_, kernel_->ticks(), damage_marks_, enhanced);
     else casings_.clear();
     const bool casings = enhanced && config_.casings && !casings_.flying().empty();
     const bool kept_marks = config_.impact_marks || config_.blood_marks || config_.casings;

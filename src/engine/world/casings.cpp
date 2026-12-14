@@ -1,10 +1,14 @@
 #include "engine/world/casings.hpp"
 
 #include "core/dtable.hpp"
+#include "engine/audio/audio.hpp"
+#include "engine/audio/casing_sounds.hpp"
+#include "engine/audio/sound_sources.hpp"
 #include "engine/world/actor_anim.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 
 namespace crusader {
 
@@ -24,6 +28,14 @@ std::uint32_t mix(std::uint32_t v) {
 
 int screen_x(double x, double y) { return static_cast<int>(std::floor((x - y) / 2)); }
 int screen_y(double x, double y, double z) { return static_cast<int>(std::floor((x + y) / 4 - z)); }
+
+// @orig none: the eleven drops (assets/sounds/casings), for the landing.
+constexpr const std::int8_t* const kDrops[11] = {kCasing1,  kCasing2,  kCasing3, kCasing4,
+                                                 kCasing5,  kCasing6,  kCasing7, kCasing8,
+                                                 kCasing9,  kCasing10, kCasing11};
+constexpr std::size_t kDropLengths[11] = {kCasing1Length,  kCasing2Length,  kCasing3Length,  kCasing4Length,
+                                          kCasing5Length,  kCasing6Length,  kCasing7Length,  kCasing8Length,
+                                          kCasing9Length,  kCasing10Length, kCasing11Length};
 
 }  // namespace
 
@@ -77,7 +89,7 @@ void Casings::eject(const World& world, ObjId shooter, int dx, int dy, int dz, i
 }
 
 // @orig none: port-only casings
-void Casings::advance(const World& world, std::uint32_t now, DamageMarks& marks) {
+void Casings::advance(const World& world, std::uint32_t now, DamageMarks& marks, bool sound) {
     if (world.current_map() != map_) {
         clear();
         map_ = world.current_map();
@@ -104,14 +116,34 @@ void Casings::advance(const World& world, std::uint32_t now, DamageMarks& marks)
                 f.vy *= 0.5;
                 continue;
             }
-            marks.lay_casing(world,
-                             {static_cast<std::int32_t>(std::lround(f.x)), static_cast<std::int32_t>(std::lround(f.y)),
-                              f.ground},
-                             f.shell, f.seed);
+            // Into a liquid or down a ledge: no floor, no mark, no sound.
+            if (!marks.lay_casing(world,
+                                  {static_cast<std::int32_t>(std::lround(f.x)), static_cast<std::int32_t>(std::lround(f.y)),
+                                   f.ground},
+                                  f.shell, f.seed))
+                return true;
+            if (sound) land(world, f, now);
             return true;
         }
         return false;
     });
+}
+
+// @orig none: the drop of a casing that landed (the port's own samples).
+void Casings::land(const World& world, const Flying& f, std::uint32_t now) {
+    Audio* audio = world.audio();
+    if (!audio) return;
+    // A minigun throws out 20 a second: at most one drop in kSoundGap ticks.
+    if (last_sound_ != 0 && now >= last_sound_ && now - last_sound_ < kSoundGap) return;
+    last_sound_ = now;
+    // Which drop, from the casings' own numbers.
+    int n = static_cast<int>(unit() * 11);
+    n = std::clamp(n, 0, 10);
+    // As loud as the shooter's own sounds: a landing must be heard.
+    const int volume = SoundSources::volume_for(world, f.shooter);
+    audio->voices.play_sample(SoundSample{std::span<const std::int8_t>(kDrops[n], kDropLengths[n]), 0, 0,
+                                          static_cast<std::uint16_t>(kCasingSoundRate)},
+                              kLandingTag, volume, 0, false);
 }
 
 // @orig none: port-only casings

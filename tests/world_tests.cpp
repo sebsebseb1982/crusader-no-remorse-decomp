@@ -3,6 +3,7 @@
 #include "core/shape.hpp"
 #include "core/typeflags.hpp"
 #include "core/xform.hpp"
+#include "engine/audio/audio.hpp"
 #include "engine/kernel.hpp"
 #include "engine/usecode/item_intrinsics.hpp"
 #include "engine/usecode/uc_machine.hpp"
@@ -2204,6 +2205,71 @@ void test_casings() {
     // Switched off, the casings go, the rest stays.
     marks.prepare(w, pal, true, true, false);
     CHECK(count(marks, MarkKind::Casing) + count(marks, MarkKind::Shell) == 0 && count(marks, MarkKind::Bullet) == 1);
+
+    // The landing sounds (the port's own samples, tag Casings::kLandingTag):
+    // only with the ask and with audio, one drop at a time.
+    {
+        // Without the ask: lands as silently as it flies.
+        Audio audio(SoundFlex{});
+        w.set_audio(&audio);
+        Casings quiet;
+        DamageMarks m2;
+        quiet.eject(w, shooter, 16, 0, 24, 4, Ejection::Casing, 5000);
+        quiet.advance(w, 5100, m2);
+        CHECK(quiet.flying().empty() && count(m2, MarkKind::Casing) == 1);
+        CHECK(audio.voices.handle_playing(Casings::kLandingTag) == SoundManager::kNoHandle);
+        w.set_audio(nullptr);
+    }
+    {
+        // Without audio: silent even when asked.
+        Audio audio(SoundFlex{});  // not the world's
+        Casings mute;
+        DamageMarks m2;
+        mute.eject(w, shooter, 16, 0, 24, 4, Ejection::Casing, 7000);
+        mute.advance(w, 7100, m2, true);
+        CHECK(mute.flying().empty() && count(m2, MarkKind::Casing) == 1);
+        CHECK(audio.voices.handle_playing(Casings::kLandingTag) == SoundManager::kNoHandle);
+    }
+    {
+        // With the ask and audio: the drop sounds when it lands.
+        Audio audio(SoundFlex{});
+        w.set_audio(&audio);
+        Casings loud;
+        DamageMarks m2;
+        loud.eject(w, shooter, 16, 0, 24, 4, Ejection::Casing, 6000);
+        std::uint32_t landed = 0;
+        for (std::uint32_t t = 6001; t <= 6000 + Casings::kMaxTicks && !loud.flying().empty(); ++t) {
+            loud.advance(w, t, m2, true);
+            if (loud.flying().empty()) landed = t;
+        }
+        CHECK(landed != 0);
+        CHECK(audio.voices.handle_playing(Casings::kLandingTag) != SoundManager::kNoHandle);
+        w.set_audio(nullptr);
+    }
+    {
+        // A minigun's rate: two drops landing in the same step sound once;
+        // one landing kSoundGap ticks or more later sounds again.
+        Audio audio(SoundFlex{});
+        w.set_audio(&audio);
+        const auto sounding = [&] {
+            int n = 0;
+            for (int v = 0; v < SoundManager::kOneShotVoices; ++v) n += audio.mixer.busy(v) ? 1 : 0;
+            return n;
+        };
+        Casings burst;
+        DamageMarks m2;
+        burst.eject(w, shooter, 16, 0, 24, 4, Ejection::Casing, 8000);
+        burst.eject(w, shooter, 16, 0, 24, 4, Ejection::Casing, 8000);
+        burst.advance(w, 8100, m2, true);  // both landed by then
+        CHECK(burst.flying().empty() && count(m2, MarkKind::Casing) == 2);
+        CHECK(sounding() == 1);
+        burst.eject(w, shooter, 16, 0, 24, 4, Ejection::Casing, 8200);
+        for (std::uint32_t t = 8201; t <= 8200 + Casings::kMaxTicks && !burst.flying().empty(); ++t)
+            burst.advance(w, t, m2, true);
+        CHECK(burst.flying().empty());
+        CHECK(sounding() == 2);
+        w.set_audio(nullptr);
+    }
 }
 
 int main() {

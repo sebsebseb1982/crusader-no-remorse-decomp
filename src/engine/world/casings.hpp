@@ -17,6 +17,14 @@
 // what stands in front of the shooter covers it; one whose shooter is not
 // drawn is not seen.
 //
+// One that lands on a floor sounds: a shell casing's drop (the port's own
+// samples, casing_sounds.hpp, tag kLandingTag), picked at random, as loud as
+// the shooter's own sounds (quieter the further away), and at most one a
+// kSoundGap ticks, so that a minigun's 20 a second do not turn into a
+// rattle. The game asks for it with the display enhancements (F3 leaves the
+// original's silence alone); without audio or without the ask, casings land
+// as silently as they fly.
+//
 // Casings only read the world and use their own numbers, never the game's
 // random generators; they are not saved, and a load or a map change forgets
 // those in flight.
@@ -40,6 +48,10 @@ class Casings {
 public:
     static constexpr std::size_t kMaxFlying = 64;
     static constexpr int kMaxTicks = 120;  // a flight never lasts longer
+    // The landing sound's number (a tag of the port's, outside 1..0x200).
+    static constexpr int kLandingTag = 0x7003;
+    // Ticks between two landing sounds, at most.
+    static constexpr std::uint32_t kSoundGap = 4;
 
     struct Flying {
         ObjId shooter = 0;
@@ -58,8 +70,9 @@ public:
     void eject(const World& world, ObjId shooter, int dx, int dy, int dz, int dir, Ejection kind, std::uint32_t now);
 
     // Moves the casings in flight on to game tick `now`; those that landed
-    // lie on the floor as marks of `marks`.
-    void advance(const World& world, std::uint32_t now, DamageMarks& marks);
+    // lie on the floor as marks of `marks`, and sound their drop when
+    // `sound` (the world's audio, else nothing).
+    void advance(const World& world, std::uint32_t now, DamageMarks& marks, bool sound = false);
 
     // The casings in flight of the item just drawn, in the colours of
     // `marks` (prepared).
@@ -70,10 +83,13 @@ public:
 
 private:
     double unit();  // 0..1, the casings' own numbers
+    // The drop of a casing that just landed (sound).
+    void land(const World& world, const Flying& f, std::uint32_t now);
 
     std::vector<Flying> flying_;
     int map_ = -1;
     std::uint32_t next_seed_ = 0x2545F491u;
+    std::uint32_t last_sound_ = 0;  // tick of the last landing sound
 };
 
 }  // namespace crusader

@@ -483,7 +483,7 @@ The original leaves no trace of a shot. With this option the scenery keeps one w
 ## 7c. Casings
 
 **Option:** CASINGS / DOUILLES (`casings`), off by default, on for a fresh install, independent of the impact marks and the blood.
-**Files:** `src/engine/world/casings.*`, `src/engine/world/damage_marks.*`, `src/game/game.cpp`
+**Files:** `src/engine/world/casings.*`, `src/engine/world/damage_marks.*`, `src/engine/audio/casing_sounds.*`, `src/game/game.cpp`
 
 The original ejects nothing. With this option every shot of a firearm throws out a casing that stays on the floor.
 
@@ -501,6 +501,7 @@ The original ejects nothing. With this option every shot of a firearm throws out
 
 **On the floor**
 - A landed casing becomes a mark on the floor right under it (at most 16 units below; down a ledge there is none, and it is lost). A casing is two pixels (bright brass and dark brass), a shell three (dark red, red, brass), each with one pixel of shadow, lying one of four ways.
+- It sounds as it lands: one of eleven shell casing drops (the port's own samples, `assets/sounds/casings`, compiled in as `casing_sounds_data.cpp`), picked at random, as loud as the shooter's own sounds (quieter off screen), and at most one every 4 ticks, so the minigun's 20 a second do not turn into a rattle. A casing lost down a ledge or into a liquid sounds nothing. F3 (the original's view) leaves the silence of the original alone.
 - Unlike the other marks, it replaces the colour underneath with the palette's nearest brass or red, instead of darkening it.
 - It follows the impact marks' rules: drawn inside the floor's opaque pixels, covered by what stands in front, gone on a map change, a load, or when the option is switched off; not saved. At most 512 casings lie on a map; past that the oldest goes, and the other marks stay.
 - Casings only read the world and use their own numbers, never the game's random generators, so the game plays the same with or without them.

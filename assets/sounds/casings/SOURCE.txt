@@ -1,0 +1,13 @@
+Shell casing sounds: Casing1.wav .. Casing11.wav (44.1 kHz, 16-bit stereo WAV).
+Bullet shell casings falling onto a hard surface, cut out of the video's audio:
+each clip is one drop (some with a bounce or a ring), 15 ms of silence before
+the impact, the rest of the ring after it.
+
+Source: "Shell casing sound effect" by Jurassic Sound,
+https://www.youtube.com/watch?v=H4k74qQMfYU
+("Sound effects of a bullet shell casing falling onto a hard surface. Perfect
+for your video edits, game development, or film projects.").
+No licence is stated for them.
+
+scripts/gen_casing_sounds.py turns them into src/engine/audio/casing_sounds_data.cpp
+(the sound of the casings landing, src/engine/world/casings.hpp).
