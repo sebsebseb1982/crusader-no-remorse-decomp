@@ -1,7 +1,7 @@
 // crusader: runs the game from a saved game (milestone 1: the world runs, the
 // camera moves with the arrow keys).
 //
-//   crusader [data | game.iso | GAME.GOG] [--mod DIR] [--save N | --new-game | --map N [--egg E]] [-laurie] [--christmas] [--fullscreen] [--auto-save-names]  (neither: the start-up movies, then the menu) [--movie NAME | --movie-overlay NAME] [--frames N [--scroll DX DY] [--walk] [--fire] [--laser | --laser-red | --laser-green | --laser-blue [--turn N]] [--load FILE] [--use ID] [--hit ID] [--menu | --menu-load | --menu-credits | --menu-options | --menu-gamepad | --menu-display | --menu-voxels | --menu-new | --menu-no-limit] --png out.png [--wav out.wav] [--save-to FILE]]
+//   crusader [data | game.iso | GAME.GOG] [--mod DIR] [--save N | --new-game | --map N [--egg E]] [-laurie] [--christmas] [--fullscreen] [--auto-save-names]  (neither: the start-up movies, then the menu) [--movie NAME | --movie-overlay NAME] [--frames N [--scroll DX DY] [--walk] [--fire] [--laser | --laser-red | --laser-green | --laser-blue [--turn N]] [--face DIR] [--load FILE] [--use ID] [--hit ID] [--menu | --menu-load | --menu-credits | --menu-options | --menu-gamepad | --menu-display | --menu-voxels | --menu-new | --menu-no-limit] --png out.png [--wav out.wav] [--save-to FILE]]
 //
 // With --png, runs N frames of 1/60 s without a window, moving the camera by
 // (DX, DY) usecode units per frame or making the player walk, and writes the
@@ -61,6 +61,8 @@
 #include "engine/ui/christmas_hat.hpp"
 #include "engine/ui/enhancements_screen.hpp"
 #include "engine/world/ceiling_lights.hpp"
+#include "engine/world/actor_anim.hpp"
+#include "engine/world/attack.hpp"
 #include "engine/world/inventory.hpp"
 #include "engine/world/projectile.hpp"
 #include "game/game.hpp"
@@ -450,6 +452,7 @@ int main(int argc, char** argv) {
     bool laser = false, laser_red = false, laser_green = false, laser_blue = false;
     bool christmas = false;
     int turn = 0;
+    int face = -1;  // --face N: the aim held to direction N (0..15) for the whole run
     int fire_hold = 0;  // --fire-hold N: the fire key held for the first N frames, then released
     std::string load_file;
     bool walk = false, fire = false, menu = false, menu_load = false, menu_credits = false, menu_options = false, menu_gamepad = false, menu_display = false, menu_voxels = false,
@@ -502,6 +505,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--laser-blue") == 0) laser = laser_blue = true;
         else if (std::strcmp(argv[i], "--christmas") == 0) christmas = true;
         else if (std::strcmp(argv[i], "--turn") == 0 && i + 1 < argc) turn = std::stoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--face") == 0 && i + 1 < argc) face = std::stoi(argv[++i]);
         else if (std::strcmp(argv[i], "--load") == 0 && i + 1 < argc) load_file = argv[++i], save_given = true;
         else if (std::strcmp(argv[i], "--lighting") == 0) lighting = true;
         else if (std::strcmp(argv[i], "--cpu-lighting") == 0) cpu_lighting = true;
@@ -694,6 +698,19 @@ int main(int argc, char** argv) {
             if (hit) apply_damage(game.kernel(), game.world(), game.animations(), static_cast<ObjId>(hit), 1, 0, 200, 2);
             for (int i = 0; i < frames; ++i) {
                 if (scroll_x || scroll_y) game.move_camera(scroll_x, scroll_y);
+                // --face N: the aim held to direction N (diagnostics): the
+                // combat stance and the NPC's direction, each frame (an
+                // animation of the save would turn it back).
+                if (face >= 0) {
+                    auto record = game.world().npc_record(1);
+                    if (!record.empty()) {
+                        record[npc::kCombatFlags] = static_cast<std::uint8_t>(record[npc::kCombatFlags] | 0x08);
+                        record[npc::kDirection] = static_cast<std::uint8_t>(face & 15);
+                        record[npc::kLastAnim] = static_cast<std::uint8_t>(static_cast<std::uint16_t>(ActorAction::kCombatStand));
+                        record[npc::kLastAnim + 1] = 0;
+                        record[npc::kAnimFrame] = 0;
+                    }
+                }
                 // --fire: space tapped every 40 frames
                 if (fire && i % 40 == 0) {
                     game.key(0x39, false, true, 0, ' ');

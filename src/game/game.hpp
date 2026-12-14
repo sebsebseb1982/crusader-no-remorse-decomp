@@ -182,6 +182,7 @@ public:
     // (the game is left as it was).
     bool start_no_limit(int difficulty);
     void set_no_limit_dir(const std::filesystem::path& dir) { no_limit_dir_ = dir; }
+    MinigunArt& minigun_art() { return minigun_art_; }
     // The seed of the next level (tests); 0: a random one.
     void set_no_limit_seed(std::uint32_t seed) { no_limit_next_seed_ = seed; }
     // While a No Limit level is played: its seed and mod folder.
@@ -506,8 +507,11 @@ private:
     bool voxel_library_outdated() const;
     std::function<VoxelGeneratorInput()> voxel_generator_input() const;
     void draw_player_weapon(Surface8& surface, const DrawItem& player);
-    void draw_minigun_behind(Surface8& surface, const DrawItem& player, const ShapeFrame& held, std::uint16_t frame,
-                             int x, int y);
+    // The carried minigun at (x, y); on the far side
+    // (`behind`), hidden by the Silencer's body except where the big gun's
+    // frame `shown` (at shown_x, shown_y) showed.
+    void draw_minigun_part(Surface8& surface, const DrawItem& player, const ShapeFrame& image, int x, int y,
+                           bool behind, const ShapeFrame* shown, int shown_x, int shown_y);
     void update_player_heading();
     std::optional<float> player_aim_heading() const;
     bool turn_player_freely(const GameKeyEvent& event);
@@ -570,6 +574,7 @@ private:
     std::optional<double> pending_roll_direction_;
     bool voxel_enabled_ = false;
     bool voxel_was_visible_ = false;
+    int minigun_roll_ = 0;  // the minigun's barrels' turn as last drawn (MinigunFirer::roll_phase)
     std::uint16_t voxel_previous_pose_ = VoxelSilencer::kMissingPose;
     std::uint16_t voxel_source_frame_ = 0;
     std::uint16_t voxel_action_ = 0;

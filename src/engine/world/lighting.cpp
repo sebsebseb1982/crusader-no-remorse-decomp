@@ -442,8 +442,11 @@ float cooled(float heat, std::uint32_t from, std::uint32_t to) {
 }
 
 // @orig none: port lighting (muzzle flash)
-std::optional<FlashKind> muzzle_flash(int fire_type) {
+std::optional<FlashKind> muzzle_flash(int fire_type, bool minigun = false) {
     const Vec3 gunfire{1.0f, 0.72f, 0.38f};
+    // The minigun (port addition, minigun.hpp): its twenty bullets a second
+    // light a bigger, longer flash than the rifles' one shot.
+    if (minigun) return FlashKind{gunfire, 3.6f, 1000, 6};
     switch (fire_type) {
     case 1: case 0xB: return FlashKind{gunfire, 2.4f, 650, 4};
     case 2: case 0xD: return FlashKind{gunfire, 2.8f, 750, 5};
@@ -1675,13 +1678,13 @@ Vec3 out_of_box(const World& world, ObjId item, Vec3 pos, const Vec3& ahead) {
 
 // @orig none: port lighting
 void WorldLighting::shot_fired(ObjId shooter, std::int32_t x, std::int32_t y, std::int32_t z, int dir, int fire_type,
-                               std::uint32_t ticks) {
+                               std::uint32_t ticks, bool minigun) {
     if (is_firearm(fire_type)) {
         HotBarrel& b = barrels_[shooter];
         b.heat = std::min(kBarrelMaxHeat, cooled(b.heat, b.at, ticks) + barrel_heating(fire_type));
         b.at = ticks;
     }
-    const auto kind = muzzle_flash(fire_type);
+    const auto kind = muzzle_flash(fire_type, minigun);
     if (!kind) return;
     // A little ahead of the muzzle (direction 0 towards -y, 4 towards +x),
     // so that the wall the shooter faces catches it as much as the shooter.

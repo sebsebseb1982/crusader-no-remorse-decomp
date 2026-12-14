@@ -10012,9 +10012,99 @@ void test_minigun_fire(const std::filesystem::path& data) {
     CHECK(stopped >= 0 && stopped <= minigun::kSpinDownTicks + 2 && w.state.minigun == 0);
 }
 
+// While the barrels turn, they turn in the drawing too (their roll's steps
+// all show, each drawn differently), and as each bullet goes out the gun
+// kicks a pixel or two, back to its rest once the barrels stand still. No
+// burst is drawn at the muzzle: its flash is the 3D lighting's.
+void test_minigun_spin_and_kick(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.config().voxel_silencer = false;  // the sprites, whatever CRUSADER.CFG says
+    game.config().casings = false;         // the casings' brass would be warm too
+    game.config().lighting = false;        // the flash's light would be too
+    game.load_save(13);
+    World& w = game.world();
+    Item* weapon = w.get(w.active_weapon(1));
+    CHECK(weapon != nullptr);
+    if (!weapon) return;
+    weapon->shape = minigun::kWeapon;
+    weapon->quality = 200;
+    settle(game);
+    // The roll's steps: drawn differently from one another.
+    int differing = 0;
+    const ShapeFrame* first = game.minigun_art().carry_frame(9, 0, 0);
+    for (int r = 1; first && r < minigun::kRollPhases; ++r) {
+        const ShapeFrame* other = game.minigun_art().carry_frame(9, 0, r);
+        int n = 0;
+        if (other)
+            for (int y = 0; y < std::min(first->height, other->height); ++y)
+                for (int x = 0; x < std::min(first->width, other->width); ++x) n += first->pixel(x, y) != other->pixel(x, y);
+        differing += n > 0;
+    }
+    CHECK(first && differing == minigun::kRollPhases - 1);
+    const auto firer = [&]() -> const MinigunFirer* {
+        return w.state.minigun ? dynamic_cast<const MinigunFirer*>(game.kernel().get(w.state.minigun)) : nullptr;
+    };
+    // The flash's bright colours (a white-hot heart, yellow, orange) around
+    // the muzzle as the last render drew it.
+    const auto bright = [&](const Surface8& screen) {
+        const auto& tip = game.gun_tip();
+        if (!tip) return 0;
+        int n = 0;
+        for (int y = std::max(0, tip->sy - 22); y < std::min(480, tip->sy + 23); ++y) {
+            for (int x = std::max(0, tip->sx - 22); x < std::min(640, tip->sx + 23); ++x) {
+                const Rgb& c = game.palette().colors[static_cast<std::size_t>(screen.row(y)[x])];
+                n += c.r >= 200 && c.g >= 110 && c.r + c.g >= 300;
+            }
+        }
+        return n;
+    };
+    Surface8 screen(640, 480);
+    game.render(screen);
+    CHECK(game.gun_tip().has_value());
+    if (!game.gun_tip()) return;
+    const int rest_x = game.gun_tip()->sx, rest_y = game.gun_tip()->sy;
+    game.key(0x39, false, true, 0, ' ');
+    std::set<int> rolls;
+    std::set<std::pair<int, int>> tips;
+    int farthest = 0, most_bright = 0, firing_frames = 0;
+    for (int i = 0; i < 150; ++i) {
+        if (Item* it = w.get(w.active_weapon(1))) it->quality = 200;  // kept fed
+        game.update(kFrameUs);
+        if (const MinigunFirer* f = firer()) rolls.insert(f->roll_phase());
+        if (!firer() || !firer()->firing()) continue;
+        ++firing_frames;
+        game.render(screen);
+        if (const auto& tip = game.gun_tip()) {
+            tips.insert({tip->sx, tip->sy});
+            farthest = std::max({farthest, std::abs(tip->sx - rest_x), std::abs(tip->sy - rest_y)});
+        }
+        most_bright = std::max(most_bright, bright(screen));
+        if (const char* shots = std::getenv("MINIGUN_SHOTS"); shots && firing_frames <= 4) {
+            char name[64];
+            std::snprintf(name, sizeof name, "minigun-firing-%d.png", firing_frames);
+            write_png(std::filesystem::path(shots) / name, screen, game.palette());
+        }
+    }
+    game.key(0x39, false, false, 0, 0);
+    for (int i = 0; i < minigun::kSpinDownTicks + 30; ++i) game.update(kFrameUs);
+    game.render(screen);
+    // Back without its kick; the barrels stand still at another step of their
+    // turn, which can move the muzzle's outermost pixel by one.
+    const bool back = game.gun_tip() && std::abs(game.gun_tip()->sx - rest_x) <= 1 &&
+                      std::abs(game.gun_tip()->sy - rest_y) <= 1;
+    std::printf("minigun spin and kick: %zu roll steps seen, %zu muzzle places in %d frames of fire (at most %d px "
+                "from its rest), %d bright pixels at the muzzle, back at rest %d\n",
+                rolls.size(), tips.size(), firing_frames, farthest, most_bright, int(back));
+    CHECK(firing_frames > 30);
+    CHECK(static_cast<int>(rolls.size()) == minigun::kRollPhases);
+    CHECK(tips.size() >= 3 && farthest >= 1 && farthest <= 3);
+    CHECK(most_bright < 10);
+    CHECK(back);
+}
+
 // Its barrels glow after a long burst: the heat climbs while it fires (to
-// kMaxHeat in under 6 s), still glows once the barrels stand still, and is
-// gone within a few seconds: orange pixels on the Silencer's minigun, then
+// kMaxHeat in under 12 s), still glows once the barrels stand still, and is
+// gone within about 11 s: orange pixels on the Silencer's minigun, then
 // none.
 void test_minigun_heat(const std::filesystem::path& data) {
     Game game(data, test_saves(data));
@@ -10031,7 +10121,10 @@ void test_minigun_heat(const std::filesystem::path& data) {
     CHECK(glow() == 0);
     game.key(0x39, false, true, 0, ' ');
     int glowing_at = -1;
-    for (int i = 0; i < 7 * 60; ++i) {
+    for (int i = 0; i < 13 * 60; ++i) {
+        // Kept fed while the heat is what is tested: with the 200 rounds of
+        // the test's weapon gone, the firing stops and the heat cools.
+        if (Item* it = w.get(w.active_weapon(1))) it->quality = 200;
         game.update(kFrameUs);
         if (glowing_at < 0 && glow() > 0) glowing_at = i;
     }
@@ -10048,7 +10141,7 @@ void test_minigun_heat(const std::filesystem::path& data) {
         return screen;
     };
     const Surface8 hot_screen = shot("minigun-hot.png");
-    for (int i = 0; i < 8 * 60; ++i) game.update(kFrameUs);
+    for (int i = 0; i < 12 * 60; ++i) game.update(kFrameUs);
     const int cold_glow = glow();
     const Surface8 cold_screen = shot("minigun-cold.png");
     // At its hottest, standing still.
@@ -10068,10 +10161,10 @@ void test_minigun_heat(const std::filesystem::path& data) {
         return n;
     };
     const int orange_hot = orange(hot_screen), orange_hottest = orange(hottest_screen);
-    std::printf("minigun heat: glowing after %d frames of the key held, heat %d after 7 s, glow %d once still "
-                "(%d orange pixels), %d at its hottest, glow %d 8 s later\n",
+    std::printf("minigun heat: glowing after %d frames of the key held, heat %d after 13 s, glow %d once still "
+                "(%d orange pixels), %d at its hottest, glow %d 12 s later\n",
                 glowing_at, hot, after_stop, orange_hot, orange_hottest, cold_glow);
-    CHECK(glowing_at > 60 && glowing_at < 4 * 60);
+    CHECK(glowing_at > 60 && glowing_at < 8 * 60);
     CHECK(hot == minigun::kMaxHeat);
     CHECK(after_stop >= minigun::kGlowLevels - 2);
     CHECK(orange_hot > 15 && orange_hottest >= orange_hot);
@@ -10197,6 +10290,7 @@ int run_tests(int argc, char** argv) {
     if (argc > 2 && std::string(argv[2]) == "--minigun") {
         test_minigun_art(data);
         test_minigun_fire(data);
+        test_minigun_spin_and_kick(data);
         test_minigun_heat(data);
         test_minigun_belts(data);
         test_minigun_shop_and_cheat(data);
@@ -10488,6 +10582,7 @@ int run_tests(int argc, char** argv) {
     test_auto_firer(data);
     test_minigun_art(data);
     test_minigun_fire(data);
+    test_minigun_spin_and_kick(data);
     test_minigun_heat(data);
     test_minigun_belts(data);
     test_minigun_shop_and_cheat(data);

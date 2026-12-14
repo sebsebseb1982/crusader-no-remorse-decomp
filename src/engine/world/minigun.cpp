@@ -4,6 +4,7 @@
 #include "engine/audio/audio.hpp"
 #include "engine/audio/minigun_sounds.hpp"
 #include "engine/kernel.hpp"
+#include "engine/world/actor_anim.hpp"
 #include "engine/world/attack.hpp"
 #include "engine/world/auto_firer.hpp"
 #include "engine/world/christmas_rockets.hpp"
@@ -28,6 +29,15 @@ std::vector<ShopItem> shop_items(int level, int weapons_level) {
     if (level == 0) return {{kWeapon, 0}};
     if (level < kWeaselLevel) return {};
     return {{kWeapon, kPrice}};
+}
+
+// @orig none: port addition (the minigun)
+Kick kick(int shots) {
+    std::uint32_t h = static_cast<std::uint32_t>(shots) * 2654435761u;
+    h ^= h >> 15;
+    h *= 0x2c1b3c6du;
+    h ^= h >> 12;
+    return {1 + static_cast<int>(h & 1), static_cast<int>((h >> 1) % 3) - 1};
 }
 
 // @orig none: port addition (the minigun)
@@ -201,12 +211,12 @@ constexpr double kGlowRear = 26, kGlowFront = 46;
 
 // The MG-6: six barrels held by two clamps, the rotor, the motor's housing
 // with a polished band, the carrying handle, the grip and the belt's feed on its
-// right with rounds in it.
+// right with rounds in it. The barrels turned by `roll` (radians) round the axis.
 // @orig none: port addition (the minigun)
-std::vector<Prim> minigun_model() {
+std::vector<Prim> minigun_model(double roll = 0) {
     std::vector<Prim> m;
     for (int k = 0; k < 6; ++k) {
-        const double th = kPi / 6 + k * kPi / 3;
+        const double th = kPi / 6 + k * kPi / 3 + roll;
         m.push_back(cylinder_a(22, 64, 3.1 * std::cos(th), 3.1 * std::sin(th), 1.15, kSteel, kBore));
     }
     m.push_back(cylinder_a(58, 61, 0, 0, 4.8, kClamp, kClamp));
@@ -261,6 +271,16 @@ struct View {
 // The isometric view of the world (2:1): x and y go down to the right and to
 // the left, z up; the light comes from the top left.
 const View kIsometric{{0.7071, -0.7071, 0}, {0.3536, 0.3536, -0.8660}, {0.6124, 0.6124, 0.5},
+                      {-0.22, 0.65, 0.72}};
+// The carry's view: the world's own projection (render.cpp's
+// project_x = (x - y) >> 2, project_y = ((x + y) >> 3) - z) in true
+// proportions -- a footpad unit is 32 world units across and 8 high
+// (render.hpp), so a z unit is as long as 4 across: screen right along
+// (1, -1, 0), screen down along (1, 1, -2) / 2, both 1 / sqrt 8 of a pixel a
+// unit. Its ground directions show as the world's (the floor's 2:1), unlike
+// a view that would flatten the floor; the viewer is along (1, 1, 1), which
+// that projection sends to a point.
+const View kCarryView{{0.7071, -0.7071, 0}, {0.3536, 0.3536, -0.7071}, {0.5774, 0.5774, 0.5774},
                       {-0.22, 0.65, 0.72}};
 // The icons: the right side of the weapon, its muzzle to the right.
 const View kSide{{1, 0, 0}, {0, 0, -1}, {0, 1, 0}, {-0.45, 0.55, 0.7}};
@@ -509,32 +529,125 @@ DrawnGun measure_gun(const ShapeFrame& frame, const Palette& palette) {
 }
 
 // The model's length (from its rear cap to its muzzles), the length of the
-// minigun in the hands for the big gun's longest (kHeldLength times), and the
-// point of the model at the Silencer's rear hand, kGripBack of the big gun's
-// length behind its muzzle.
+// minigun in the hands for the big gun's longest (kHeldLength times), and
+// where the Silencer's rear hand holds the big gun: kGripBack of its length
+// behind its muzzle.
 constexpr double kModelLength = 70;
 constexpr double kHeldLength = 1.0;
 constexpr double kGripBack = 0.6;
-const V3 kHeldPin{-2.5, -8, 0};
+// The carry: the hand on the carrying handle (its top, the middle of it), the
+// big gun hanging under the forearm at his hip, as a heavy gun is carried --
+// not held out by its grip as a pistol.
+const V3 kCarryPin{7, 11.5, 0};
+// The carry's pitch: the muzzle a little down, as a heavy gun is held.
+constexpr double kCarryPitch = -4 * kPi / 180;
+// The renders' yaws: steps of 2.5 degrees.
+constexpr double kYawStep = 2 * kPi / MinigunArt::kYawSteps;
+
+// The world's direction of facing `dir` (kDirectionDx/Dy, which are not 22.5
+// degrees apart: direction 1 is (1, -2)), clockwise from -y, in radians.
+// @orig none: port addition (the minigun)
+double direction_yaw(int dir) {
+    dir &= 15;
+    return std::atan2(double(kDirectionDx[dir]), double(-kDirectionDy[dir]));
+}
+
+// The yaw of a facing 0..16 (the voxel Silencer's heading turns smoothly):
+// between those of the two directions, in 0..2 pi.
+// @orig none: port addition (the minigun)
+double facing_yaw(float facing) {
+    const int i = static_cast<int>(std::floor(facing));
+    const double t = facing - i;
+    const double a = direction_yaw(i);
+    double b = direction_yaw(i + 1);
+    if (b < a) b += 2 * kPi;
+    const double y = std::fmod(a + (b - a) * t + 2 * kPi, 2 * kPi);
+    return y;
+}
+
+// The carried gun's axis towards the muzzle at `yaw`.
+// @orig none: port addition (the minigun)
+V3 carry_axis(double yaw) {
+    return {std::cos(kCarryPitch) * std::sin(yaw), -std::cos(kCarryPitch) * std::cos(yaw), std::sin(kCarryPitch)};
+}
+
+// Held at his right hip: on the far side when that is away from the viewer
+// (facing up or left on the screen), where his body hides most of it.
+// @orig none: port addition (the minigun)
+bool carry_hidden(double yaw) {
+    const V3 forward{std::sin(yaw), -std::cos(yaw), 0};
+    const V3 right{std::cos(yaw), std::sin(yaw), 0};
+    return dot(right * 0.35 + forward * 0.5, kCarryView.toward_viewer) < -0.05;
+}
 
 }  // namespace
 
 // @orig none: port addition (the minigun)
-bool MinigunArt::install_held(ShapeCache& shapes, const WeaponOverlay& overlay, const AnimDat& anims,
-                              const Palette& palette) {
-    if (!held_.empty()) return true;
+bool MinigunArt::install_carry(ShapeCache& shapes, const WeaponOverlay& overlay, const AnimDat& anims,
+                               const Palette& palette) {
+    if (!carry_.empty()) return true;
     const Shape* big = shapes.get(minigun::kBigGunOverlay);
     if (!big || big->frames().empty()) return false;
     const std::size_t count = big->frames().size();
-    // The direction the Silencer faces in each frame: the one of most of the
-    // actions' frames showing it. And where the muzzle is, from the frame's
-    // anchor, when the action fires (its firing frame's muzzle offsets).
-    std::vector<std::array<int, 16>> votes(count, std::array<int, 16>{});
-    struct Muzzle {
-        double x = 0, y = 0;
-        bool known = false, firing = false;
+    // The minigun's length: the big gun's longest on the screen (the 90th
+    // percentile of the frames showing a long gun).
+    std::vector<double> lengths;
+    for (const ShapeFrame& frame : big->frames()) {
+        const DrawnGun g = measure_gun(frame, palette);
+        if (!g.empty && g.elongation > 0.75) lengths.push_back(g.length);
+    }
+    double longest = 30;
+    if (!lengths.empty()) {
+        std::sort(lengths.begin(), lengths.end());
+        longest = lengths[lengths.size() * 9 / 10];
+    }
+    held_scale_ = kHeldLength * longest / kModelLength;
+    held_palette_ = palette;
+    carry_drawn_.assign(static_cast<std::size_t>(minigun::kRollPhases * (minigun::kGlowLevels + 1) * kYawSteps),
+                        Drawn{});
+    // The hand's place in a frame of the big gun shown in direction `dir`,
+    // from the frame's anchor: the gun's rear end (its pixels furthest from
+    // the muzzle along the direction on the screen; the muzzle flash left
+    // out), the rear hand a little ahead of it. Facing away, the big gun's
+    // frames show little more than that rear end, at his hip: his body hides
+    // the rest.
+    std::map<std::pair<std::size_t, int>, std::optional<std::array<double, 2>>> hands;
+    const auto hand_of = [&](std::size_t f, int dir) -> std::optional<std::array<double, 2>> {
+        const auto key = std::make_pair(f, dir);
+        if (const auto it = hands.find(key); it != hands.end()) return it->second;
+        const double yaw = direction_yaw(dir);
+        const V3 forward{std::sin(yaw), -std::cos(yaw), 0};
+        const double fx = dot(forward, kCarryView.sx), fy = dot(forward, kCarryView.sy);
+        const double shown = std::max(std::hypot(fx, fy), 1e-9), sx = fx / shown, sy = fy / shown;
+        const ShapeFrame& frame = big->frames()[f];
+        double rear = 1e18;
+        for (int pass = 0; pass < 2; ++pass) {
+            double n = 0, x = 0, y = 0;
+            for (int py = 0; py < frame.height; ++py) {
+                for (int px = 0; px < frame.width; ++px) {
+                    const int c = frame.pixel(px, py);
+                    if (c < 0) continue;
+                    const Rgb& rgb = palette.colors[static_cast<std::size_t>(c)];
+                    if (flash_colour(rgb) || flash_rim_colour(rgb)) continue;
+                    const double ax = px - frame.xoff, ay = py - frame.yoff, along = ax * sx + ay * sy;
+                    if (pass == 0) rear = std::min(rear, along);
+                    else if (along <= rear + 1.5) n += 1, x += ax, y += ay;
+                }
+            }
+            if (pass == 1 && n > 0) {
+                const double ahead = (1 - kGripBack) * longest * shown;
+                return hands[key] = std::array<double, 2>{x / n + sx * ahead, y / n + sy * ahead};
+            }
+            if (rear > 1e17) break;
+        }
+        return hands[key] = std::nullopt;
     };
-    std::vector<Muzzle> muzzles(count);
+    // The hand's place per direction: that of the combat stance (the pose
+    // the carry shows most), averaged over its frames; a direction it does
+    // not show takes the average of all the actions showing it, else its
+    // nearest neighbour's. The same in every action, so the carry does not
+    // move with the action's frames.
+    std::array<CarryDir, 16> stand{}, any{};
     for (int action = 0; action < 256; ++action) {
         const AnimAction* header = overlay.has(static_cast<std::uint16_t>(action))
                                        ? anims.action(1, static_cast<std::uint16_t>(action))
@@ -542,147 +655,96 @@ bool MinigunArt::install_held(ShapeCache& shapes, const WeaponOverlay& overlay, 
         if (!header) continue;
         const int step = header->sixteen_directions() ? 1 : 2;
         for (int dir = 0; dir < 16; dir += step) {
-            std::optional<std::size_t> fires;
-            int mx = 0, my = 0;
-            for (std::size_t i = 0; i < header->frame_count() && !fires; ++i) {
-                const AnimFrame* frame = header->frame(dir, i);
-                if (!frame || !frame->fires_weapon()) continue;
-                fires = i;
-                // On the screen (render.cpp's projection), from the Silencer's anchor.
-                const int x = frame->muzzle_a * 16, y = frame->muzzle_b * 16, z = frame->muzzle_z * 8;
-                mx = (x - y) / 4, my = (x + y) / 8 - z;
-            }
             for (std::size_t i = 0; i < header->frame_count(); ++i) {
                 const auto piece = overlay.piece(minigun::kWeaponTemplate, static_cast<std::uint16_t>(action), *header,
                                                  dir, static_cast<int>(i));
                 if (!piece || piece->shape != minigun::kBigGunOverlay || piece->frame >= count) continue;
-                ++votes[piece->frame][static_cast<std::size_t>(dir)];
-                Muzzle& m = muzzles[piece->frame];
-                if (fires && (!m.known || (!m.firing && i == *fires)))
-                    m = {double(mx - piece->dx), double(my - piece->dy), true, i == *fires};
+                const auto hand = hand_of(piece->frame, dir);
+                if (!hand) continue;
+                // From the frame's anchor to the actor's.
+                const double hx = (*hand)[0] + piece->dx, hy = (*hand)[1] + piece->dy;
+                for (CarryDir* c : {&any[static_cast<std::size_t>(dir)],
+                                    action == static_cast<int>(ActorAction::kCombatStand)
+                                        ? &stand[static_cast<std::size_t>(dir)]
+                                        : nullptr}) {
+                    if (!c) continue;
+                    c->x += hx, c->y += hy, ++c->votes;
+                }
             }
         }
     }
-    std::vector<DrawnGun> guns(count);
-    std::vector<double> lengths;
-    for (std::size_t f = 0; f < count; ++f) {
-        guns[f] = measure_gun(big->frames()[f], palette);
-        if (!guns[f].empty && guns[f].elongation > 0.75) lengths.push_back(guns[f].length);
+    carry_.assign(16, CarryDir{});
+    for (std::size_t d = 0; d < 16; ++d) {
+        const CarryDir& from = stand[d].votes ? stand[d] : any[d];
+        if (from.votes) carry_[d] = {from.x / from.votes, from.y / from.votes, from.votes};
     }
-    double longest = 30;
-    if (!lengths.empty()) {
-        std::sort(lengths.begin(), lengths.end());
-        longest = lengths[lengths.size() * 9 / 10];
+    if (std::none_of(carry_.begin(), carry_.end(), [](const CarryDir& c) { return c.votes > 0; })) {
+        carry_.clear();
+        return false;
     }
-    const double scale = kHeldLength * longest / kModelLength;
-    const auto& view = kIsometric;
-    held_.assign(count, Held{});
-    constexpr double kDeg = kPi / 180;
-    // The directions tried (turned from the facing, raised), in steps of 2.5
-    // degrees, by yaw then pitch: their direction on the screen and length.
-    constexpr int kTurns = 24, kPitches = 28;
-    struct Shown {
-        double x, y, length;
-    };
-    std::vector<Shown> shown_at(144 * (2 * kPitches + 1));
-    for (int yaw = 0; yaw < 144; ++yaw) {
-        for (int pitch = -kPitches; pitch <= kPitches; ++pitch) {
-            const double y = yaw * 2.5 * kDeg, p = pitch * 2.5 * kDeg;
-            const V3 d{std::cos(p) * std::sin(y), -std::cos(p) * std::cos(y), std::sin(p)};
-            const double vx = dot(d, view.sx), vy = dot(d, view.sy), length = std::max(std::hypot(vx, vy), 1e-9);
-            shown_at[static_cast<std::size_t>(yaw * (2 * kPitches + 1) + pitch + kPitches)] = {vx / length,
-                                                                                               vy / length, length};
-        }
-    }
-    const auto shown_of = [&](int yaw, int pitch) -> const Shown& {
-        return shown_at[static_cast<std::size_t>(((yaw % 144 + 144) % 144) * (2 * kPitches + 1) + pitch + kPitches)];
-    };
-    for (std::size_t f = 0; f < count; ++f) {
-        const auto& v = votes[f];
-        const auto most = std::max_element(v.begin(), v.end());
-        DrawnGun g = guns[f];
-        if (*most == 0 || g.empty) continue;
-        const int dir = static_cast<int>(most - v.begin());
-        const double facing = dir * kPi / 8;
-        const V3 forward{std::sin(facing), -std::cos(facing), 0};
-        // The axis towards the muzzle: the side the Silencer faces.
-        if (g.ex * dot(forward, view.sx) + g.ey * dot(forward, view.sy) < 0) {
-            std::swap(g.front, g.rear);
-            g.front = -g.front, g.rear = -g.rear;
-            g.ex = -g.ex, g.ey = -g.ey;
-        }
-        const double seen = std::min(1.0, g.length / longest);
-        // Held at his right hip: on the far side when that is away from the
-        // viewer, where his body hides most of the big gun: what shows of it
-        // does not tell its direction.
-        const V3 right{std::cos(facing), std::sin(facing), 0};
-        const bool behind = dot(right * 0.35 + forward * 0.5, view.toward_viewer) < -0.05;
-        const double trust = behind ? 0 : g.elongation;
-        // The gun's direction: close to the facing and level, turned so that
-        // it shows along the frame's axis and about as long.
-        int best_turn = 0, best_pitch = 0;
-        double best = 1e18;
-        for (int turn = -kTurns; turn <= kTurns; turn += 2) {
-            for (int pitch = -kPitches; pitch <= kPitches; pitch += 2) {
-                const Shown& s = shown_of(dir * 9 + turn, pitch);
-                // The angle off the frame's axis, squared (2 (1 - cos)), in 0.25 radians.
-                const double a2 = 2 * (1 - (s.x * g.ex + s.y * g.ey)) / (0.25 * 0.25);
-                const double l = (s.length - seen) / 0.3, t = turn * 2.5 / 45, q = pitch * 2.5 / 35;
-                const double score = trust * (a2 + 0.5 * l * l) + t * t + q * q;
-                if (score < best) best = score, best_turn = turn, best_pitch = pitch;
+    const std::vector<CarryDir> found = carry_;
+    for (std::size_t d = 0; d < 16; ++d) {
+        for (std::size_t k = 1; !found[d].votes && k <= 8; ++k) {
+            const std::size_t a = (d + k) & 15, b = (d + 16 - k) & 15;
+            if (found[a].votes || found[b].votes) {
+                carry_[d] = found[a].votes ? found[a] : found[b];
+                break;
             }
         }
-        const int yaw_steps = ((dir * 9 + best_turn) % 144 + 144) % 144;
-        // The rear hand: ahead of the big gun's rear end, or, hidden behind
-        // him, behind its muzzle (where the shots leave).
-        const Shown& s = shown_of(yaw_steps, best_pitch);
-        const double length = longest * s.length;
-        double hx = g.cx + g.ex * g.rear + s.x * (1 - kGripBack) * length;
-        double hy = g.cy + g.ey * g.rear + s.y * (1 - kGripBack) * length;
-        if (behind && muzzles[f].known)
-            hx = muzzles[f].x - s.x * kGripBack * length, hy = muzzles[f].y - s.y * kGripBack * length;
-        Held& h = held_[f];
-        h.yaw = yaw_steps;
-        h.pitch = best_pitch;
-        h.x = static_cast<int>(std::lround(hx));
-        h.y = static_cast<int>(std::lround(hy));
-        h.behind = behind;
     }
-    held_scale_ = scale;
-    held_palette_ = palette;
     return true;
 }
 
 // @orig none: port addition (the minigun)
-const ShapeFrame* MinigunArt::held_frame(std::uint16_t frame, int glow) {
-    if (frame >= held_.size() || held_[frame].yaw < 0) return nullptr;
-    Held& h = held_[frame];
+MinigunArt::Carry MinigunArt::carry_at(float facing) const {
+    Carry c;
+    if (carry_.empty()) return c;
+    const float f = std::fmod(std::fmod(facing, 16.0f) + 16.0f, 16.0f);
+    const int i = static_cast<int>(f) & 15, j = (i + 1) & 15;
+    const float t = f - std::floor(f);
+    const double yaw = facing_yaw(f);
+    c.yaw = static_cast<int>(std::lround(yaw / kYawStep)) % kYawSteps;
+    if (c.yaw < 0) c.yaw += kYawSteps;
+    const CarryDir& a = carry_[static_cast<std::size_t>(i)];
+    const CarryDir& b = carry_[static_cast<std::size_t>(j)];
+    c.x = static_cast<int>(std::lround(a.x * (1 - t) + b.x * t));
+    c.y = static_cast<int>(std::lround(a.y * (1 - t) + b.y * t));
+    c.behind = carry_hidden(yaw);
+    const V3 axis = carry_axis(yaw);
+    const double ax = dot(axis, kCarryView.sx), ay = dot(axis, kCarryView.sy), n = std::hypot(ax, ay);
+    if (n > 1e-9) c.ax = ax / n, c.ay = ay / n;
+    return c;
+}
+
+// @orig none: port addition (the minigun)
+const ShapeFrame* MinigunArt::carry_frame(int yaw_steps, int glow, int roll) {
+    if (carry_.empty()) return nullptr;
     glow = std::clamp(glow, 0, minigun::kGlowLevels);
-    Drawn& d = h.glowing[static_cast<std::size_t>(glow)];
+    roll = ((roll % minigun::kRollPhases) + minigun::kRollPhases) % minigun::kRollPhases;
+    const int yaw = ((yaw_steps % kYawSteps) + kYawSteps) % kYawSteps;
+    Drawn& d = carry_drawn_[static_cast<std::size_t>((roll * (minigun::kGlowLevels + 1) + glow) * kYawSteps + yaw)];
     if (!d.drawn) {
         d.drawn = true;
-        // Drawn once for each of its directions (several frames share them).
-        auto it = turned_.find({h.yaw, h.pitch, glow});
-        if (it == turned_.end()) {
-            constexpr double kStep = 2.5 * kPi / 180;
-            const double yaw = h.yaw * kStep, p = h.pitch * kStep;
-            const V3 a{std::cos(p) * std::sin(yaw), -std::cos(p) * std::cos(yaw), std::sin(p)};
-            const V3 u = unit(V3{0, 0, 1} - a * a.z);
-            const V3 s{u.y * a.z - u.z * a.y, u.z * a.x - u.x * a.z, u.x * a.y - u.y * a.x};
-            static const std::vector<Prim> model = minigun_model();
-            it = turned_.emplace(std::array<int, 3>{h.yaw, h.pitch, glow},
-                                 render(model, {a, u, s, held_scale_}, kIsometric, false, held_palette_, &kHeldPin,
-                                        static_cast<double>(glow) / minigun::kGlowLevels))
-                     .first;
-        }
-        // No flash: the minigun's shot frame fires nothing (MinigunFirer).
-        const Image& image = it->second;
+        const V3 a = carry_axis(yaw * kYawStep);
+        const V3 u = unit(V3{0, 0, 1} - a * a.z);
+        const V3 s{u.y * a.z - u.z * a.y, u.z * a.x - u.x * a.z, u.x * a.y - u.y * a.x};
+        // The six barrels look the same again after 60 degrees.
+        static const std::array<std::vector<Prim>, minigun::kRollPhases> models = [] {
+            std::array<std::vector<Prim>, minigun::kRollPhases> m;
+            for (int r = 0; r < minigun::kRollPhases; ++r) m[static_cast<std::size_t>(r)] = minigun_model(r * kPi / 3 / minigun::kRollPhases);
+            return m;
+        }();
+        const std::vector<Prim>& model = models[static_cast<std::size_t>(roll)];
+        const Image image = render(model, {a, u, s, held_scale_}, kCarryView, false, held_palette_, &kCarryPin,
+                                   static_cast<double>(glow) / minigun::kGlowLevels);
+        // No flash: the minigun's shot frame fires nothing (MinigunFirer). The
+        // carrying handle (the pin) at the frame's anchor: drawn at the hand.
         if (image.width > 0)
-            christmas_encode_frame(image.pixels, image.width, image.height, image.xoff - h.x, image.yoff - h.y,
-                                   d.data, d.frame);
+            christmas_encode_frame(image.pixels, image.width, image.height, image.xoff, image.yoff, d.data, d.frame);
     }
     return d.frame.width > 0 && d.frame.height > 0 ? &d.frame : nullptr;
 }
+
 
 namespace {
 
@@ -727,6 +789,8 @@ void MinigunFirer::tick() {
     const bool held = world_.state.fire_held && !world_.state.avatar_in_stasis;
     if (held) speed_ = std::min(kFullSpeed, speed_ + (kFullSpeed + minigun::kSpinUpTicks - 1) / minigun::kSpinUpTicks);
     else speed_ = std::max(0, speed_ - (kFullSpeed + minigun::kSpinDownTicks - 1) / minigun::kSpinDownTicks);
+    // The barrels turn with their speed: a step of their turn a tick at full speed.
+    roll_ = std::fmod(roll_ + static_cast<double>(speed_) / kFullSpeed, minigun::kRollPhases);
     if (speed_ == 0 && !held) {
         terminate();
         return;

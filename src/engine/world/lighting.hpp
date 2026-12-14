@@ -310,9 +310,11 @@ public:
     // (usecode units) towards `dir` (0..15) at game tick `ticks`: firearms
     // and the grenade launcher light a short flash there (World hooks
     // shot_fired). Energy weapons and rockets need none: their shot glows.
-    // A firearm's barrel also heats up: after a burst, it smokes.
+    // A firearm's barrel also heats up: after a burst, it smokes. `minigun`:
+    // the shot is the minigun's, which flashes bigger and longer than the
+    // rifles'.
     void shot_fired(ObjId shooter, std::int32_t x, std::int32_t y, std::int32_t z, int dir, int fire_type,
-                    std::uint32_t ticks);
+                    std::uint32_t ticks, bool minigun = false);
     std::size_t muzzle_flash_count() const { return flashes_.size(); }
     // How hot the barrel of `shooter` is at game tick `ticks`, in shots
     // (0: cold); it smokes from kBarrelSmokeFrom, once the shooter has

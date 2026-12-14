@@ -25,17 +25,28 @@
 // a window stops them at once. Its sounds are an M134's (MinigunSounds,
 // assets/sounds/minigun/SOURCE.txt).
 //
-// In the Silencer's hands (MinigunArt::install_held, held_frame): one frame
-// for each frame of the big guns' overlay shape (kBigGunOverlay), drawn from
-// the model in the direction of the gun of that frame, held where it was;
-// the overlay's offsets (WPNOVLAY.DAT, class 3) are those of the big guns.
+// In the Silencer's hands (MinigunArt::install_carry, carry_at, carry_frame):
+// one steady carry, the same for every action and frame (a heavy gun is
+// carried, not waved: it does not move with the firing). Its barrels point
+// the way he faces -- the world's direction (kDirectionDx/Dy), a little down
+// -- drawn with the world's own projection in true proportions, so they show
+// along the line the shots take. It is carried under the arm: his hand on its
+// carrying handle, the gun hanging under the forearm at his hip, not held out
+// by its grip as a pistol. The hand's place, per direction, is that of the big
+// guns' overlay frames (kBigGunOverlay, WPNOVLAY.DAT class 3) in the combat
+// stance: a little ahead of the big gun's rear end (which is all those frames
+// show of it on his far side, at his hip). Under the voxel Silencer the yaw
+// and the place follow his heading smoothly. While they spin, the barrels
+// turn in the drawing (kRollPhases), and as each bullet goes out the gun
+// kicks (kick). No burst is drawn at the muzzle: with the 3D lighting, its
+// shots light a flash.
 //
 // Its barrels heat up (GameState::minigun_heat): kHeatPerShotTick a tick of
 // fire, kCoolPerTick a tick otherwise, even once the firer has ended (heat_at
-// counts the kernel's ticks since). Past kGlowFrom (about 2 s of fire) they
-// glow, from a dull red to a bright orange at kMaxHeat (5.6 s), in kGlowLevels
-// steps: their front, the muzzles' bores and the front clamp; they are cold
-// again within 5.4 s.
+// counts the kernel's ticks since). Past kGlowFrom (about 4 s of fire) they
+// glow, from a dull red to a bright orange at kMaxHeat (11.1 s), in
+// kGlowLevels steps: their front, the muzzles' bores and the front clamp;
+// they are cold again within 10.8 s.
 //
 // How to get it: Weasel sells it from kWeaselLevel (6000 credits; free with
 // the rest when cheating) and its belts with the ammunition (400 each, from
@@ -68,8 +79,7 @@ namespace minigun {
 
 constexpr std::uint16_t kWeapon = 0x5F0;
 constexpr std::uint16_t kBelt = 0x5F1;
-constexpr std::uint16_t kHeld = 0x5F2;  // the overlay's shape in his hands: MinigunArt::held_frame, not SHAPES.FLX's
-constexpr std::uint16_t kBigGunOverlay = 0x36E;  // overlay class 3's shape, which kHeld follows
+constexpr std::uint16_t kBigGunOverlay = 0x36E;  // overlay class 3's shape, which the carry follows
 constexpr std::uint16_t kWeaponTemplate = 0x38B;  // AC-88: the typeflags of a big gun
 constexpr std::uint16_t kBeltTemplate = 0x33F;    // RP-22 clip
 constexpr int kFireType = 1;
@@ -78,6 +88,11 @@ constexpr int kSpinDownTicks = 90;  // 1.5 s from full speed, as its winding dow
 constexpr int kShotsPerSecond = 20;
 constexpr int kShotTicks = 60 / kShotsPerSecond;
 constexpr int kMaxBelts = 20;
+// The barrels' turn, drawn in kRollPhases steps of the 60 degrees after
+// which the six of them look the same (MinigunFirer::roll_phase,
+// MinigunArt::carry_frame): at full speed a step a tick, so the eye follows
+// them round.
+constexpr int kRollPhases = 4;
 // The belts go in an ammunition slot (6..10) as the clips; when the five are
 // taken (the five clips of the game), in this one, which the game leaves empty.
 constexpr int kBeltSlot = 26;
@@ -86,11 +101,18 @@ constexpr int kWeaselLevel = 8;
 constexpr std::uint16_t kPrice = 6000;
 constexpr std::uint16_t kBeltPrice = 400;
 // The barrels' heat (see above), in ticks of the kernel (60 a second).
-constexpr int kMaxHeat = 1000;
+constexpr int kMaxHeat = 2000;
 constexpr int kHeatPerShotTick = 3;
 constexpr int kCoolPerTick = 2;
-constexpr int kGlowFrom = 350;
+constexpr int kGlowFrom = 700;
 constexpr int kGlowLevels = 6;
+
+// The gun's kick as a bullet goes out (screen pixels): back along the
+// barrels and to one side, a little different for each of the `shots`.
+struct Kick {
+    int back = 0, side = 0;
+};
+Kick kick(int shots);
 
 // The heat at kernel tick `now`, cooled since it was last set.
 int heat_at(const GameState& state, std::uint32_t now);
@@ -128,21 +150,32 @@ public:
     bool install(ShapeCache& shapes, ShapeCache& gumps, std::vector<ShapeInfo>& typeflags, const Palette& palette);
     bool installed() const { return installed_; }
 
-    // Studies each frame of kBigGunOverlay (with those added by No Regret's
-    // moves: after them): the minigun's direction and place in it, close to
-    // the gun of that frame and to the direction the Silencer faces in the
-    // actions showing it (`overlay`, `anims`). False without that shape.
-    bool install_held(ShapeCache& shapes, const WeaponOverlay& overlay, const AnimDat& anims,
-                      const Palette& palette);
-    bool held_installed() const { return !held_.empty(); }
-    // The minigun in place of that frame of kBigGunOverlay (same anchor),
-    // its barrels glowing at `glow` (minigun::glow_level), drawn the first
-    // time it is asked for (about a millisecond); null when the frame shows
-    // no gun.
-    const ShapeFrame* held_frame(std::uint16_t frame, int glow = 0);
-    // The frame's gun is on the far side of the Silencer: his body hides it,
-    // except where the big gun's frame showed (its own frame drawn there).
-    bool held_behind(std::uint16_t frame) const { return frame < held_.size() && held_[frame].behind; }
+    // Studies the big guns' overlay frames (with those added by No Regret's
+    // moves: after them) to find where the Silencer's hand holds the gun in
+    // each of the eight directions (`overlay`, `anims`). False without that
+    // shape.
+    bool install_carry(ShapeCache& shapes, const WeaponOverlay& overlay, const AnimDat& anims,
+                       const Palette& palette);
+    bool carry_ready() const { return !carry_.empty(); }
+
+    // The carry for a facing (0..16, the Silencer's heading, as the rendering
+    // uses it): the yaw to draw at (steps of 2.5 degrees), the grip's place
+    // from the actor's anchor, and whether his body hides the gun (he faces
+    // away from the viewer).
+    struct Carry {
+        int yaw = 0;
+        int x = 0, y = 0;
+        bool behind = false;
+        double ax = 1, ay = 0;  // the barrels' direction on the screen (unit)
+    };
+    Carry carry_at(float facing) const;
+    // The yaws the carry is drawn at: a full turn in steps of 2.5 degrees.
+    static constexpr int kYawSteps = 144;
+    // The minigun carried at that yaw, its barrels glowing at `glow`
+    // (minigun::glow_level) and turned to `roll` (0..minigun::kRollPhases - 1),
+    // drawn the first time it is asked for (about a millisecond); the grip at
+    // the frame's anchor. Null without a render.
+    const ShapeFrame* carry_frame(int yaw_steps, int glow = 0, int roll = 0);
 
 private:
     struct Drawn {
@@ -150,18 +183,18 @@ private:
         ShapeFrame frame;
         std::vector<std::uint8_t> data;
     };
-    struct Held {
-        int yaw = -1, pitch = 0;  // in steps of 2.5 degrees; yaw -1: no gun
-        int x = 0, y = 0;         // the rear hand, from the frame's anchor
-        bool behind = false;
-        std::array<Drawn, minigun::kGlowLevels + 1> glowing;  // by glow level
+    // The hand's place per direction (0..15), from the actor's anchor.
+    struct CarryDir {
+        double x = 0, y = 0;
+        int votes = 0;
     };
     std::array<std::vector<std::uint8_t>, kPictures> data_;
     bool installed_ = false;
-    std::vector<Held> held_;
+    std::vector<CarryDir> carry_;
+    // The renders, by roll, glow level and yaw (0..kYawSteps - 1).
+    std::vector<Drawn> carry_drawn_;
     double held_scale_ = 1;
     Palette held_palette_;
-    std::map<std::array<int, 3>, Image> turned_;  // the renders, by yaw, pitch and glow
 };
 
 // The minigun's sounds, those of an M134 (assets/sounds/minigun, made into
@@ -198,6 +231,11 @@ public:
     int speed() const { return speed_; }  // 0 .. kFullSpeed
     bool firing() const { return firing_; }
     int shots() const { return shots_; }
+    // A bullet went out within the last two ticks: the gun kicks.
+    bool kicking() const { return firing_ && wait_ >= minigun::kShotTicks - 1; }
+    // The barrels' turn (0..minigun::kRollPhases - 1): a step a tick at full
+    // speed, slower as they wind up or down.
+    int roll_phase() const { return static_cast<int>(roll_) % minigun::kRollPhases; }
 
 protected:
     void tick() override;
@@ -216,6 +254,7 @@ private:
     int speed_ = 0;
     int wait_ = 0;  // ticks to the next bullet
     int shots_ = 0;
+    double roll_ = 0;  // in steps of the barrels' turn
     bool firing_ = false;
     bool fired_ = false;  // since the key was last held: winding down is the shutdown
     int down_from_ = 0;   // the speed winding down started at

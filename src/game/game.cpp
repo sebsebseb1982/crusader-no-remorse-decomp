@@ -339,7 +339,7 @@ Game::Game(const std::filesystem::path& data, const std::filesystem::path& saves
     minigun_art_.install(shapes_, gumps_, typeflags_, palette_);
     // In the Silencer's hands: after No Regret's moves, which add frames to
     // the big guns' overlay.
-    if (minigun_art_.installed()) minigun_art_.install_held(shapes_, weapon_overlay_, anims_, palette_);
+    if (minigun_art_.installed()) minigun_art_.install_carry(shapes_, weapon_overlay_, anims_, palette_);
     set_config(config_);
     reset_world();
     apply_voxel_config();
@@ -632,7 +632,9 @@ void Game::reset_world() {
         return played_config().barrel_leaks && hit ? barrel_bullet_damage(hit->shape, damage, fire_type) : damage;
     };
     hooks.shot_fired = [this](ObjId shooter, std::int32_t x, std::int32_t y, std::int32_t z, int dir, int fire_type) {
-        if (lighting_) lighting_->shot_fired(shooter, x, y, z, dir, fire_type, kernel_->ticks());
+        // Port addition: the minigun's shots flash bigger than the rifles'.
+        if (lighting_)
+            lighting_->shot_fired(shooter, x, y, z, dir, fire_type, kernel_->ticks(), holds_minigun(*world_, shooter));
     };
     hooks.npc_wounded = [this](const Wound& wound) {
         if (config_.blood_marks) damage_marks_.bleed(*world_, wound, config_.gore_mode);
@@ -2924,27 +2926,26 @@ WeaponAnchor weapon_anchor(const WeaponOverlay::Piece& piece, const ShapeFrame& 
 
 }  // namespace
 
-// Port addition (the minigun): its frame `held` drawn at (x, y) on the far
-// side of the Silencer. His body hides it but where the big gun's frame
+// Port addition (the minigun): `image` (the carried gun) drawn at (x, y). On the Silencer's far side (`behind`), his body hides it,
+// except where the big gun's frame `shown`, drawn at (shown_x, shown_y),
 // showed (his hands, what it leaves out).
 // @orig none: port addition (the minigun)
-void Game::draw_minigun_behind(Surface8& surface, const DrawItem& player, const ShapeFrame& held,
-                               std::uint16_t frame, int x, int y) {
-    const Shape* big = shapes_.get(minigun::kBigGunOverlay);
-    const ShapeFrame* shown = big && frame < big->frames().size() ? &big->frames()[frame] : nullptr;
+void Game::draw_minigun_part(Surface8& surface, const DrawItem& player, const ShapeFrame& image, int x, int y,
+                             bool behind, const ShapeFrame* shown, int shown_x, int shown_y) {
     const ShapeFrame* body = player.frame;
-    for (int fy = 0; fy < held.height; ++fy) {
-        const int sy = y - held.yoff + fy;
+    for (int fy = 0; fy < image.height; ++fy) {
+        const int sy = y - image.yoff + fy;
         if (sy < 0 || sy >= surface.height) continue;
-        for (int fx = 0; fx < held.width; ++fx) {
-            const int sx = x - held.xoff + fx;
+        for (int fx = 0; fx < image.width; ++fx) {
+            const int sx = x - image.xoff + fx;
             if (sx < 0 || sx >= surface.width) continue;
-            const int colour = held.pixel(fx, fy);
+            const int colour = image.pixel(fx, fy);
             if (colour < 0) continue;
-            const bool hidden =
-                body && body->pixel(player.mirrored ? player.sx + body->xoff - sx : sx - player.sx + body->xoff,
-                                    sy - player.sy + body->yoff) >= 0;
-            if (hidden && !(shown && shown->pixel(sx - x + shown->xoff, sy - y + shown->yoff) >= 0)) continue;
+            if (behind && body &&
+                body->pixel(player.mirrored ? player.sx + body->xoff - sx : sx - player.sx + body->xoff,
+                            sy - player.sy + body->yoff) >= 0 &&
+                !(shown && shown->pixel(sx - shown_x + shown->xoff, sy - shown_y + shown->yoff) >= 0))
+                continue;
             surface.row(sy)[sx] = static_cast<std::uint8_t>(colour);
         }
     }
@@ -2962,17 +2963,55 @@ void Game::draw_player_weapon(Surface8& surface, const DrawItem& player) {
     const auto* header = anims_.action(1, action);
     if (!weapon || !header) return;
     const auto index = voxel_was_visible_ ? voxel_action_frame_ : std::size_t{record[npc::kAnimFrame]};
+    // Port addition: the minigun's carry -- one steady pose per facing
+    // (MinigunArt::carry_at, carry_frame), the same in every action and
+    // frame, turning with the heading (smooth under the voxel Silencer).
+    if (weapon->shape == minigun::kWeapon && minigun_art_.carry_ready()) {
+        const float facing = voxel_was_visible_ ? std::fmod(player_heading_ + 16.0f, 16.0f)
+                                                : float(world_->npc_direction(1) & 15);
+        const auto carry = minigun_art_.carry_at(facing);
+        // While the barrels turn, their turn (kept once they stand still) and,
+        // as each bullet goes out, the gun's kick.
+        minigun::Kick kick;
+        if (kernel_ && world_->state.minigun != 0) {
+            if (const auto* firer = dynamic_cast<const MinigunFirer*>(kernel_->get(world_->state.minigun))) {
+                minigun_roll_ = firer->roll_phase();
+                if (firer->kicking()) kick = minigun::kick(firer->shots());
+            }
+        }
+        const auto* frame = minigun_art_.carry_frame(
+            carry.yaw, kernel_ ? minigun::glow_level(minigun::heat_at(world_->state, kernel_->ticks())) : 0,
+            minigun_roll_);
+        if (!frame) return;
+        // On the far side, hidden by his body, except where the big gun's
+        // frame of the action showed (at its own place).
+        const ShapeFrame* shown = nullptr;
+        int shown_x = 0, shown_y = 0;
+        if (carry.behind) {
+            const int dir = static_cast<int>(std::lround(facing)) & 15;
+            const auto piece = weapon_overlay_.piece(weapon->shape, action, *header, dir, static_cast<int>(index));
+            if (piece && !(piece->shape == 0 && piece->frame == 0))
+                if (const Shape* shape = shapes_.get(piece->shape))
+                    if (piece->frame < shape->frames().size()) {
+                        shown = &shape->frames()[piece->frame];
+                        shown_x = player.sx + piece->dx;
+                        shown_y = player.sy + piece->dy;
+                    }
+        }
+        // The kick: back along the barrels as drawn, and to one side.
+        const int x = player.sx + carry.x +
+                      static_cast<int>(std::lround(-carry.ax * kick.back - carry.ay * kick.side));
+        const int y = player.sy + carry.y +
+                      static_cast<int>(std::lround(-carry.ay * kick.back + carry.ax * kick.side));
+        draw_minigun_part(surface, player, *frame, x, y, carry.behind, shown, shown_x, shown_y);
+        gun_tip_ = drawn_gun_tip(*frame, x, y);
+        return;
+    }
     const auto piece_at = [&](int direction) {
-        auto piece = weapon_overlay_.piece(weapon->shape, action, *header, direction, static_cast<int>(index));
-        // Port addition: the minigun's own frames, in place of the big guns'.
-        if (piece && weapon->shape == minigun::kWeapon && minigun_art_.held_installed()) piece->shape = minigun::kHeld;
-        return piece;
+        return weapon_overlay_.piece(weapon->shape, action, *header, direction, static_cast<int>(index));
     };
     const auto overlay = [&](const std::optional<WeaponOverlay::Piece>& piece) -> const ShapeFrame* {
         if (!piece || (piece->shape == 0 && piece->frame == 0)) return nullptr;
-        if (piece->shape == minigun::kHeld)
-            return minigun_art_.held_frame(
-                piece->frame, kernel_ ? minigun::glow_level(minigun::heat_at(world_->state, kernel_->ticks())) : 0);
         const auto* shape = shapes_.get(piece->shape);
         if (!shape || piece->frame >= shape->frames().size()) return nullptr;
         const auto& frame = shape->frames()[piece->frame];
@@ -2981,11 +3020,7 @@ void Game::draw_player_weapon(Surface8& surface, const DrawItem& player) {
     if (!voxel_was_visible_) {
         const auto piece = piece_at(world_->npc_direction(1));
         if (const auto* frame = overlay(piece)) {
-            if (piece->shape == minigun::kHeld && minigun_art_.held_behind(piece->frame))
-                draw_minigun_behind(surface, player, *frame, piece->frame, player.sx + piece->dx,
-                                    player.sy + piece->dy);
-            else
-                frame->draw(surface, player.sx + piece->dx, player.sy + piece->dy);
+            frame->draw(surface, player.sx + piece->dx, player.sy + piece->dy);
             gun_tip_ = drawn_gun_tip(*frame, player.sx + piece->dx, player.sy + piece->dy);
         }
         return;
