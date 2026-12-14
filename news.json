@@ -2,6 +2,21 @@
   "format": 1,
   "news": [
     {
+      "id": "christmas-2026",
+      "date": "2026-12-15",
+      "expires": "2027-01-01",
+      "title": {
+        "en": "Happy holidays!",
+        "fr": "Joyeuses fêtes !",
+        "de": "Frohe Feiertage!"
+      },
+      "body": {
+        "en": "I wish you a merry Christmas and a happy new year. Between 24 and 31 December, launch the game: the Silencer has a few surprises for you. I won't say more, they're yours to find. Keep the port up to date so that you don't miss any of them.",
+        "fr": "Je vous souhaite un joyeux Noël et de belles fêtes de fin d'année. Du 24 au 31 décembre, lancez le jeu : le Silencer vous réserve quelques surprises. Je n'en dirai pas plus, à vous de les découvrir ! Pensez à mettre le portage à jour pour n'en manquer aucune.",
+        "de": "Ich wünsche euch frohe Weihnachten und einen guten Rutsch ins neue Jahr. Startet das Spiel zwischen dem 24. und 31. Dezember: Der Silencer hält ein paar Überraschungen für euch bereit. Mehr verrate ich nicht, findet sie selbst! Haltet den Port auf dem neuesten Stand, damit ihr keine verpasst."
+      }
+    },
+    {
       "date": "2026-12-13",
       "min_version": "1.117.0",
       "title": {
