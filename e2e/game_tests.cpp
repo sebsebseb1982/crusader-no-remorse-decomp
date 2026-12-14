@@ -9914,6 +9914,21 @@ void test_minigun_art(const std::filesystem::path& data) {
         }
         write_png(out / ("minigun-picture-" + std::to_string(p) + ".png"), big, game.palette());
     }
+    // The carry as drawn in his hands, zoomed: every 8th yaw (20 degrees).
+    for (int yaw = 0; yaw < MinigunArt::kYawSteps; yaw += 8) {
+        const ShapeFrame* frame = turning.minigun_art().carry_frame(yaw);
+        if (!frame) continue;
+        constexpr int kZoom = 8;
+        Surface8 big(frame->width * kZoom, frame->height * kZoom, 0);
+        for (int y = 0; y < big.height; ++y)
+            for (int x = 0; x < big.width; ++x) {
+                const int c = frame->pixel(x / kZoom, y / kZoom);
+                big.row(y)[x] = static_cast<std::uint8_t>(c < 0 ? 0 : c);
+            }
+        char name[64];
+        std::snprintf(name, sizeof name, "minigun-carry-%03d.png", yaw);
+        write_png(out / name, big, game.palette());
+    }
     settle(game);
     const Item* player = w.get(1);
     const ObjId lying = w.create(minigun::kWeapon, 0);
@@ -10147,6 +10162,8 @@ void test_minigun_spin_and_kick(const std::filesystem::path& data) {
     CHECK(game.gun_tip().has_value());
     if (!game.gun_tip()) return;
     const int rest_x = game.gun_tip()->sx, rest_y = game.gun_tip()->sy;
+    // The belt's brass is bright too: only what the firing adds counts.
+    const int rest_bright = bright(screen);
     game.key(0x39, false, true, 0, ' ');
     std::set<int> rolls;
     std::set<std::pair<int, int>> tips;
@@ -10177,12 +10194,12 @@ void test_minigun_spin_and_kick(const std::filesystem::path& data) {
     const bool back = game.gun_tip() && std::abs(game.gun_tip()->sx - rest_x) <= 1 &&
                       std::abs(game.gun_tip()->sy - rest_y) <= 1;
     std::printf("minigun spin and kick: %zu roll steps seen, %zu muzzle places in %d frames of fire (at most %d px "
-                "from its rest), %d bright pixels at the muzzle, back at rest %d\n",
-                rolls.size(), tips.size(), firing_frames, farthest, most_bright, int(back));
+                "from its rest), %d bright pixels at the muzzle (%d at rest), back at rest %d\n",
+                rolls.size(), tips.size(), firing_frames, farthest, most_bright, rest_bright, int(back));
     CHECK(firing_frames > 30);
     CHECK(static_cast<int>(rolls.size()) == minigun::kRollPhases);
     CHECK(tips.size() >= 3 && farthest >= 1 && farthest <= 3);
-    CHECK(most_bright < 10);
+    CHECK(most_bright - rest_bright < 10);
     CHECK(back);
 }
 

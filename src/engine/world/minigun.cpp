@@ -190,53 +190,90 @@ void sample(const Prim& p, double step, F&& f) {
     }
 }
 
-// Gun metal: blue-grey steels, from the polished barrels to the dark grip.
-const Material kSteel{{150, 156, 166}, 0.75, 1};
-const Material kBore{{24, 25, 29}, 0.1, 1};
-const Material kClamp{{108, 113, 123}, 0.55, 0.8};
-const Material kRotor{{84, 89, 98}, 0.5};
-const Material kGunmetal{{62, 67, 76}, 0.45};
-const Material kBand{{96, 101, 112}, 0.7};
-const Material kDark{{42, 45, 51}, 0.3};
-const Material kGrip{{36, 38, 43}, 0.15};
+// Gun metal: dark steels, from the polished barrels to the black grip.
+const Material kSteel{{118, 122, 130}, 0.7, 1};
+const Material kBore{{20, 21, 24}, 0.1, 1};
+const Material kClamp{{84, 88, 96}, 0.5, 0.8};
+const Material kRotor{{70, 74, 82}, 0.45};
+const Material kGunmetal{{58, 62, 70}, 0.45};
+const Material kBand{{92, 97, 108}, 0.65};
+const Material kDark{{40, 43, 49}, 0.3};
+const Material kGrip{{34, 36, 41}, 0.15};
+// The pouch's leather and the battery's green, as on the reference picture.
+const Material kLeather{{122, 80, 52}, 0.2};
+const Material kLeatherDark{{96, 62, 40}, 0.15};
 // The belt's rounds, dull: a hint of brass in the grey.
 const Material kBrass{{150, 140, 112}, 0.55};
 const Material kCopper{{128, 116, 100}, 0.45};
+// The rounds of the belt on the gun, bright: they show against its dark steel.
+const Material kRound{{236, 192, 96}, 0.6};
+const Material kRoundTip{{204, 124, 72}, 0.5};
 const Material kOlive{{80, 90, 54}, 0.15};
 const Material kOliveDark{{62, 70, 42}, 0.15};
+const Material kBattery{{64, 92, 56}, 0.45};
 
 // Along the barrels (the model's a): from where they start to glow to where
 // they glow most.
-constexpr double kGlowRear = 26, kGlowFront = 46;
+constexpr double kGlowRear = 19, kGlowFront = 31;
+// How low the belt hangs under the axis: in the pictures; in his hands, where
+// the world's projection halves what hangs down, lower so that it shows.
+constexpr double kIconBeltDrop = 14.8, kCarryBeltDrop = 21;
 
-// The MG-6: six barrels held by two clamps, the rotor, the motor's housing
-// with a polished band, the carrying handle, the grip and the belt's feed on its
-// right with rounds in it. The barrels turned by `roll` (radians) round the axis.
+// The MG-6, short and stocky: six barrels round a spindle, held by a clamp
+// and the double clamp of the muzzles; the rotor's head; the thick receiver
+// with two polished bands, the motor's drum across its top, the carrying
+// handle over the drum, a leather pouch behind it; the battery on its right,
+// the belt of rounds hanging in a U under it; the rear housing and its tall
+// spade grip. The barrels turned by `roll` (radians) round the axis; the
+// belt's lowest round `belt_drop` under the axis.
 // @orig none: port addition (the minigun)
-std::vector<Prim> minigun_model(double roll = 0) {
+std::vector<Prim> minigun_model(double roll = 0, double belt_drop = kIconBeltDrop) {
     std::vector<Prim> m;
     for (int k = 0; k < 6; ++k) {
         const double th = kPi / 6 + k * kPi / 3 + roll;
-        m.push_back(cylinder_a(22, 64, 3.1 * std::cos(th), 3.1 * std::sin(th), 1.15, kSteel, kBore));
+        m.push_back(cylinder_a(17, 38, 2.6 * std::cos(th), 2.6 * std::sin(th), 1.15, kSteel, kBore));
     }
-    m.push_back(cylinder_a(58, 61, 0, 0, 4.8, kClamp, kClamp));
-    m.push_back(cylinder_a(40, 42.5, 0, 0, 4.8, kClamp, kClamp));
-    m.push_back(cylinder_a(16, 22, 0, 0, 5.4, kRotor, kRotor));
-    m.push_back(cylinder_a(-2, 16, 0, 0, 6.6, kGunmetal, kGunmetal));
-    m.push_back(cylinder_a(10, 12.5, 0, 0, 6.75, kBand, kBand));
-    m.push_back(cylinder_a(-6, -2, 0, 0, 5.2, kDark, kDark));
-    m.push_back(box({0, 6, -0.9}, {2, 10, 0.9}, kDark));
-    m.push_back(box({12, 6, -0.9}, {14, 10, 0.9}, kDark));
-    m.push_back(box({-1, 9.5, -1.1}, {15, 11.5, 1.1}, kDark));
-    m.push_back(box({-5, -14, -1.8}, {0, -5, 1.8}, kGrip));
-    m.push_back(box({0, -8, -0.8}, {5, -7, 0.8}, kDark));
-    // The feed: a chute on the right, the belt's rounds hanging out of it.
-    m.push_back(box({1, -6.5, 4.5}, {13, -1, 8.5}, kDark));
-    for (int k = 0; k < 6; ++k) {
-        const double a = 2.2 + 2 * k;
-        m.push_back(cylinder({a, -6.5, 6.8}, {0, -1, 0}, 4.2, 0.85, kBrass, kBrass));
-        m.push_back(cylinder({a, -10.7, 6.8}, {0, -1, 0}, 1.0, 0.5, kCopper, kCopper));
+    m.push_back(cylinder_a(17, 36, 0, 0, 1.1, kDark, kDark));
+    m.push_back(cylinder_a(35, 36.6, 0, 0, 4.3, kClamp, kClamp));
+    m.push_back(cylinder_a(32, 33.6, 0, 0, 4.3, kClamp, kClamp));
+    m.push_back(cylinder_a(25, 27, 0, 0, 4.3, kClamp, kClamp));
+    // The rotor's head, then the receiver's front, stepping out to it.
+    m.push_back(cylinder_a(15, 17.5, 0, 0, 4.7, kRotor, kRotor));
+    m.push_back(cylinder_a(12, 15, 0, 0, 5.8, kRotor, kRotor));
+    m.push_back(cylinder_a(-6, 12, 0, 0, 6.8, kGunmetal, kGunmetal));
+    m.push_back(cylinder_a(0, 1.5, 0, 0, 7.0, kBand, kBand));
+    m.push_back(cylinder_a(8, 9.2, 0, 0, 7.0, kBand, kBand));
+    // The motor's drum, across the top, its round faces to the sides.
+    m.push_back(cylinder({5, 7.2, -3.4}, {0, 0, 1}, 6.8, 4.0, kGunmetal, kRotor));
+    // The carrying handle: two posts and a bar over the drum.
+    m.push_back(cylinder({0, 5.5, 0}, {0, 1, 0}, 7.3, 0.65, kDark, kDark));
+    m.push_back(cylinder({10, 5.5, 0}, {0, 1, 0}, 7.3, 0.65, kDark, kDark));
+    m.push_back(cylinder({-0.6, 12.8, 0}, {1, 0, 0}, 11.2, 0.75, kDark, kDark));
+    // The leather pouch, behind the drum, its flap.
+    m.push_back(box({-5, 5.5, -2.8}, {0.5, 9.4, 2.8}, kLeather));
+    m.push_back(box({-5.3, 8.6, -3.1}, {0.8, 9.9, 3.1}, kLeatherDark));
+    // The battery on the right, held by two straps.
+    m.push_back(cylinder_a(-5, 6, -3, 7.4, 2.4, kBattery, kOliveDark));
+    m.push_back(cylinder_a(-3, -2.3, -3, 7.4, 2.6, kDark, kDark));
+    m.push_back(cylinder_a(3.3, 4, -3, 7.4, 2.6, kDark, kDark));
+    m.push_back(box({-4, -2, 4.6}, {5, -1, 5.6}, kDark));
+    // The belt of rounds: out of the feed under the front, hanging in a U
+    // under the whole gun back to the rear housing, so that it shows from
+    // every side; the rounds across it, bright brass, their links dark.
+    m.push_back(box({4, -7.2, -5.6}, {9.5, -2, 0.6}, kDark));
+    constexpr int kRounds = 15;
+    for (int k = 0; k < kRounds; ++k) {
+        const double th = kPi * k / (kRounds - 1);
+        const double a = -1.5 + 9.8 * std::cos(th), u = -5.6 - (belt_drop - 5.6) * std::sin(th);
+        m.push_back(cylinder({a, u, 0.2}, {0, 0, -1}, 5, 1.25, kRound, kRound));
+        m.push_back(cylinder({a, u, -4.8}, {0, 0, -1}, 1.4, 0.7, kRoundTip, kRoundTip));
+        m.push_back(box({a - 1.35, u - 0.5, -1.3}, {a + 1.35, u + 0.5, -0.5}, kDark));
+        m.push_back(box({a - 1.35, u - 0.5, -3.6}, {a + 1.35, u + 0.5, -2.8}, kDark));
     }
+    // The rear housing, the spade grip rising from it, bent forward on top.
+    m.push_back(box({-13, -4.5, -4}, {-6, 4.5, 4}, kDark));
+    m.push_back(box({-12.5, 4.5, -1.5}, {-9.5, 13.5, 1.5}, kGrip));
+    m.push_back(box({-13.5, 12.5, -1.8}, {-8, 15.5, 1.8}, kGrip));
     return m;
 }
 
@@ -395,9 +432,9 @@ MinigunArt::Image MinigunArt::picture(Picture which, const Palette& palette) {
     switch (which) {
     case kWeaponItem:
         // Lying on its left side, the muzzle away to the right.
-        return render(minigun_model(), {{0, -1, 0}, {1, 0, 0}, {0, 0, 1}, 0.88}, kIsometric, true, palette);
+        return render(minigun_model(), {{0, -1, 0}, {1, 0, 0}, {0, 0, 1}, 1.1}, kIsometric, true, palette);
     case kWeaponIcon:
-        return render(minigun_model(), {{1, 0, 0}, {0, 0, 1}, {0, 1, 0}, 0.8}, kSide, false, palette);
+        return render(minigun_model(), {{1, 0, 0}, {0, 0, 1}, {0, 1, 0}, 0.9}, kSide, false, palette);
     case kBeltItem:
         return render(belt_model(), {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, 1.0}, kIsometric, true, palette);
     case kBeltIcon:
@@ -532,13 +569,13 @@ DrawnGun measure_gun(const ShapeFrame& frame, const Palette& palette) {
 // minigun in the hands for the big gun's longest (kHeldLength times), and
 // where the Silencer's rear hand holds the big gun: kGripBack of its length
 // behind its muzzle.
-constexpr double kModelLength = 70;
-constexpr double kHeldLength = 1.0;
+constexpr double kModelLength = 51.5;
+constexpr double kHeldLength = 0.9;
 constexpr double kGripBack = 0.6;
-// The carry: the hand on the carrying handle (its top, the middle of it), the
+// The carry: the hand on the carrying handle (its bar, the middle of it), the
 // big gun hanging under the forearm at his hip, as a heavy gun is carried --
 // not held out by its grip as a pistol.
-const V3 kCarryPin{7, 11.5, 0};
+const V3 kCarryPin{5, 12.8, 0};
 // The carry's pitch: the muzzle a little down, as a heavy gun is held.
 constexpr double kCarryPitch = -4 * kPi / 180;
 // The renders' yaws: steps of 2.5 degrees.
@@ -742,7 +779,7 @@ const ShapeFrame* MinigunArt::carry_frame(int yaw_steps, int glow, int roll) {
         // The six barrels look the same again after 60 degrees.
         static const std::array<std::vector<Prim>, minigun::kRollPhases> models = [] {
             std::array<std::vector<Prim>, minigun::kRollPhases> m;
-            for (int r = 0; r < minigun::kRollPhases; ++r) m[static_cast<std::size_t>(r)] = minigun_model(r * kPi / 3 / minigun::kRollPhases);
+            for (int r = 0; r < minigun::kRollPhases; ++r) m[static_cast<std::size_t>(r)] = minigun_model(r * kPi / 3 / minigun::kRollPhases, kCarryBeltDrop);
             return m;
         }();
         const std::vector<Prim>& model = models[static_cast<std::size_t>(roll)];
