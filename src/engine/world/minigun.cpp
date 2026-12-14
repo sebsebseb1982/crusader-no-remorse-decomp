@@ -543,6 +543,9 @@ const V3 kCarryPin{7, 11.5, 0};
 constexpr double kCarryPitch = -4 * kPi / 180;
 // The renders' yaws: steps of 2.5 degrees.
 constexpr double kYawStep = 2 * kPi / MinigunArt::kYawSteps;
+// The kneeling stances and shots (0x2E, 0x2F; 0x2A, 0x32 as the weapon remaps
+// them, test_kneeling_aim): where the big gun is while he kneels.
+bool kneeling_pose(int action) { return action == 0x2A || action == 0x2E || action == 0x2F || action == 0x32; }
 
 // The world's direction of facing `dir` (kDirectionDx/Dy, which are not 22.5
 // degrees apart: direction 1 is (1, -2)), clockwise from -y, in radians.
@@ -646,8 +649,9 @@ bool MinigunArt::install_carry(ShapeCache& shapes, const WeaponOverlay& overlay,
     // the carry shows most), averaged over its frames; a direction it does
     // not show takes the average of all the actions showing it, else its
     // nearest neighbour's. The same in every action, so the carry does not
-    // move with the action's frames.
-    std::array<CarryDir, 16> stand{}, any{};
+    // move with the action's frames. Kneeling, that of the kneeling stances
+    // and shots, else standing's.
+    std::array<CarryDir, 16> stand{}, any{}, kneel{};
     for (int action = 0; action < 256; ++action) {
         const AnimAction* header = overlay.has(static_cast<std::uint16_t>(action))
                                        ? anims.action(1, static_cast<std::uint16_t>(action))
@@ -663,50 +667,57 @@ bool MinigunArt::install_carry(ShapeCache& shapes, const WeaponOverlay& overlay,
                 if (!hand) continue;
                 // From the frame's anchor to the actor's.
                 const double hx = (*hand)[0] + piece->dx, hy = (*hand)[1] + piece->dy;
-                for (CarryDir* c : {&any[static_cast<std::size_t>(dir)],
-                                    action == static_cast<int>(ActorAction::kCombatStand)
-                                        ? &stand[static_cast<std::size_t>(dir)]
-                                        : nullptr}) {
+                CarryDir* pose = action == static_cast<int>(ActorAction::kCombatStand) ? &stand[static_cast<std::size_t>(dir)]
+                                 : kneeling_pose(action)                                       ? &kneel[static_cast<std::size_t>(dir)]
+                                                                                               : nullptr;
+                for (CarryDir* c : {pose == &kneel[static_cast<std::size_t>(dir)] ? nullptr : &any[static_cast<std::size_t>(dir)], pose}) {
                     if (!c) continue;
                     c->x += hx, c->y += hy, ++c->votes;
                 }
             }
         }
     }
-    carry_.assign(16, CarryDir{});
-    for (std::size_t d = 0; d < 16; ++d) {
-        const CarryDir& from = stand[d].votes ? stand[d] : any[d];
-        if (from.votes) carry_[d] = {from.x / from.votes, from.y / from.votes, from.votes};
-    }
-    if (std::none_of(carry_.begin(), carry_.end(), [](const CarryDir& c) { return c.votes > 0; })) {
-        carry_.clear();
-        return false;
-    }
-    const std::vector<CarryDir> found = carry_;
-    for (std::size_t d = 0; d < 16; ++d) {
-        for (std::size_t k = 1; !found[d].votes && k <= 8; ++k) {
-            const std::size_t a = (d + k) & 15, b = (d + 16 - k) & 15;
-            if (found[a].votes || found[b].votes) {
-                carry_[d] = found[a].votes ? found[a] : found[b];
-                break;
+    // The averages, a direction without any taking its nearest neighbour's;
+    // empty when no direction has one.
+    const auto places = [](const std::array<CarryDir, 16>& first, const std::array<CarryDir, 16>* then) {
+        std::vector<CarryDir> out(16);
+        for (std::size_t d = 0; d < 16; ++d) {
+            const CarryDir& from = first[d].votes || !then ? first[d] : (*then)[d];
+            if (from.votes) out[d] = {from.x / from.votes, from.y / from.votes, from.votes};
+        }
+        if (std::none_of(out.begin(), out.end(), [](const CarryDir& c) { return c.votes > 0; })) return std::vector<CarryDir>{};
+        const std::vector<CarryDir> found = out;
+        for (std::size_t d = 0; d < 16; ++d) {
+            for (std::size_t k = 1; !found[d].votes && k <= 8; ++k) {
+                const std::size_t a = (d + k) & 15, b = (d + 16 - k) & 15;
+                if (found[a].votes || found[b].votes) {
+                    out[d] = found[a].votes ? found[a] : found[b];
+                    break;
+                }
             }
         }
-    }
+        return out;
+    };
+    carry_ = places(stand, &any);
+    if (carry_.empty()) return false;
+    kneel_ = places(kneel, nullptr);
+    if (kneel_.empty()) kneel_ = carry_;
     return true;
 }
 
 // @orig none: port addition (the minigun)
-MinigunArt::Carry MinigunArt::carry_at(float facing) const {
+MinigunArt::Carry MinigunArt::carry_at(float facing, bool kneeling) const {
     Carry c;
     if (carry_.empty()) return c;
+    const std::vector<CarryDir>& places = kneeling && !kneel_.empty() ? kneel_ : carry_;
     const float f = std::fmod(std::fmod(facing, 16.0f) + 16.0f, 16.0f);
     const int i = static_cast<int>(f) & 15, j = (i + 1) & 15;
     const float t = f - std::floor(f);
     const double yaw = facing_yaw(f);
     c.yaw = static_cast<int>(std::lround(yaw / kYawStep)) % kYawSteps;
     if (c.yaw < 0) c.yaw += kYawSteps;
-    const CarryDir& a = carry_[static_cast<std::size_t>(i)];
-    const CarryDir& b = carry_[static_cast<std::size_t>(j)];
+    const CarryDir& a = places[static_cast<std::size_t>(i)];
+    const CarryDir& b = places[static_cast<std::size_t>(j)];
     c.x = static_cast<int>(std::lround(a.x * (1 - t) + b.x * t));
     c.y = static_cast<int>(std::lround(a.y * (1 - t) + b.y * t));
     c.behind = carry_hidden(yaw);

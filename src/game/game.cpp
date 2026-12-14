@@ -2969,7 +2969,9 @@ void Game::draw_player_weapon(Surface8& surface, const DrawItem& player) {
     if (weapon->shape == minigun::kWeapon && minigun_art_.carry_ready()) {
         const float facing = voxel_was_visible_ ? std::fmod(player_heading_ + 16.0f, 16.0f)
                                                 : float(world_->npc_direction(1) & 15);
-        const auto carry = minigun_art_.carry_at(facing);
+        // Kneeling (Actor::I_isKneeling), lower.
+        const bool kneels = (record[npc::kFlags13] & 0x04) != 0;
+        const auto carry = minigun_art_.carry_at(facing, kneels);
         // While the barrels turn, their turn (kept once they stand still) and,
         // as each bullet goes out, the gun's kick.
         minigun::Kick kick;

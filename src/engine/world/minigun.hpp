@@ -35,7 +35,8 @@
 // by its grip as a pistol. The hand's place, per direction, is that of the big
 // guns' overlay frames (kBigGunOverlay, WPNOVLAY.DAT class 3) in the combat
 // stance: a little ahead of the big gun's rear end (which is all those frames
-// show of it on his far side, at his hip). Under the voxel Silencer the yaw
+// show of it on his far side, at his hip); kneeling, of the kneeling stances
+// and shots. Under the voxel Silencer the yaw
 // and the place follow his heading smoothly. While they spin, the barrels
 // turn in the drawing (kRollPhases), and as each bullet goes out the gun
 // kicks (kick). No burst is drawn at the muzzle: with the 3D lighting, its
@@ -159,16 +160,16 @@ public:
     bool carry_ready() const { return !carry_.empty(); }
 
     // The carry for a facing (0..16, the Silencer's heading, as the rendering
-    // uses it): the yaw to draw at (steps of 2.5 degrees), the grip's place
-    // from the actor's anchor, and whether his body hides the gun (he faces
-    // away from the viewer).
+    // uses it), standing or `kneeling`: the yaw to draw at (steps of 2.5
+    // degrees), the grip's place from the actor's anchor, and whether his
+    // body hides the gun (he faces away from the viewer).
     struct Carry {
         int yaw = 0;
         int x = 0, y = 0;
         bool behind = false;
         double ax = 1, ay = 0;  // the barrels' direction on the screen (unit)
     };
-    Carry carry_at(float facing) const;
+    Carry carry_at(float facing, bool kneeling = false) const;
     // The yaws the carry is drawn at: a full turn in steps of 2.5 degrees.
     static constexpr int kYawSteps = 144;
     // The minigun carried at that yaw, its barrels glowing at `glow`
@@ -191,6 +192,7 @@ private:
     std::array<std::vector<std::uint8_t>, kPictures> data_;
     bool installed_ = false;
     std::vector<CarryDir> carry_;
+    std::vector<CarryDir> kneel_;  // kneeling
     // The renders, by roll, glow level and yaw (0..kYawSteps - 1).
     std::vector<Drawn> carry_drawn_;
     double held_scale_ = 1;

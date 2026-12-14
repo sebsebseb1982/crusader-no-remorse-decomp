@@ -10102,6 +10102,63 @@ void test_minigun_spin_and_kick(const std::filesystem::path& data) {
     CHECK(back);
 }
 
+// Kneeling, the minigun goes down with his hands: its places are lower than
+// standing in every direction, and in the game it is drawn lower once he
+// kneels (keypad 5 in the combat stance), as he turns.
+void test_minigun_kneeling(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.config().voxel_silencer = false;  // the sprites, whatever CRUSADER.CFG says
+    game.load_save(13);
+    World& w = game.world();
+    auto run = [&](int frames) {
+        for (int i = 0; i < frames; ++i) game.update(kFrameUs);
+    };
+    auto tap = [&](std::uint8_t scancode, bool extended) {
+        game.key(scancode, extended, true, 0);
+        run(2);
+        game.key(scancode, extended, false, 0);
+        run(2);
+    };
+    run(10);
+    Item* weapon = w.get(w.active_weapon(1));
+    CHECK(weapon != nullptr);
+    if (!weapon) return;
+    weapon->shape = minigun::kWeapon;
+    weapon->quality = 200;
+    int lower = 0, least = 1000;
+    for (int d = 0; d < 16; ++d) {
+        const auto standing = game.minigun_art().carry_at(float(d), false);
+        const auto kneeling = game.minigun_art().carry_at(float(d), true);
+        lower += kneeling.y >= standing.y + 6;
+        least = std::min(least, kneeling.y - standing.y);
+    }
+    const auto kneels = [&] { return (w.npc_record(1)[npc::kFlags13] & 0x04) != 0; };
+    Surface8 screen(640, 480);
+    w.npc_record(1)[npc::kDirection] = 4;
+    do_anim(game.kernel(), w, game.animations(), 1, 4, kDirCurrent);
+    run(30);
+    game.render(screen);
+    const auto standing_tip = game.gun_tip();
+    tap(0x4C, false);  // keypad 5
+    run(60);
+    game.render(screen);
+    const auto kneeling_tip = game.gun_tip();
+    const char* shots = std::getenv("MINIGUN_SHOTS");
+    for (int d = 0; shots && kneels() && d < 16; ++d) {
+        char name[64];
+        std::snprintf(name, sizeof name, "kneel-%02d.png", w.npc_direction(1));
+        game.render(screen);
+        write_png(std::filesystem::path(shots) / name, screen, game.palette());
+        for (int i = 0; i < 12 && kneels(); ++i) tap(0x4D, true);  // right arrow
+        run(20);
+    }
+    std::printf("minigun kneeling: lower in %d directions of 16 (by %d px at least), muzzle %d -> %d, kneeling %d\n",
+                lower, least, standing_tip ? standing_tip->sy : -1, kneeling_tip ? kneeling_tip->sy : -1,
+                int(kneels()));
+    CHECK(lower == 16);
+    CHECK(standing_tip && kneeling_tip && kneeling_tip->sy >= standing_tip->sy + 6);
+}
+
 // Its barrels glow after a long burst: the heat climbs while it fires (to
 // kMaxHeat in under 12 s), still glows once the barrels stand still, and is
 // gone within about 11 s: orange pixels on the Silencer's minigun, then
@@ -10291,6 +10348,7 @@ int run_tests(int argc, char** argv) {
         test_minigun_art(data);
         test_minigun_fire(data);
         test_minigun_spin_and_kick(data);
+        test_minigun_kneeling(data);
         test_minigun_heat(data);
         test_minigun_belts(data);
         test_minigun_shop_and_cheat(data);
@@ -10583,6 +10641,7 @@ int run_tests(int argc, char** argv) {
     test_minigun_art(data);
     test_minigun_fire(data);
     test_minigun_spin_and_kick(data);
+    test_minigun_kneeling(data);
     test_minigun_heat(data);
     test_minigun_belts(data);
     test_minigun_shop_and_cheat(data);
