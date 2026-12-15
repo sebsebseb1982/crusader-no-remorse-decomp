@@ -145,6 +145,61 @@ void UpdatesQuestion::mouse_down(int x, int y) {
     }
 }
 
+// --- EditionQuestion
+
+// @orig none: port's first launch
+EditionQuestion::Rect EditionQuestion::button(bool original) const {
+    const int total = 2 * kButtonWidth + kButtonGap;
+    const int x0 = (kAskX0 + kAskX1 + 1 - total) / 2 + (original ? 0 : kButtonWidth + kButtonGap);
+    return {x0, kAskButtonY0, x0 + kButtonWidth - 1, kAskButtonY0 + kAskButtonHeight - 1};
+}
+
+// @orig none: port's first launch
+void EditionQuestion::draw(Surface8& screen) const {
+    draw_rounded_box(screen, kAskX0, kAskY0, kAskX1, kAskY1, 0, kFrame);
+    draw_rounded_box(screen, kAskX0 + 3, kAskY0 + 3, kAskX1 - 3, kAskY1 - 3, -1, kFrame);
+    const auto centred = [&](int y, const std::string& text, std::uint8_t tint) {
+        print_tinted(screen, *fonts_, kFont, (kAskX0 + kAskX1 + 1 - text_width(*fonts_, kFont, text)) / 2, y, text,
+                     tint);
+    };
+    centred(kAskTitleY, tr("CHOOSE YOUR GAME"), kGreen);
+    centred(kAskLineY, tr("ORIGINAL: NO ENHANCEMENTS"), kDimGreen);
+    centred(kAskLineY + kAskLineStep, tr("THEY CAN BE CHANGED IN OPTIONS"), kDimGreen);
+    for (const bool original : {true, false}) {
+        const Rect r = button(original);
+        draw_button(screen, *fonts_, kFont, r.x0, r.y0, r.x1, r.y1, original ? tr("ORIGINAL") : tr("ENHANCED"),
+                    original == original_focused_);
+    }
+}
+
+// @orig none: port's first launch
+void EditionQuestion::key(std::uint16_t code) {
+    if (result_) return;
+    switch (code) {
+    case gump_key::kLeft:
+    case gump_key::kRight:
+    case gump_key::kUp:
+    case gump_key::kDown:
+    case '4':
+    case '6':
+    case '8':
+    case '2': original_focused_ = !original_focused_; break;
+    case gump_key::kEnter: result_ = original_focused_; break;
+    default: break;
+    }
+}
+
+// @orig none: port's first launch
+void EditionQuestion::mouse_down(int x, int y) {
+    if (result_) return;
+    for (const bool original : {true, false}) {
+        if (button(original).contains(x, y)) {
+            original_focused_ = original;
+            result_ = original;
+        }
+    }
+}
+
 // --- SeedScreen
 
 // @orig none: Crusader: No Limit's seed (port addition)

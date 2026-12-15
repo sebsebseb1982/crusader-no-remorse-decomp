@@ -104,7 +104,10 @@ MainMenu::MainMenu(const Resources& res, Shared& shared, bool no_game)
     }
     const int x = kNoLimitCentreX - no_limit_label_.width() / 2;
     no_limit_button_ = {x, kNoLimitTop, x + no_limit_label_.width() - 1, kNoLimitTop + no_limit_label_.height() - 1};
-    if (res_.online && res_.fonts && res_.online->ask()) question_ = std::make_unique<UpdatesQuestion>(*res_.fonts);
+    // Port addition: at the first launch, which game first; then the online
+    // question.
+    if (res_.choose_edition && res_.fonts) edition_ = std::make_unique<EditionQuestion>(*res_.fonts);
+    else if (res_.online && res_.fonts && res_.online->ask()) question_ = std::make_unique<UpdatesQuestion>(*res_.fonts);
     if ((*selected_ == kNews && !has_news()) || (*selected_ == kUpdate && !has_update())) select(kOptions);
 }
 
@@ -118,7 +121,7 @@ MainMenu::Rect MainMenu::news_button() const {
 
 // @orig none: port's online news
 bool MainMenu::has_update() const {
-    return res_.online && res_.fonts && !question_ && !res_.online->new_version().empty();
+    return res_.online && res_.fonts && !question_ && !edition_ && !res_.online->new_version().empty();
 }
 
 // @orig none: port's online news; left of the news button, or in its place.
@@ -257,6 +260,7 @@ void MainMenu::draw(Surface8& screen) const {
     draw_version(screen, kVersionY0 + kVersionLineHeight, res_.data_version);
     if (res_.online) draw_online(screen);  // port addition
     if (question_) question_->draw(screen);
+    if (edition_) edition_->draw(screen);
     if (update_) update_->draw(screen);
     if (seed_) seed_->draw(screen);
 }
@@ -264,7 +268,12 @@ void MainMenu::draw(Surface8& screen) const {
 // @orig 13D0:06CD
 void MainMenu::key(std::uint16_t code) {
     if (result_) return;
-    // Port addition: the online question, the news.
+    // Port addition: the first launch's question, the online question, the news.
+    if (edition_) {
+        edition_->key(code);
+        after_edition();
+        return;
+    }
     if (question_) {
         question_->key(code);
         if (const auto answer = question_->result()) {
@@ -373,7 +382,13 @@ void MainMenu::key(std::uint16_t code) {
 // @orig 1310:001D
 void MainMenu::mouse_down(int x, int y) {
     if (credits_) return;  // the mouse driver is shut down
-    // Port addition: the online question, the news, the update.
+    // Port addition: the first launch's question, the online question, the
+    // news, the update.
+    if (edition_) {
+        edition_->mouse_down(x, y);
+        after_edition();
+        return;
+    }
     if (question_) {
         question_->mouse_down(x, y);
         if (const auto answer = question_->result()) {
@@ -421,9 +436,18 @@ void MainMenu::mouse_down(int x, int y) {
     }
 }
 
+// @orig none: port's first launch
+void MainMenu::after_edition() {
+    const auto original = edition_->original();
+    if (!original) return;
+    edition_.reset();
+    res_.choose_edition(*original);
+    if (res_.online && res_.fonts && res_.online->ask()) question_ = std::make_unique<UpdatesQuestion>(*res_.fonts);
+}
+
 // @orig 1310:0151
 void MainMenu::mouse_move(int x, int y) {
-    if (question_ || news_ || update_ || seed_) return;  // port addition
+    if (question_ || edition_ || news_ || update_ || seed_) return;  // port addition
     if (options_) {
         options_->mouse_move(x, y);
         return;
@@ -440,7 +464,7 @@ void MainMenu::mouse_move(int x, int y) {
 
 // @orig 1310:001D
 void MainMenu::mouse_up(int x, int y) {
-    if (question_ || news_ || update_ || seed_) return;  // port addition
+    if (question_ || edition_ || news_ || update_ || seed_) return;  // port addition
     if (options_) {
         options_->mouse_up(x, y);
         after_sub_screen();

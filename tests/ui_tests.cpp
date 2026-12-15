@@ -9,6 +9,7 @@
 #include "engine/ui/christmas_hat.hpp"
 #include "engine/ui/enhancements_screen.hpp"
 #include "engine/ui/keypad_gump.hpp"
+#include "engine/ui/news_screen.hpp"
 #include "engine/ui/gump_keys.hpp"
 #include "engine/world/render.hpp"
 
@@ -539,6 +540,32 @@ void test_widescreen_option() {
     EnhancementsScreen::set_widescreen_option(false);
 }
 
+// Port addition: the first launch's question (EditionQuestion): ENHANCED
+// focused, left / right move, Enter answers, Escape does nothing; a press on
+// a button answers it.
+void test_edition_question() {
+    FontSet fonts;
+    EditionQuestion q(fonts);
+    CHECK(!q.original_focused() && !q.original());
+    q.key(gump_key::kEscape);
+    CHECK(!q.original());
+    q.key(gump_key::kLeft);
+    CHECK(q.original_focused());
+    q.key(gump_key::kRight);
+    CHECK(!q.original_focused());
+    q.key(gump_key::kEnter);
+    CHECK(q.original() && !*q.original());
+    q.key(gump_key::kLeft);  // answered: nothing changes
+    CHECK(!q.original_focused() && !*q.original());
+    EditionQuestion m(fonts);
+    const EditionQuestion::Rect left = m.button(true), right = m.button(false);
+    CHECK(left.x1 < right.x0 && left.y0 == right.y0);
+    m.mouse_down(right.x1 + 5, right.y0 + 5);
+    CHECK(!m.original());
+    m.mouse_down(left.x0 + 5, left.y0 + 5);
+    CHECK(m.original() && *m.original());
+}
+
 int main() {
     set_languages_dir(CRUSADER_LANGUAGES_DIR);  // the French texts (languages/fr/port.txt)
     test_keypad_digit_spacing();
@@ -548,6 +575,7 @@ int main() {
     test_no_regret();
     test_christmas_hat();
     test_widescreen_option();
+    test_edition_question();
     if (failures == 0) std::printf("all ui checks passed\n");
     return failures == 0 ? 0 : 1;
 }

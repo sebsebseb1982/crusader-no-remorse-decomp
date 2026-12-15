@@ -617,6 +617,9 @@ int main(int argc, char** argv) {
         if (!voxel_model.empty()) game.load_voxel_silencer(voxel_model);
         game.allow_voxel_generation();
         game.set_port_version(port_version);
+        // Port addition: at the first launch, the main menu asks which game
+        // to play, original or enhanced.
+        game.enable_edition_choice();
         // The online news and update notice (port addition): in play, from
         // the network once the player agreed; --online-from reads files.
         if (!online_from.empty()) {

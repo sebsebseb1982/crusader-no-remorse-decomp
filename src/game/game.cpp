@@ -1828,6 +1828,16 @@ struct Game::OnlineState {
     std::optional<std::string> release, news;
 };
 
+// The first launch's choice (EditionQuestion): the original game is every
+// enhancement off, the bindings kept; the enhanced one keeps the fresh
+// install's settings. Written at once, so it is asked only once.
+// @orig none: port's first launch
+void Game::choose_edition(bool original) {
+    if (original) config_ = config_.without_enhancements();
+    edition_pending_ = false;
+    save_config();
+}
+
 // @orig none: port's online news
 void Game::enable_online(UrlFetch fetch, std::function<void(const std::string&)> open_url, bool synchronous) {
     online_fetch_ = std::move(fetch);
@@ -2216,7 +2226,9 @@ void Game::open_menu(bool no_game) {
                             auto_save_name_function(),
                             christmas_ && (!audio_ || audio_->music.christmas_allowed()),
                             true,
-                            online_fetch_ ? &online_menu_ : nullptr},
+                            online_fetch_ ? &online_menu_ : nullptr,
+                            edition_pending_ ? std::function<void(bool)>([this](bool original) { choose_edition(original); })
+                                             : std::function<void(bool)>()},
         menu_shared_, no_game);
     auto p = std::make_unique<ModalProcess>();
     menu_process_ = p.get();

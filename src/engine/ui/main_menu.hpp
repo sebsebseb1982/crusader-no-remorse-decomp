@@ -143,6 +143,9 @@ public:
         // Port addition: the online question, update notice and news; null
         // for none of them.
         MenuOnline* online = nullptr;
+        // Port addition: set at the first launch only (EditionQuestion):
+        // called with the player's choice, true for the original game.
+        std::function<void(bool original)> choose_edition;
     };
     MainMenu(const Resources& res, Shared& shared, bool no_game);
 
@@ -194,6 +197,7 @@ public:
     // Port addition: the news button is shown (there are news).
     bool has_news() const { return res_.online && !res_.online->news().empty(); }
     const UpdatesQuestion* updates_question() const { return question_.get(); }
+    const EditionQuestion* edition_question() const { return edition_.get(); }
     const NewsScreen* news_screen() const { return news_.get(); }
     const UpdateDialog* update_dialog() const { return update_.get(); }
     // Port addition: the update button is shown (a newer release is known).
@@ -233,6 +237,9 @@ private:
     // A key for the update and news buttons or their neighbours; true when used.
     bool online_key(std::uint16_t code);
     std::unique_ptr<UpdatesQuestion> question_;
+    std::unique_ptr<EditionQuestion> edition_;
+    // The edition answered: the online question, if it has to be asked.
+    void after_edition();
     std::unique_ptr<NewsScreen> news_;
     std::unique_ptr<UpdateDialog> update_;
     Rect news_button() const;

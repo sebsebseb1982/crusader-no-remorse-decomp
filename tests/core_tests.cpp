@@ -313,6 +313,11 @@ void check_config() {
               "config fresh install defaults");
         check(f.language.empty() && f.check_updates == -1 && f.native_resolution && f.autosave,
               "config fresh install: AUTO language, the online question still asked");
+        // Marked, for the first launch's question; no longer once written,
+        // whichever game the player chose.
+        check(f.fresh_install() && !GameConfig::parse(f.text()).fresh_install() &&
+                  !GameConfig::parse(f.without_enhancements().text()).fresh_install(),
+              "config fresh install marked until written");
     }
     // "debris" gathers "glassdebris" and "scenerydebris": a file written
     // before gets it on when either was, and loses them once written again.

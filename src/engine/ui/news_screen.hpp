@@ -31,6 +31,17 @@
 // arrows shown at the top and bottom of the text when it does not fit scroll
 // a page. The main menu marks the news read once it closes.
 //
+// EditionQuestion: at the first launch (a fresh install's CRUSADER.CFG,
+// Game::enable_edition_choice), before the online question, the main menu
+// asks in the question's look which game to play: "CHOOSE YOUR GAME",
+// "ORIGINAL: NO ENHANCEMENTS" / "THEY CAN BE CHANGED IN OPTIONS", then
+// "ORIGINAL" and "ENHANCED" side by side (ENHANCED focused). Left / right
+// (up / down, '4' / '6' too) move the focus, Enter answers; a mouse press on a
+// button answers it. Escape does nothing: the player has to choose. The
+// original game is every enhancement off (GameConfig::without_enhancements),
+// the bindings of the keyboard and the controller kept; the enhanced one, the
+// fresh install's settings.
+//
 // SeedScreen: Crusader: No Limit's seed (milestone 7), opened by the main
 // menu once the difficulty is chosen for a No Limit mission, in the
 // question's look: "MISSION SEED", "SAME SEED, SAME MISSION", the seed as
@@ -107,6 +118,32 @@ public:
 private:
     const FontSet* fonts_;
     bool yes_focused_ = true;
+    std::optional<bool> result_;
+};
+
+class EditionQuestion {
+public:
+    static constexpr int kFont = 14;
+    struct Rect {
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // inclusive
+        bool contains(int x, int y) const { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
+    };
+    explicit EditionQuestion(const FontSet& fonts) : fonts_(&fonts) {}
+
+    // Over what the screen holds.
+    void draw(Surface8& screen) const;
+    void key(std::uint16_t code);
+    void mouse_down(int x, int y);
+
+    // Set once answered: true for the original game.
+    std::optional<bool> original() const { return result_; }
+    bool original_focused() const { return original_focused_; }
+    Rect button(bool original) const;
+    static constexpr int kButtonWidth = 180, kButtonGap = 20;
+
+private:
+    const FontSet* fonts_;
+    bool original_focused_ = false;
     std::optional<bool> result_;
 };
 

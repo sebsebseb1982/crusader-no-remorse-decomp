@@ -1437,6 +1437,10 @@ void test_menu_texts_fit(const std::filesystem::path& data) {
                                  "SAME SEED, SAME MISSION"})
             fits("question line", UpdatesQuestion::kFont, tr(line), ask_room);
         fits("seed line", SeedScreen::kFont, std::string(tr("SEED")) + ": " + tr("RANDOM"), ask_room);
+        for (const char* line : {"CHOOSE YOUR GAME", "ORIGINAL: NO ENHANCEMENTS", "THEY CAN BE CHANGED IN OPTIONS"})
+            fits("edition line", EditionQuestion::kFont, tr(line), ask_room);
+        for (const char* label : {"ORIGINAL", "ENHANCED"})
+            fits("edition button", EditionQuestion::kFont, tr(label), EditionQuestion::kButtonWidth - 2 * 8);
         const UpdatesQuestion::Rect yes = question.button(true);
         for (const char* label : {"YES", "NO"}) fits("question button", UpdatesQuestion::kFont, tr(label), yes.x1 - yes.x0 + 1 - 2 * 8);
         const SeedScreen seed(fonts);
@@ -1524,6 +1528,70 @@ void test_online_texts_fit(const std::filesystem::path& data) {
         }
     }
     select_language("");
+}
+
+// Port addition: at the first launch (a fresh install's CRUSADER.CFG), the
+// main menu asks which game to play before the online question
+// (EditionQuestion); the original is every enhancement off, the bindings
+// kept. Only when the program asks for it (enable_edition_choice).
+void test_edition_choice(const std::filesystem::path& data) {
+    {
+        // The original game, picked with the keys.
+        Game game(data, test_saves(data));
+        game.config() = GameConfig::parse("");  // a fresh install
+        game.config().pad.buttons[0] = 5;       // a binding of the player's
+        CHECK(game.config().fresh_install() && game.config().lighting && game.config().follow_player);
+        game.load_save(1);
+        press(game, 0x01, false, 0x1B);
+        const MainMenu* m = game.menu();
+        CHECK(m && !m->edition_question());  // not asked without the program
+        press(game, 0x01, false, 0x1B);
+        game.enable_edition_choice();
+        CHECK(game.edition_pending());
+        press(game, 0x01, false, 0x1B);
+        m = game.menu();
+        CHECK(m && m->edition_question() && !m->edition_question()->original_focused() && !m->updates_question());
+        if (!m || !m->edition_question()) return;
+        if (const char* shots = std::getenv("TRAIL_SHOTS")) {
+            Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+            game.render(screen);
+            write_png(std::filesystem::path(shots) / "menu-edition-question.png", screen, game.palette());
+        }
+        press(game, 0x01, false, 0x1B);  // Escape: still asked
+        CHECK(game.menu() == m && m->edition_question());
+        press(game, 0x4B, true);  // left: ORIGINAL
+        CHECK(m->edition_question()->original_focused());
+        press(game, 0x1C, false, 0x0D);
+        const GameConfig& c = game.config();
+        CHECK(!m->edition_question() && !game.edition_pending());
+        CHECK(!c.lighting && !c.follow_player && !c.directional_move && !c.debris && !c.minigun && !c.remains_loot &&
+              !c.fix_original_bugs && !c.native_resolution && !c.autosave);
+        CHECK(c.pad.buttons[0] == 5);
+        // Not asked again.
+        press(game, 0x01, false, 0x1B);
+        press(game, 0x01, false, 0x1B);
+        CHECK(game.menu() && !game.menu()->edition_question());
+    }
+    {
+        // The enhanced game, picked with the mouse: the settings stay, then
+        // the online question.
+        Game game(data, test_saves(data));
+        game.config() = GameConfig::parse("");
+        game.config().check_updates = game.config().check_news = -1;
+        game.enable_online([](const std::string&) -> std::optional<std::string> { return std::nullopt; },
+                           [](const std::string&) {}, true);
+        game.enable_edition_choice();
+        game.load_save(1);
+        press(game, 0x01, false, 0x1B);
+        const MainMenu* m = game.menu();
+        CHECK(m && m->edition_question() && !m->updates_question());
+        if (!m || !m->edition_question()) return;
+        const EditionQuestion::Rect r = m->edition_question()->button(false);
+        game.mouse_button(true, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);
+        game.mouse_button(false, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);
+        CHECK(!m->edition_question() && m->updates_question() && !game.edition_pending());
+        CHECK(game.config().lighting && game.config().follow_player && game.config().debris);
+    }
 }
 
 // Port addition (GitHub issue #36): the main menu's online question, update
@@ -10934,6 +11002,7 @@ int run_tests(int argc, char** argv) {
         test_self_update_menu(data);
         test_online_texts_fit(data);
         test_menu_texts_fit(data);
+        test_edition_choice(data);
         return failures ? 1 : 0;
     }
     test_load_and_run(data);
@@ -11026,6 +11095,7 @@ int run_tests(int argc, char** argv) {
     test_self_update_menu(data);
     test_online_texts_fit(data);
     test_menu_texts_fit(data);
+    test_edition_choice(data);
     test_weasel(data);
     test_weasel_native_view(data);
     test_destroyed_clip_leaves_its_slot(data);

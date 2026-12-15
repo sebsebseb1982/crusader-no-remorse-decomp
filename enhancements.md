@@ -962,6 +962,15 @@ The original No Remorse has no Christmas mode; No Regret plays Christmas music f
 - `--christmas` on the command line makes it Christmas whatever the date (the option still applies).
 - Outside these dates the menu, the rockets, the desks and the floors are the original's.
 
+### 12b2. Original or enhanced game, at the first launch
+
+**Files:** `src/engine/ui/news_screen.*` (EditionQuestion), `src/engine/ui/main_menu.*`, `src/game/game.cpp` (choose_edition), `src/core/game_config.*` (fresh_install)
+
+The first time the main menu opens (a `CRUSADER.CFG` without any key of the Enhancements screen: a fresh install, or the original game's file), before the online question, a window asks which game to play: CHOOSE YOUR GAME / CHOISISSEZ VOTRE JEU, "ORIGINAL: NO ENHANCEMENTS" / "THEY CAN BE CHANGED IN OPTIONS", then ORIGINAL / ORIGINAL and ENHANCED / AMELIORE (focused).
+- **ORIGINAL**: every enhancement off, as F3 shows the game (the same list), saved as the settings; the keyboard and controller bindings, the language and the online answers are kept.
+- **ENHANCED**: the fresh install's settings (section 16) stay.
+- Left / right move between the two, Enter answers, a click answers too; Escape does nothing. The choice is written at once, so the window does not come back; each enhancement can then be changed in Options, +.
+
 ### 12c. Update notice and news
 
 **Files:** `src/core/news.*`, `src/platform/http_get.*`, `src/engine/ui/news_screen.*`, `src/engine/ui/main_menu.*`, `news.json` (GitHub issue #36)
@@ -1090,7 +1099,7 @@ The original reads much of its data from the CD and needs it in the drive. The p
 - Only the lines of known keys are replaced. Other lines (sound card, CD drive, mouse buttons…) are **kept, in their order**.
 - `\r\n` line endings, as the installer writes them.
 - Missing or unreadable file: the defaults of the original data segment (or the US installer defaults, see section 13).
-- **Fresh install**: a file without any key of the Enhancements screen (the original game's file, or none) starts with the settings the port's author plays with: `followplayer`, `directionalmove`, `directionalaim`, `smoothscaling`, `togglerun`, `impactmarks`, `bloodmarks`, `casings`, `barrelleaks`, `debris`, `lighting`, `remainsloot`, `fixoriginalbugs` switched on, `flashlight` off and `viewzoom` x2. The language stays AUTO and the main menu still asks before going online. These keys are then always written (`false` included), so a file the port wrote keeps what the player switched off; in a file written before (when they were written only when set) a missing key still means off.
+- **Fresh install**: a file without any key of the Enhancements screen (the original game's file, or none) starts with the settings the port's author plays with: `followplayer`, `directionalmove`, `directionalaim`, `smoothscaling`, `togglerun`, `impactmarks`, `bloodmarks`, `casings`, `barrelleaks`, `debris`, `lighting`, `remainsloot`, `fixoriginalbugs` switched on, `flashlight` off and `viewzoom` x2. The language stays AUTO and the main menu still asks before going online, after asking whether to play the original or the enhanced game (section 12b2). These keys are then always written (`false` included), so a file the port wrote keeps what the player switched off; in a file written before (when they were written only when set) a missing key still means off.
 
 **Added keys** (written only when they differ from the default, so the file stays compatible with the original; the fresh install's ones always):
 

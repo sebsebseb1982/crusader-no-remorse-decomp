@@ -229,7 +229,10 @@ GameConfig GameConfig::parse(std::string_view text) {
     c.debris = debris ? *debris : glass_debris.value_or(false) || scenery_debris.value_or(false);
     // Before "checknews", "checkupdates" answered for the news too.
     if (!news_key) c.check_news = c.check_updates;
-    if (!enhancements) c.set_fresh_install_defaults();
+    if (!enhancements) {
+        c.set_fresh_install_defaults();
+        c.fresh_install_ = true;
+    }
     return c;
 }
 

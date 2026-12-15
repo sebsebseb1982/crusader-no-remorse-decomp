@@ -430,6 +430,13 @@ public:
     // fetched at once; until the player has said, the main menu asks.
     using UrlFetch = std::function<std::optional<std::string>(const std::string& url)>;
     void enable_online(UrlFetch fetch, std::function<void(const std::string&)> open_url, bool synchronous = false);
+    // Port addition: at the first launch (CRUSADER.CFG without any key of
+    // the enhancements window, GameConfig::fresh_install), the main menu
+    // asks which game to play, original or enhanced (EditionQuestion), until
+    // the player answers. Set by the program only: tests and tools are not
+    // asked.
+    void enable_edition_choice() { edition_pending_ = config_.fresh_install(); }
+    bool edition_pending() const { return edition_pending_; }
     // Port addition (core/self_update.hpp): the newer version can be installed
     // by the game itself, from the main menu when no game is running: the
     // update button then opens the UpdateDialog. `hooks` give the network,
@@ -667,6 +674,7 @@ private:
     bool weasel_movie_ = false;
     bool auto_save_names_ = false;     // set_auto_save_names
     bool christmas_ = false;           // set_christmas
+    bool edition_pending_ = false;     // enable_edition_choice
     bool weasel_intro_played_ = false;  // DS:5ECF
     bool restoring_fast_area_ = false;  // load_save_file rebuilds the saved fast area
     // The game process's pass count (type 0x245, +0x40 / +0x44) and its value
@@ -701,6 +709,7 @@ private:
     };
     struct OnlineState;
     void start_online_check();
+    void choose_edition(bool original);
     // What the check brought, once it has ended; the news selected again
     // when the language changes.
     void poll_online();
