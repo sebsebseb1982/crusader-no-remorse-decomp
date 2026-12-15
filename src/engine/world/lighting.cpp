@@ -2235,7 +2235,9 @@ std::uint32_t WorldLighting::pack(const Vec3& c) const {
 
 // @orig none: port lighting
 bool WorldLighting::shade(const World& world, const Surface8& screen, const Palette& palette,
-                          const LightingOptions& opt, std::vector<PointLight> extra, std::uint32_t* argb) {
+                          const LightingOptions& opt, std::vector<PointLight> extra, std::uint32_t* argb,
+                          bool overlap) {
+    submitted_ = false;
     if (!captured() || screen.width != width_ || screen.height != height_) return false;
     const Clock::time_point t0 = Clock::now();
     quality_ = lighting_quality_params(opt.quality);
@@ -2266,7 +2268,7 @@ bool WorldLighting::shade(const World& world, const Surface8& screen, const Pale
     times_.prepare = times_.cpu = 0;
     times_.gpu = {};
     times_.max_tile_lights = 0;
-    used_gpu_ = gpu_ && !opt.show_normals && shade_gpu(screen, opt, argb);
+    used_gpu_ = gpu_ && !opt.show_normals && shade_gpu(screen, opt, argb, overlap);
     if (!used_gpu_) {
         times_.gpu = {};
         const Clock::time_point t1 = Clock::now();
@@ -2277,7 +2279,7 @@ bool WorldLighting::shade(const World& world, const Surface8& screen, const Pale
     times_.lights = lights_.size();
     times_.boxes = boxes_.size();
     times_.puffs = puff_now_.size();
-    lit_.assign(argb, argb + static_cast<std::size_t>(width_) * height_);
+    if (!submitted_) lit_.assign(argb, argb + static_cast<std::size_t>(width_) * height_);
     return true;
 }
 
@@ -2531,7 +2533,8 @@ void WorldLighting::atlas_place(const Decoded& d, LitFrame& frame) {
 
 // The frame for the GPU: per pixel codes, items, lights, occluders, puffs.
 // @orig none: port lighting (GPU)
-bool WorldLighting::shade_gpu(const Surface8& screen, const LightingOptions& opt, std::uint32_t* argb) {
+bool WorldLighting::shade_gpu(const Surface8& screen, const LightingOptions& opt, std::uint32_t* argb,
+                              bool overlap) {
     if (list_.size() >= LitFrame::kMaxItems) return false;
     const Clock::time_point t0 = Clock::now();
     LitFrame& f = frame_;
@@ -2666,7 +2669,9 @@ bool WorldLighting::shade_gpu(const Surface8& screen, const LightingOptions& opt
     }
     times_.prepare = ms_since(t0);
     times_.max_tile_lights = f.max_tile_lights;
-    const bool shaded = gpu_->shade(f, argb);
+    // Overlapped: handed over (the picture comes later); else waited for.
+    submitted_ = overlap && gpu_->submit(f);
+    const bool shaded = submitted_ || gpu_->shade(f, argb);
     times_.gpu = gpu_->last_times();
     if (!shaded) {
         atlas_reset_ = true;  // the GPU may have lost it

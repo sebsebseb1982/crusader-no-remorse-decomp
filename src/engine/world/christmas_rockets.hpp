@@ -125,6 +125,11 @@ public:
     // is drawn.
     void draw(std::uint32_t* argb, int width, int height, int view_left, int view_top,
               const std::uint8_t* world_layer, const std::uint8_t* final_layer) const;
+    // draw, of `bursts` and `glitter` (kept to be drawn later: the lit
+    // picture of a frame comes back from the GPU while the next one is made).
+    static void draw(const std::vector<Burst>& bursts, const std::vector<Glitter>& glitter, std::uint32_t* argb,
+                     int width, int height, int view_left, int view_top, const std::uint8_t* world_layer,
+                     const std::uint8_t* final_layer);
     // The light of the bursts, for the 3D lighting.
     std::vector<PointLight> lights() const;
 

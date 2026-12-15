@@ -28,6 +28,12 @@ using GLsizei = int;
 using GLchar = char;
 using GLfloat = float;
 using GLubyte = unsigned char;
+using GLbitfield = unsigned int;
+using GLsizeiptr = std::ptrdiff_t;
+using GLintptr = std::ptrdiff_t;
+using GLuint64 = std::uint64_t;
+using GLboolean = unsigned char;
+using GLsync = struct __GLsync*;
 
 // The constants used (OpenGL 3.3 / ES 3.0 values).
 constexpr GLenum kTexture2D = 0x0DE1, kTextureMinFilter = 0x2801, kTextureMagFilter = 0x2800, kNearest = 0x2600;
@@ -41,6 +47,10 @@ constexpr GLenum kCompileStatus = 0x8B81, kLinkStatus = 0x8B82, kInfoLogLength =
 constexpr GLenum kFramebuffer = 0x8D40, kColorAttachment0 = 0x8CE0, kFramebufferComplete = 0x8CD5;
 constexpr GLenum kTriangles = 0x0004, kVersion = 0x1F02, kRenderer = 0x1F01;
 constexpr GLenum kRgba32ui = 0x8D70, kRgbaInteger = 0x8D99, kUnsignedInt = 0x1405;
+// The picture read back without waiting (submit / collect).
+constexpr GLenum kPixelPackBuffer = 0x88EB, kStreamRead = 0x88E1, kMapReadBit = 0x0001;
+constexpr GLenum kSyncGpuCommandsComplete = 0x9117, kSyncFlushCommandsBit = 0x0001;
+constexpr GLenum kAlreadySignaled = 0x911A, kConditionSatisfied = 0x911C, kTimeoutExpired = 0x911B;
 
 // The data textures are 1024 texels wide.
 constexpr int kDataWidth = 1024;
@@ -710,6 +720,16 @@ struct GlLighting::Impl {
     X(void, DrawArrays, (GLenum, GLint, GLsizei))                                                                   \
     X(void, ReadPixels, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*))                                    \
     X(void, Finish, ())                                                                                             \
+    X(void, Flush, ())                                                                                              \
+    X(void, GenBuffers, (GLsizei, GLuint*))                                                                         \
+    X(void, DeleteBuffers, (GLsizei, const GLuint*))                                                                \
+    X(void, BindBuffer, (GLenum, GLuint))                                                                           \
+    X(void, BufferData, (GLenum, GLsizeiptr, const void*, GLenum))                                                  \
+    X(void*, MapBufferRange, (GLenum, GLintptr, GLsizeiptr, GLbitfield))                                            \
+    X(GLboolean, UnmapBuffer, (GLenum))                                                                             \
+    X(GLsync, FenceSync, (GLenum, GLbitfield))                                                                      \
+    X(GLenum, ClientWaitSync, (GLsync, GLbitfield, GLuint64))                                                       \
+    X(void, DeleteSync, (GLsync))                                                                                   \
     X(GLenum, GetError, ())                                                                                         \
     X(const GLubyte*, GetString, (GLenum))
 
@@ -740,6 +760,17 @@ struct GlLighting::Impl {
     GLuint vertex_shader = 0;
     std::vector<float> scratch;
     std::vector<std::int32_t> scratch_int;
+    // Overlapped shading (submit, collect): the frame in flight, read back
+    // into `pbo` behind `fence`; the picture of the one before it, read
+    // back already (when a frame is submitted, the one in flight is read
+    // back first), in `ready`.
+    GLuint pbo = 0;
+    std::size_t pbo_size = 0;
+    GLsync fence = nullptr;
+    std::size_t flight_pixels = 0;
+    bool has_ready = false, ready_ok = false;
+    std::vector<std::uint32_t> ready;
+    double wait_ms = 0, map_ms = 0;  // reading the frame in flight back
 
     // @orig none: port lighting (GPU)
     bool load(std::string* error) {
@@ -938,7 +969,39 @@ struct GlLighting::Impl {
         upload(unit, kR32i, kRedInteger, kInt, kDataWidth, alloc, scratch_int.data());
     }
 
+    // The frame in flight, waited for, read back into `ready`. The context current.
+    // @orig none: port lighting (GPU, overlapped)
+    void finish_flight() {
+        if (!fence) return;
+        const double freq = double(SDL_GetPerformanceFrequency());
+        const std::uint64_t t0 = SDL_GetPerformanceCounter();
+        GLenum status = kTimeoutExpired;
+        // A second at a time: a lost GPU fails the wait, it does not hang it.
+        for (int tries = 0; tries < 5 && status == kTimeoutExpired; ++tries)
+            status = ClientWaitSync(fence, kSyncFlushCommandsBit, 1'000'000'000ull);
+        DeleteSync(fence);
+        fence = nullptr;
+        const std::uint64_t t1 = SDL_GetPerformanceCounter();
+        ready_ok = false;
+        if (status == kAlreadySignaled || status == kConditionSatisfied) {
+            BindBuffer(kPixelPackBuffer, pbo);
+            const auto bytes = static_cast<GLsizeiptr>(flight_pixels * 4);
+            if (const void* p = MapBufferRange(kPixelPackBuffer, 0, bytes, kMapReadBit)) {
+                ready.resize(flight_pixels);
+                std::memcpy(ready.data(), p, flight_pixels * 4);
+                ready_ok = UnmapBuffer(kPixelPackBuffer) != 0;
+            }
+            BindBuffer(kPixelPackBuffer, 0);
+        }
+        has_ready = true;
+        wait_ms = 1000.0 * double(t1 - t0) / freq;
+        map_ms = 1000.0 * double(SDL_GetPerformanceCounter() - t1) / freq;
+    }
+
     void delete_gl_objects() {
+        if (fence && DeleteSync) DeleteSync(fence);
+        fence = nullptr;
+        if (pbo && DeleteBuffers) DeleteBuffers(1, &pbo);
         for (Program& p : programs)
             if (p.id && DeleteProgram) DeleteProgram(p.id);
         if (vertex_shader && DeleteShader) DeleteShader(vertex_shader);
@@ -1105,19 +1168,55 @@ GlLighting::~GlLighting() {
 // @orig none: port lighting (GPU)
 LightingGpu::Times GlLighting::last_times() const { return impl_->times; }
 
+// The context of the lighting made current for a scope (Android: the
+// renderer's given back at its end).
+#ifdef __ANDROID__
+#define CRU_GL_BIND(g)                                                                                             \
+    EglGuard guard;                                                                                                \
+    if (!guard.bind((g).egl_display, (g).egl_surface, (g).egl_context)) return false
+#else
+#define CRU_GL_BIND(g)                                                                                             \
+    if (SDL_GL_MakeCurrent((g).window, (g).context) != 0) return false
+#endif
+
 // @orig none: port lighting (GPU)
 bool GlLighting::shade(const LitFrame& f, std::uint32_t* argb) {
     Impl& g = *impl_;
     g.times = {};
     const double freq = double(SDL_GetPerformanceFrequency());
     const auto ms = [freq](std::uint64_t from, std::uint64_t to) { return 1000.0 * double(to - from) / freq; };
+    CRU_GL_BIND(g);
+    // A frame in flight is read back first (collect gives it).
+    g.finish_flight();
     const std::uint64_t t0 = SDL_GetPerformanceCounter();
-#ifdef __ANDROID__
-    EglGuard guard;
-    if (!guard.bind(g.egl_display, g.egl_surface, g.egl_context)) return false;
-#else
-    if (SDL_GL_MakeCurrent(g.window, g.context) != 0) return false;
+    if (!draw(f)) return false;
+    const std::uint64_t t1 = SDL_GetPerformanceCounter();
+#ifndef __ANDROID__
+    // Waited for here, so that the reading back that follows is timed alone
+    // (it would wait for the shaders anyway).
+    g.Finish();
+    const std::uint64_t t2 = SDL_GetPerformanceCounter();
 #endif
+    // Rows come back from the bottom of the framebuffer, which is the top of
+    // the picture (the shader takes gl_FragCoord.y as the row).
+    g.ReadPixels(0, 0, f.width, f.height, kRgba, kUnsignedByte, argb);
+    g.BindFramebuffer(kFramebuffer, 0);
+    const std::uint64_t t3 = SDL_GetPerformanceCounter();
+#ifdef __ANDROID__
+    // Without Finish(), ReadPixels syncs the shaders too: time draw + readback together.
+    g.times = {ms(t0, t1), ms(t1, t3), 0.0};
+#else
+    g.times = {ms(t0, t1), ms(t1, t2), ms(t2, t3)};
+#endif
+    return g.GetError() == 0;
+}
+
+// The frame drawn into the output picture, without waiting for the GPU:
+// its upload and draw calls. The context current, the framebuffer bound
+// after.
+// @orig none: port lighting (GPU)
+bool GlLighting::draw(const LitFrame& f) {
+    Impl& g = *impl_;
     g.GetError();  // clear
     g.PixelStorei(kUnpackAlignment, 1);
     g.PixelStorei(kPackAlignment, 4);
@@ -1186,26 +1285,60 @@ bool GlLighting::shade(const LitFrame& f, std::uint32_t* argb) {
     g.set_uniforms(*picture, f, half_w, half_h);
     g.BindFramebuffer(kFramebuffer, g.fbo);
     g.Viewport(0, 0, f.width, f.height);
-    const std::uint64_t t1 = SDL_GetPerformanceCounter();
     g.DrawArrays(kTriangles, 0, 3);
-#ifndef __ANDROID__
-    // Waited for here, so that the reading back that follows is timed alone
-    // (it would wait for the shaders anyway).
-    g.Finish();
-    const std::uint64_t t2 = SDL_GetPerformanceCounter();
-#endif
-    // Rows come back from the bottom of the framebuffer, which is the top of
-    // the picture (the shader takes gl_FragCoord.y as the row).
-    g.ReadPixels(0, 0, f.width, f.height, kRgba, kUnsignedByte, argb);
+    return true;
+}
+
+// Port addition (overlapped lighting): the frame drawn, its picture read
+// back into a pixel buffer behind a fence; the processor goes on. The
+// times: handing it over, then waiting for the frame before it and
+// reading that back (the GPU's own time is hidden when all goes well).
+// @orig none: port lighting (GPU, overlapped)
+bool GlLighting::submit(const LitFrame& f) {
+    Impl& g = *impl_;
+    g.times = {};
+    CRU_GL_BIND(g);
+    // One frame in flight: the one before is read back first.
+    g.wait_ms = g.map_ms = 0;
+    g.finish_flight();
+    const double freq = double(SDL_GetPerformanceFrequency());
+    const std::uint64_t t0 = SDL_GetPerformanceCounter();
+    if (!draw(f)) return false;
+    const std::size_t pixels = static_cast<std::size_t>(f.width) * f.height;
+    if (!g.pbo) g.GenBuffers(1, &g.pbo);
+    g.BindBuffer(kPixelPackBuffer, g.pbo);
+    if (g.pbo_size < pixels * 4) {
+        g.BufferData(kPixelPackBuffer, static_cast<GLsizeiptr>(pixels * 4), nullptr, kStreamRead);
+        g.pbo_size = pixels * 4;
+    }
+    // Rows from the bottom of the framebuffer, the top of the picture (shade).
+    g.ReadPixels(0, 0, f.width, f.height, kRgba, kUnsignedByte, nullptr);
+    g.BindBuffer(kPixelPackBuffer, 0);
     g.BindFramebuffer(kFramebuffer, 0);
-    const std::uint64_t t3 = SDL_GetPerformanceCounter();
-#ifdef __ANDROID__
-    // Without Finish(), ReadPixels syncs the shaders too: time draw + readback together.
-    g.times = {ms(t0, t1), ms(t1, t3), 0.0};
-#else
-    g.times = {ms(t0, t1), ms(t1, t2), ms(t2, t3)};
-#endif
-    return g.GetError() == 0;
+    g.fence = g.FenceSync(kSyncGpuCommandsComplete, 0);
+    g.Flush();  // started now, not at the wait
+    g.flight_pixels = pixels;
+    g.times = {1000.0 * double(SDL_GetPerformanceCounter() - t0) / freq, g.wait_ms, g.map_ms};
+    if (g.GetError() != 0 || !g.fence) {
+        if (g.fence) g.DeleteSync(g.fence);
+        g.fence = nullptr;
+        return false;
+    }
+    return true;
+}
+
+// @orig none: port lighting (GPU, overlapped)
+bool GlLighting::collect(std::vector<std::uint32_t>& argb) {
+    Impl& g = *impl_;
+    if (!g.has_ready) {
+        if (!g.fence) return false;
+        CRU_GL_BIND(g);
+        g.finish_flight();
+    }
+    g.has_ready = false;
+    if (!g.ready_ok) return false;
+    argb.swap(g.ready);
+    return true;
 }
 
 }  // namespace crusader

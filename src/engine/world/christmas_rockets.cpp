@@ -493,12 +493,19 @@ void ChristmasRockets::clear(Audio* audio) {
 // @orig none: port addition (Christmas rockets)
 void ChristmasRockets::draw(std::uint32_t* argb, int width, int height, int view_left, int view_top,
                             const std::uint8_t* world_layer, const std::uint8_t* final_layer) const {
+    draw(bursts_, glitter_, argb, width, height, view_left, view_top, world_layer, final_layer);
+}
+
+// @orig none: port addition (Christmas rockets)
+void ChristmasRockets::draw(const std::vector<Burst>& bursts, const std::vector<Glitter>& glitter,
+                            std::uint32_t* argb, int width, int height, int view_left, int view_top,
+                            const std::uint8_t* world_layer, const std::uint8_t* final_layer) {
     if (!argb) return;
     const Canvas c{argb, width, height, world_layer, final_layer};
     // render.hpp: sx = (x - y) / 2, sy = (x + y) / 4 - z, usecode units.
     const auto sx = [&](double x, double y) { return (x - y) / 2 - view_left; };
     const auto sy = [&](double x, double y, double z) { return (x + y) / 4 - z - view_top; };
-    for (const Burst& b : bursts_) {
+    for (const Burst& b : bursts) {
         // The flash of the burst.
         if (b.age < 0.2) {
             const double f = 1 - b.age / 0.2;
@@ -529,7 +536,7 @@ void ChristmasRockets::draw(std::uint32_t* argb, int width, int height, int view
             c.glow(hx, hy, 0.8, 2.0, col, white, alpha);
         }
     }
-    for (const Glitter& g : glitter_) {
+    for (const Glitter& g : glitter) {
         const double f = 1 - g.age / kGlitterLife;
         const double x = sx(g.x, g.y), y = sy(g.x, g.y, g.z);
         const Vec3 gold{1.0f, 0.85f, 0.55f};

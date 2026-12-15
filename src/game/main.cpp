@@ -444,6 +444,7 @@ int main(int argc, char** argv) {
     bool classic = false;  // --classic: the original 640 x 480 view, stretched to the window
     bool lighting = false;  // --lighting: the 3D lighting on for this run (GameConfig::lighting)
     bool cpu_lighting = false;  // --cpu-lighting: the 3D lighting on the processor, not the GPU
+    bool sync_lighting = false;  // --sync-lighting: each frame's GPU lighting waited for (no overlap)
     bool perf = false;          // --perf: the performance overlay shown from the start (F11 switches it)
     bool original_view = false; // --original: the original game (F3 in play), for before / after pictures
     bool laurie = false;
@@ -509,6 +510,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--load") == 0 && i + 1 < argc) load_file = argv[++i], save_given = true;
         else if (std::strcmp(argv[i], "--lighting") == 0) lighting = true;
         else if (std::strcmp(argv[i], "--cpu-lighting") == 0) cpu_lighting = true;
+        else if (std::strcmp(argv[i], "--sync-lighting") == 0) sync_lighting = true;
         else if (std::strcmp(argv[i], "--perf") == 0) perf = true;
         else if (std::strcmp(argv[i], "--original") == 0) original_view = true;
         else if (std::strcmp(argv[i], "--use") == 0 && i + 1 < argc) use = std::stoi(argv[++i]);
@@ -924,6 +926,24 @@ int main(int argc, char** argv) {
         PerfOverlay overlay;
         PerfOverlay::Frame frame_times;
         const auto ms = [freq](std::uint64_t from, std::uint64_t to) { return 1000.0 * double(to - from) / freq; };
+        // Port addition (overlapped lighting): the frame whose lit picture
+        // the GPU is making, shown at the next one (once it is made and
+        // handed over): what goes over it, as it was then.
+        std::optional<FrameOverlays> in_flight;
+        std::vector<std::uint32_t> shown_argb;
+        const auto show_in_flight = [&] {
+            if (!in_flight) return;
+            const bool lit_ok = lighting_gpu && lighting_gpu->collect(shown_argb);
+            if (!lit_ok) game.lighting_gpu_failed();  // shown unlit, the atlas sent again
+            if (in_flight->draw(shown_argb, lit_ok) || lit_ok) {
+                presenter.present_argb(shown_argb.data(), in_flight->width, in_flight->height);
+            } else {
+                Surface8 unlit(in_flight->width, in_flight->height);
+                unlit.pixels.assign(in_flight->final_layer, in_flight->final_layer + unlit.pixels.size());
+                presenter.present(unlit, in_flight->palette);
+            }
+            in_flight.reset();
+        };
 #ifdef __ANDROID__
         bool ui_state_sent = false;
         bool last_in_play = false;
@@ -1119,16 +1139,28 @@ int main(int argc, char** argv) {
                 std::snprintf(size, sizeof size, "  view %dx%d in %dx%d", screen.width, screen.height, ow, oh);
                 presenter.set_title(diagnostics(game, stats, fps) + size);
             }
-            // Port addition (lighting option): the world lit in 3D, in true colour.
+            // Port addition (lighting option): the world lit in 3D, in true
+            // colour. On the GPU, overlapped: this frame is handed over, the
+            // one before it (lit meanwhile) shown, and the processor goes on
+            // with the next while the GPU lights this one (a frame later on
+            // the screen; --sync-lighting: each waited for).
             const std::uint64_t t_light = SDL_GetPerformanceCounter();
-            const bool lit_frame = game.render_lit(screen, lit);
-            // Port addition: the laser sight, in true colour over either.
-            bool argb_frame = game.render_laser(screen, lit, lit_frame) || lit_frame;
-            // Port addition: the Christmas fireworks, in true colour over either.
-            argb_frame = game.render_christmas(screen, lit, argb_frame) || argb_frame;
+            const bool lit_frame = game.render_lit(screen, lit, lighting_gpu && !sync_lighting);
+            // Port addition: the laser sight and the Christmas snow and
+            // fireworks, in true colour over either (FrameOverlays).
+            FrameOverlays overlays = game.frame_overlays(screen, lit_frame);
+            const bool submitted = lit_frame && game.lit_submitted();
             const std::uint64_t t_present = SDL_GetPerformanceCounter();
-            if (argb_frame) presenter.present_argb(lit.data(), screen.width, screen.height);
-            else presenter.present(screen, game.palette());
+            // The frame in flight first: the frames keep their order.
+            show_in_flight();
+            if (submitted) {
+                overlays.own();
+                in_flight = std::move(overlays);
+            } else if (overlays.draw(lit, lit_frame)) {
+                presenter.present_argb(lit.data(), screen.width, screen.height);
+            } else {
+                presenter.present(screen, game.palette());
+            }
             frame_times.light = ms(t_light, t_present);
             frame_times.present = ms(t_present, SDL_GetPerformanceCounter());
             frame_times.total = seconds * 1000.0;

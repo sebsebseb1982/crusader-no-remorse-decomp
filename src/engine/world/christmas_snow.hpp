@@ -110,6 +110,17 @@ public:
         double alpha;  // 0: gone
     };
     Place place(const Flake& f) const;
+    // A flake as draw shows it now: kept to be drawn later (the lit picture
+    // of a frame comes back from the GPU while the next one is made).
+    struct Shown {
+        Place place;
+        double ax, ay;  // where it lands
+        double radius, bright;
+    };
+    std::vector<Shown> shown() const;
+    // draw, of the flakes `shown`.
+    static void draw(const std::vector<Shown>& shown, std::uint32_t* argb, int width, int height, int view_left,
+                     int view_top, const std::uint8_t* world_layer, const std::uint8_t* final_layer);
     const std::vector<Flake>& flakes() const { return flakes_; }
     const std::vector<Track>& tracks() const { return tracks_; }
     bool active() const { return !flakes_.empty(); }

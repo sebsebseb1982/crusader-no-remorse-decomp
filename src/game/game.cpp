@@ -3184,7 +3184,7 @@ void Game::update_player_heading() {
 }
 
 // @orig none: port lighting
-bool Game::render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb) {
+bool Game::render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb, bool overlap) {
     if (!config_.lighting || original_view_ || !lighting_ || !lighting_->captured()) return false;
     argb.resize(screen.pixels.size());
     // Port addition: the fires of the leaking barrels' pools light the scene.
@@ -3225,84 +3225,113 @@ bool Game::render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb) 
             extra.push_back(l);
         }
     }
-    return lighting_->shade(*world_, screen, palette(), options, std::move(extra), argb.data());
+    return lighting_->shade(*world_, screen, palette(), options, std::move(extra), argb.data(), overlap);
+}
+
+// @orig none: port addition (laser sight, Christmas mode, overlapped lighting)
+FrameOverlays Game::frame_overlays(const Surface8& screen, bool lit) const {
+    FrameOverlays o;
+    o.width = screen.width;
+    o.height = screen.height;
+    o.final_layer = screen.pixels.data();
+    o.palette = palette();
+    if (!world_ || laser_world_layer_.size() != screen.pixels.size()) return o;
+    const GameState& s = world_->state;
+    o.view_left = s.view_left;
+    o.view_top = s.view_top;
+    o.world_layer = laser_world_layer_.data();
+    if (config_.laser_sight && !original_view_ && laser_sight_.visible()) {
+        o.laser = laser_sight_;
+        // The volumetric smoke the lighting just showed, where the beam
+        // crosses it (WorldLighting::smoke_over's density).
+        if (lit && lighting_ && config_.volumetric_smoke) {
+            const LaserSight::V3 &a = laser_sight_.from(), &b = laser_sight_.to();
+            const Vec3 la{float(a.x * 2), float(a.y * 2), float(a.z * kLightZScale)};
+            const Vec3 lb{float(b.x * 2), float(b.y * 2), float(b.z * kLightZScale)};
+            const Vec3 ab{lb.x - la.x, lb.y - la.y, lb.z - la.z};
+            const float ab2 = std::max(1.0f, ab.x * ab.x + ab.y * ab.y + ab.z * ab.z);
+            for (const PuffState& puff : lighting_->puffs_shown()) {
+                const Vec3 ac{puff.centre.x - la.x, puff.centre.y - la.y, puff.centre.z - la.z};
+                const float t = std::clamp((ac.x * ab.x + ac.y * ab.y + ac.z * ab.z) / ab2, 0.0f, 1.0f);
+                const float ex = ac.x - ab.x * t, ey = ac.y - ab.y * t, ez = ac.z - ab.z * t;
+                if (ex * ex + ey * ey + ez * ez < puff.radius * puff.radius) o.laser_puffs.push_back(puff);
+            }
+        }
+    }
+    const bool snow = christmas_on() && christmas_snow_.active();
+    if (christmas_rockets_.active() || snow) {
+        o.christmas = true;
+        if (snow) o.flakes = christmas_snow_.shown();
+        o.bursts = christmas_rockets_.bursts();
+        o.glitter = christmas_rockets_.glitter();
+    }
+    return o;
+}
+
+// @orig none: port addition (overlapped lighting)
+void FrameOverlays::own() {
+    const std::size_t n = static_cast<std::size_t>(width) * height;
+    if (world_layer) own_world_.assign(world_layer, world_layer + n), world_layer = own_world_.data();
+    if (final_layer) own_final_.assign(final_layer, final_layer + n), final_layer = own_final_.data();
+}
+
+// The final layer in true colour.
+// @orig none: port addition (laser sight, Christmas mode)
+void FrameOverlays::to_argb(std::vector<std::uint32_t>& argb) const {
+    const std::size_t n = static_cast<std::size_t>(width) * height;
+    argb.resize(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const Rgb& c = palette.colors[final_layer[i]];
+        argb[i] = 0xFF000000u | std::uint32_t{c.r} << 16 | std::uint32_t{c.g} << 8 | c.b;
+    }
+}
+
+// @orig none: port addition (laser sight)
+bool FrameOverlays::draw_laser(std::vector<std::uint32_t>& argb, bool lit) const {
+    if (!laser || !world_layer) return false;
+    if (!lit) to_argb(argb);
+    LaserSight::SmokeAt smoke;
+    if (!laser_puffs.empty()) {
+        smoke = [this](double x, double y, double z) {
+            const Vec3 p{float(x * 2), float(y * 2), float(z * kLightZScale)};
+            double sigma = 0;
+            for (const PuffState& puff : laser_puffs) {
+                const float dx = p.x - puff.centre.x, dy = p.y - puff.centre.y, dz = p.z - puff.centre.z;
+                const float dist = std::sqrt(dx * dx + dy * dy + dz * dz) / puff.radius;
+                if (dist >= 1) continue;
+                const float u = std::clamp((dist - 0.35f) / 0.65f, 0.0f, 1.0f);
+                const float shape = 1 - u * u * (3 - 2 * u);
+                const float noise =
+                    std::clamp((smoke_noise(p, puff.seed, puff.time, puff.feature) - 0.3f) * 1.8f, 0.0f, 1.0f);
+                sigma += puff.density * shape * noise;
+            }
+            return sigma;
+        };
+    }
+    laser->draw(argb.data(), width, height, view_left, view_top, world_layer, final_layer, smoke);
+    return true;
+}
+
+// @orig none: port addition (Christmas snow, rockets)
+bool FrameOverlays::draw_christmas(std::vector<std::uint32_t>& argb, bool ready) const {
+    if (!christmas || !world_layer) return false;
+    if (!ready) to_argb(argb);
+    // The snow falls, the fireworks burst over it.
+    if (!flakes.empty())
+        ChristmasSnow::draw(flakes, argb.data(), width, height, view_left, view_top, world_layer, final_layer);
+    ChristmasRockets::draw(bursts, glitter, argb.data(), width, height, view_left, view_top, world_layer,
+                           final_layer);
+    return true;
 }
 
 // @orig none: port addition (laser sight)
 bool Game::render_laser(const Surface8& screen, std::vector<std::uint32_t>& argb, bool lit) {
-    if (!config_.laser_sight || original_view_ || !world_ || !laser_sight_.visible() ||
-        laser_world_layer_.size() != screen.pixels.size())
-        return false;
-    if (!lit) {
-        const Palette& pal = palette();
-        argb.resize(screen.pixels.size());
-        for (std::size_t i = 0; i < screen.pixels.size(); ++i) {
-            const Rgb& c = pal.colors[screen.pixels[i]];
-            argb[i] = 0xFF000000u | std::uint32_t{c.r} << 16 | std::uint32_t{c.g} << 8 | c.b;
-        }
-    }
-    // The volumetric smoke the lighting just showed, where the beam crosses it
-    // (WorldLighting::smoke_over's density: the puff's shape times its noise).
-    LaserSight::SmokeAt smoke;
-    std::vector<PuffState> crossed;
-    if (lit && lighting_ && config_.volumetric_smoke) {
-        const LaserSight::V3 &a = laser_sight_.from(), &b = laser_sight_.to();
-        const Vec3 la{float(a.x * 2), float(a.y * 2), float(a.z * kLightZScale)};
-        const Vec3 lb{float(b.x * 2), float(b.y * 2), float(b.z * kLightZScale)};
-        const Vec3 ab{lb.x - la.x, lb.y - la.y, lb.z - la.z};
-        const float ab2 = std::max(1.0f, ab.x * ab.x + ab.y * ab.y + ab.z * ab.z);
-        for (const PuffState& puff : lighting_->puffs_shown()) {
-            const Vec3 ac{puff.centre.x - la.x, puff.centre.y - la.y, puff.centre.z - la.z};
-            const float t = std::clamp((ac.x * ab.x + ac.y * ab.y + ac.z * ab.z) / ab2, 0.0f, 1.0f);
-            const float ex = ac.x - ab.x * t, ey = ac.y - ab.y * t, ez = ac.z - ab.z * t;
-            if (ex * ex + ey * ey + ez * ez < puff.radius * puff.radius) crossed.push_back(puff);
-        }
-        if (!crossed.empty()) {
-            smoke = [&crossed](double x, double y, double z) {
-                const Vec3 p{float(x * 2), float(y * 2), float(z * kLightZScale)};
-                double sigma = 0;
-                for (const PuffState& puff : crossed) {
-                    const float dx = p.x - puff.centre.x, dy = p.y - puff.centre.y, dz = p.z - puff.centre.z;
-                    const float dist = std::sqrt(dx * dx + dy * dy + dz * dz) / puff.radius;
-                    if (dist >= 1) continue;
-                    const float u = std::clamp((dist - 0.35f) / 0.65f, 0.0f, 1.0f);
-                    const float shape = 1 - u * u * (3 - 2 * u);
-                    const float noise = std::clamp(
-                        (smoke_noise(p, puff.seed, puff.time, puff.feature) - 0.3f) * 1.8f, 0.0f, 1.0f);
-                    sigma += puff.density * shape * noise;
-                }
-                return sigma;
-            };
-        }
-    }
-    const GameState& s = world_->state;
-    laser_sight_.draw(argb.data(), screen.width, screen.height, s.view_left, s.view_top, laser_world_layer_.data(),
-                      screen.pixels.data(), smoke);
-    return true;
+    return frame_overlays(screen, lit).draw_laser(argb, lit);
 }
 
 // @orig none: port addition (Christmas rockets)
 bool Game::render_christmas(const Surface8& screen, std::vector<std::uint32_t>& argb, bool ready) {
-    const bool snow = christmas_on() && christmas_snow_.active();
-    if (!world_ || (!christmas_rockets_.active() && !snow) || laser_world_layer_.size() != screen.pixels.size())
-        return false;
-    if (!ready) {
-        const Palette& pal = palette();
-        argb.resize(screen.pixels.size());
-        for (std::size_t i = 0; i < screen.pixels.size(); ++i) {
-            const Rgb& c = pal.colors[screen.pixels[i]];
-            argb[i] = 0xFF000000u | std::uint32_t{c.r} << 16 | std::uint32_t{c.g} << 8 | c.b;
-        }
-    }
-    const GameState& s = world_->state;
-    // The snow falls, the fireworks burst over it.
-    if (snow) {
-        christmas_snow_.draw(argb.data(), screen.width, screen.height, s.view_left, s.view_top,
-                             laser_world_layer_.data(), screen.pixels.data());
-    }
-    christmas_rockets_.draw(argb.data(), screen.width, screen.height, s.view_left, s.view_top,
-                            laser_world_layer_.data(), screen.pixels.data());
-    return true;
+    return frame_overlays(screen, ready).draw_christmas(argb, ready);
 }
 
 // The muzzle of the player's weapon `weapon`, drawn with its anchor at (x, y)

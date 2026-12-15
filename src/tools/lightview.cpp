@@ -8,7 +8,7 @@
 //                  [--orbit yaw pitch] [--flat] [--no-shadows] [--box-shadows] [--no-bump] [--no-glow] [--no-fixtures]
 //                  [--alert] [--no-ceiling] [--ceiling-file MAP.json] [--reveal]
 //                  [--no-lamp] [--no-smoke] [--no-liquids] [--fixed-actors] [--no-back-faces] [--normals] [--probe sx sy]...
-//                  [--puff sx sy]... [--puff-scale K] [--rocket sx sy]... [--shot TYPE] [--ticks N] [--cpu] [--size WxH] [--bench N]
+//                  [--puff sx sy]... [--puff-scale K] [--rocket sx sy]... [--shot TYPE] [--ticks N] [--cpu] [--size WxH] [--bench N] [--overlap]
 //                  [--quality low|medium|high]
 //                                                                 one frame to a PNG
 //   Mouse            moving light on the surface under the pointer
@@ -111,6 +111,16 @@ std::vector<CeilingLight> load_ceiling(std::size_t map, const std::filesystem::p
 
 // The time spent lighting (shade), for --bench.
 std::uint64_t g_shade_ticks = 0;
+// --overlap: the GPU lights a frame while the next is made (as the game
+// does): each render hands its frame over and takes the one before back;
+// finish_overlap takes the last.
+LightingGpu* g_gpu = nullptr;
+bool g_overlap = false, g_in_flight = false;
+
+void finish_overlap(std::vector<std::uint32_t>& argb) {
+    if (g_in_flight && g_gpu && !g_gpu->collect(argb)) std::fprintf(stderr, "the GPU lost a frame\n");
+    g_in_flight = false;
+}
 
 // Draws the world around `camera`, lit, into `argb` (kW x kH).
 void render(const World& world, ShapeCache& shapes, const XformTable& xform, const Palette& palette,
@@ -142,7 +152,16 @@ void render(const World& world, ShapeCache& shapes, const XformTable& xform, con
             extra.push_back({*p, scaled(mouse_color, 1.6f), 900});
     }
     const auto t0 = SDL_GetPerformanceCounter();
-    lighting.shade(world, screen, palette, v.opt, extra, argb.data());
+    const bool before = g_in_flight;
+    lighting.shade(world, screen, palette, v.opt, extra, argb.data(), g_overlap);
+    if (lighting.submitted()) {
+        // The frame before comes back (this one stays in flight).
+        if (before && g_gpu && !g_gpu->collect(argb)) std::fprintf(stderr, "the GPU lost a frame\n");
+        g_in_flight = true;
+    } else if (before) {
+        std::vector<std::uint32_t> dropped;
+        finish_overlap(dropped);
+    }
     g_shade_ticks += SDL_GetPerformanceCounter() - t0;
     if (v.opt.yaw != 0 || v.opt.pitch != 0) lighting.reproject(world, camera, v.opt, argb.data());
 }
@@ -214,6 +233,7 @@ int main(int argc, char** argv) {
         else if (arg("--shot") && i + 1 < argc) shot = std::stoi(argv[++i], nullptr, 0);
         else if (arg("--ticks") && i + 1 < argc) ticks = std::max(0, std::stoi(argv[++i]));
         else if (arg("--cpu")) cpu = true;
+        else if (arg("--overlap")) g_overlap = true;
         else if (arg("--quality") && i + 1 < argc) {
             const std::string q = argv[++i];
             v.opt.quality = q == "low" ? LightingQuality::kLow : q == "high" ? LightingQuality::kHigh : LightingQuality::kMedium;
@@ -263,6 +283,7 @@ int main(int argc, char** argv) {
             else std::printf("no GPU lighting (%s): processor\n", why.c_str());
         }
         lighting.set_gpu(gpu.get());
+        g_gpu = gpu.get();
 
         auto load_map = [&](std::size_t m) {
             auto w = std::make_unique<World>(typeflags);
@@ -344,6 +365,7 @@ int main(int argc, char** argv) {
                 sum.capture += t.capture, sum.gather += t.gather, sum.prepare += t.prepare, sum.cpu += t.cpu;
                 sum.gpu.upload += t.gpu.upload, sum.gpu.draw += t.gpu.draw, sum.gpu.readback += t.gpu.readback;
             }
+            finish_overlap(argb);
             if (bench > 1) {
                 const double freq = double(SDL_GetPerformanceFrequency());
                 std::printf("%.1f ms per frame, %.2f ms of it lighting\n",

@@ -21,6 +21,8 @@ public:
     GlLighting& operator=(const GlLighting&) = delete;
 
     bool shade(const LitFrame& frame, std::uint32_t* argb) override;
+    bool submit(const LitFrame& frame) override;
+    bool collect(std::vector<std::uint32_t>& argb) override;
     Times last_times() const override;
     // "OpenGL 3.3" / "OpenGL ES 3.0" and the renderer's name.
     const std::string& description() const { return description_; }
@@ -28,6 +30,7 @@ public:
 private:
     struct Impl;
     explicit GlLighting(std::unique_ptr<Impl> impl);
+    bool draw(const LitFrame& frame);
     std::unique_ptr<Impl> impl_;
     std::string description_;
 };

@@ -491,8 +491,28 @@ void ChristmasSnow::fall(const std::vector<DrawItem>& list, const Surface8& scre
 }
 
 // @orig none: port addition (Christmas snow)
+std::vector<ChristmasSnow::Shown> ChristmasSnow::shown() const {
+    std::vector<Shown> out;
+    out.reserve(flakes_.size());
+    for (const Flake& f : flakes_) {
+        const Place p = place(f);
+        if (p.alpha <= 0.01) continue;
+        out.push_back({p, f.ax, f.ay, f.radius, f.bright});
+    }
+    return out;
+}
+
+// @orig none: port addition (Christmas snow)
 void ChristmasSnow::draw(std::uint32_t* argb, int width, int height, int view_left, int view_top,
                          const std::uint8_t* world_layer, const std::uint8_t* final_layer) const {
+    if (!argb) return;
+    draw(shown(), argb, width, height, view_left, view_top, world_layer, final_layer);
+}
+
+// @orig none: port addition (Christmas snow)
+void ChristmasSnow::draw(const std::vector<Shown>& shown, std::uint32_t* argb, int width, int height,
+                         int view_left, int view_top, const std::uint8_t* world_layer,
+                         const std::uint8_t* final_layer) {
     if (!argb) return;
     const auto lum_at = [&](double x, double y) {
         const int ix = static_cast<int>(x), iy = static_cast<int>(y);
@@ -500,9 +520,8 @@ void ChristmasSnow::draw(std::uint32_t* argb, int width, int height, int view_le
         const std::uint32_t c = argb[static_cast<std::size_t>(iy) * width + ix];
         return (0.3 * ((c >> 16) & 0xFF) + 0.59 * ((c >> 8) & 0xFF) + 0.11 * (c & 0xFF)) / 255.0;
     };
-    for (const Flake& f : flakes_) {
-        const Place p = place(f);
-        if (p.alpha <= 0.01) continue;
+    for (const Shown& f : shown) {
+        const Place& p = f.place;
         const double sx = p.x - view_left, sy = p.y - view_top;
         // Dimmer in the dark: as light as where it falls to.
         double lum = lum_at(f.ax - view_left, f.ay - view_top);

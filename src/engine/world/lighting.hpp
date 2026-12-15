@@ -242,6 +242,14 @@ public:
     // The lit frame in `argb` (0xAARRGGBB). False on failure: the caller
     // shades it itself.
     virtual bool shade(const LitFrame& frame, std::uint32_t* argb) = 0;
+    // Overlapped shading: the frame handed over, its picture read back by
+    // collect, while the processor makes the next one. False when it is not
+    // (the caller shades it otherwise).
+    virtual bool submit(const LitFrame&) { return false; }
+    // The picture of the oldest frame submitted and not collected yet,
+    // waited for when it is not ready, in `argb` (resized). False when there
+    // is none, or when it failed.
+    virtual bool collect(std::vector<std::uint32_t>&) { return false; }
     // Where the last shade's time went, in milliseconds: handing the frame
     // over, the shaders running (waited for), reading the picture back.
     struct Times {
@@ -292,8 +300,14 @@ public:
     // The lit picture (0xAARRGGBB, `screen` size) of `screen`: its pixels
     // still showing the captured world are lit, the others shown as they are.
     // False (nothing written) when the capture does not fit `screen`.
+    // With `overlap`, on a GPU that can: the frame handed over (submitted()
+    // true), `argb` not written; its picture comes from the GPU's collect,
+    // while the processor makes the next frame.
     bool shade(const World& world, const Surface8& screen, const Palette& palette, const LightingOptions& opt,
-               std::vector<PointLight> extra, std::uint32_t* argb);
+               std::vector<PointLight> extra, std::uint32_t* argb, bool overlap = false);
+    bool submitted() const { return submitted_; }
+    // The GPU lost a frame submitted: its atlas is sent again.
+    void gpu_failed() { atlas_reset_ = true; }
 
     // A puff of smoke of `kind` centred at `at` (lighting space), now.
     void add_puff(const Vec3& at, SmokePuff::Kind kind, float scale = 1);
@@ -398,7 +412,7 @@ private:
     void screen_discs();
     void tile_overlays(int x0, int y0, int x1, int y1, TileLights& out) const;
     void shade_cpu(const Surface8& screen, const LightingOptions& opt, std::uint32_t* argb);
-    bool shade_gpu(const Surface8& screen, const LightingOptions& opt, std::uint32_t* argb);
+    bool shade_gpu(const Surface8& screen, const LightingOptions& opt, std::uint32_t* argb, bool overlap);
     void atlas_place(const Decoded& d, LitFrame& frame);
     std::uint32_t pack(const Vec3& c) const;
     void set_palette(const Palette& palette);
@@ -409,6 +423,7 @@ private:
     const AnimDat* anims_;
     LightingGpu* gpu_ = nullptr;
     bool used_gpu_ = false;
+    bool submitted_ = false;
     LightingTimes times_;
     LightingQualityParams quality_;  // the last shade's
     std::unique_ptr<Pool> pool_;

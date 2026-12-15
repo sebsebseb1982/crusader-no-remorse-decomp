@@ -79,6 +79,45 @@ namespace crusader {
 std::filesystem::path game_file(const std::filesystem::path& data, const std::filesystem::path& mod,
                                 const std::string& relative);
 
+// Port addition: what is drawn over a frame's true-colour picture (the
+// laser sight, the snow, the fireworks), as it was when the frame was
+// made (Game::frame_overlays). With the overlapped lighting the lit
+// picture comes back from the GPU while the next frame is made: these are
+// drawn over it then.
+struct FrameOverlays {
+    int width = 0, height = 0, view_left = 0, view_top = 0;
+    // The world's picture before what comes over it (null: nothing is
+    // drawn over the frame), and the final one (nothing is drawn where they
+    // differ: status bar, windows, cursor); the game's own until own()
+    // copies them.
+    const std::uint8_t* world_layer = nullptr;
+    const std::uint8_t* final_layer = nullptr;
+    Palette palette;  // for a picture not lit
+    std::optional<LaserSight> laser;
+    bool laser_smoke = false;           // through the lighting's smoke
+    std::vector<PuffState> laser_puffs;  // the puffs its beam crosses
+    bool christmas = false;
+    std::vector<ChristmasSnow::Shown> flakes;
+    std::vector<ChristmasRockets::Burst> bursts;
+    std::vector<ChristmasRockets::Glitter> glitter;
+
+    // Keeps copies of the layers (the game draws its next frame in them).
+    void own();
+    // Game::render_laser's and render_christmas's work, from this.
+    bool draw_laser(std::vector<std::uint32_t>& argb, bool lit) const;
+    bool draw_christmas(std::vector<std::uint32_t>& argb, bool ready) const;
+    // Both, over `argb` (the lit picture when `lit`, else made from the
+    // final layer): whether `argb` is the picture to show.
+    bool draw(std::vector<std::uint32_t>& argb, bool lit) const {
+        const bool laser_drawn = draw_laser(argb, lit) || lit;
+        return draw_christmas(argb, laser_drawn) || laser_drawn;
+    }
+
+private:
+    std::vector<std::uint8_t> own_world_, own_final_;
+    void to_argb(std::vector<std::uint32_t>& argb) const;
+};
+
 class Game {
 public:
     static constexpr int kScreenWidth = 640;
@@ -203,7 +242,18 @@ public:
     // Port addition (GameConfig::lighting): the screen just rendered, with the
     // world lit in 3D, in `argb` (0xAARRGGBB). False when there is nothing to
     // light (option off, cutscene, menu): show `screen` as it is.
-    bool render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb);
+    // With `overlap`, on a GPU that can: the frame handed over to it
+    // (lit_submitted() true, `argb` not written), its picture to collect
+    // from the GPU (LightingGpu::collect) while the next one is made.
+    bool render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb, bool overlap = false);
+    bool lit_submitted() const { return lighting_ && lighting_->submitted(); }
+    // The GPU lost a frame submitted (its collect failed).
+    void lighting_gpu_failed() {
+        if (lighting_) lighting_->gpu_failed();
+    }
+    // What render_laser and render_christmas would draw over the frame just
+    // made (`lit`: render_lit lit it), to draw later (FrameOverlays::own).
+    FrameOverlays frame_overlays(const Surface8& screen, bool lit) const;
     // Port addition (GameConfig::laser_sight): adds the laser sight to the
     // true-colour picture `argb` of `screen` (made from `screen` first when
     // `lit` is false). False when there is nothing to add: show the picture
