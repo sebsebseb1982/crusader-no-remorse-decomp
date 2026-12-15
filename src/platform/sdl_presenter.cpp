@@ -4,9 +4,34 @@
 
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 
 namespace crusader {
+
+namespace {
+
+// Port: on Windows, Direct3D 11 rather than SDL's first choice, Direct3D 9
+// (issue #59). Direct3D 9 shows its frames through the desktop compositor,
+// where G-SYNC / FreeSync never engages, even in fullscreen; Direct3D 11's
+// flip-model swap chain lets the screen follow the game. Direct3D 9 (or
+// whatever SDL picks) remains the fallback, and SDL_RENDER_DRIVER, when set,
+// still chooses.
+SDL_Renderer* create_renderer(SDL_Window* window) {
+#ifdef _WIN32
+    if (!SDL_GetHint(SDL_HINT_RENDER_DRIVER)) {
+        for (int i = 0; i < SDL_GetNumRenderDrivers(); ++i) {
+            SDL_RendererInfo info;
+            if (SDL_GetRenderDriverInfo(i, &info) != 0 || std::strcmp(info.name, "direct3d11") != 0) continue;
+            if (SDL_Renderer* renderer = SDL_CreateRenderer(window, i, SDL_RENDERER_PRESENTVSYNC)) return renderer;
+            break;
+        }
+    }
+#endif
+    return SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC);
+}
+
+}  // namespace
 
 SdlPresenter::SdlPresenter(const std::string& title, int width, int height, int scale, bool fullscreen)
     : width_(width), height_(height) {
@@ -26,7 +51,7 @@ SdlPresenter::SdlPresenter(const std::string& title, int width, int height, int 
     if (!window_) {
         throw std::runtime_error(std::string("SDL window: ") + SDL_GetError());
     }
-    renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_PRESENTVSYNC);
+    renderer_ = create_renderer(window_);
     if (!renderer_) {
         throw std::runtime_error(std::string("SDL renderer: ") + SDL_GetError());
     }
