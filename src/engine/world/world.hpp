@@ -213,6 +213,10 @@ struct GameState {
         // stick points at on screen, which the shots of its direction take
         // first (find_target). 0 when the stick points at none.
         ObjId stick_target = 0;
+        // Port addition (directional aiming): the stick turned the crosshair
+        // while the NPC was busy; it is to face it once free, the stick let
+        // go or not (finish_stick_turn).
+        bool stick_turn_pending = false;
     } aim;
     // The mouse turning the controlled NPC (world_mouse.hpp, 13E8:2A13):
     // set while the arrow key it sends is handled (DS:5FF6), with its rate

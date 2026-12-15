@@ -30,6 +30,7 @@
 #include "engine/world/gravity.hpp"
 #include "engine/world/inventory.hpp"
 #include "engine/world/item_selection.hpp"
+#include "engine/world/laser_sight.hpp"
 #include "engine/world/minigun.hpp"
 #include "engine/audio/minigun_sounds.hpp"
 #include "engine/world/pathfind.hpp"
@@ -5215,6 +5216,105 @@ void test_aim_stick_draws(const std::filesystem::path& data) {
     std::printf("aim stick released in a side step: aim mode %d, crosshair %d\n", aim.active, aim.crosshair);
     CHECK(aim.active == (aim.crosshair != -1));
     settle(game);
+    CHECK(game.machine().faults().empty());
+}
+
+// Port addition, the laser sight: without a target its beam goes from the
+// muzzle towards the crosshair (laser_aim). Advancing in the combat stance
+// (0x24, without the stick) moves the Silencer while the crosshair, placed
+// when each step starts, stays where it was: after a few steps it was behind
+// the muzzle and the beam pointed backwards until the next move.
+void test_laser_after_advance(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.load_save(1);
+    settle(game);
+    World& w = game.world();
+    const GameState::Aim& aim = w.state.aim;
+    const auto beam_ok = [&](const char* when) {
+        const auto laser = laser_aim(w, game.animations());
+        const int dir = w.npc_direction(1) & 0xF;
+        if (!laser) {
+            std::printf("laser %s: none, aim mode %d\n", when, aim.active);
+            return false;
+        }
+        const double bx = static_cast<std::int16_t>(laser->to.x - laser->from.x);
+        const double by = static_cast<std::int16_t>(laser->to.y - laser->from.y);
+        const double dot = bx * kDirectionDx[dir] + by * kDirectionDy[dir];
+        // Towards the crosshair, where the beam goes without a target.
+        const auto cross = crosshair_aim(w, laser->from.z);
+        const double cx = cross ? static_cast<std::int16_t>(cross->x - laser->from.x) : 0;
+        const double cy = cross ? static_cast<std::int16_t>(cross->y - laser->from.y) : 0;
+        const double cdot = cx * kDirectionDx[dir] + cy * kDirectionDy[dir];
+        std::printf("laser %s: direction %d, beam (%.0f, %.0f), target %u, along the facing %.0f, crosshair from the "
+                    "muzzle (%.0f, %.0f) %.0f\n",
+                    when, dir, bx, by, laser->target, dot, cx, cy, cdot);
+        return (laser->target != 0 || dot > 0) && cross && cdot > 0;
+    };
+    if (!aim.active) {
+        do_anim(game.kernel(), w, game.animations(), 1, 4, kDirCurrent);
+        settle(game);
+    }
+    CHECK(aim.active);
+    CHECK(beam_ok("standing"));
+    const std::int32_t x0 = w.get(1)->x, y0 = w.get(1)->y;
+    for (int step = 0; step < 6; ++step) {
+        do_anim(game.kernel(), w, game.animations(), 1, 0x24, kDirCurrent);
+        settle(game);
+    }
+    std::printf("laser: advanced (%d, %d)\n", w.get(1)->x - x0, w.get(1)->y - y0);
+    CHECK(w.get(1)->x != x0 || w.get(1)->y != y0);
+    CHECK(aim.active);
+    CHECK(beam_ok("after advancing"));
+    CHECK(game.machine().faults().empty());
+}
+
+// Directional aiming: the right stick turns the crosshair at once, the
+// Silencer only when he is free (aim_at_angle). Pushed the other way during a
+// shot and let go before it ends, the stick left the crosshair behind him and
+// him facing the old way: the laser sight (and a shot without a target) went
+// backwards until he next moved.
+void test_aim_stick_flick_while_busy(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.load_save(1);
+    GameConfig config = game.config();
+    config.directional_aim = true;
+    config.draw_on_aim = true;
+    config.precise_aim = false;
+    game.set_config(config);
+    settle(game);
+    World& w = game.world();
+    const GameState::Aim& aim = w.state.aim;
+    const auto crosshair_dir = [&] {
+        const Item* p = w.get(1);
+        const ShapeInfo* info = w.shape_info(p->shape);
+        const ScreenSprite* cross = w.state.screen_sprites.get(aim.crosshair);
+        if (!cross) return -1;
+        return static_cast<int>(direction_16(static_cast<std::uint16_t>(p->x - info->footpad_x * 8),
+                            static_cast<std::uint16_t>(p->y - info->footpad_y * 8), cross->x, cross->y));
+    };
+    game.set_aim_stick(true, 0);  // screen east
+    settle(game);
+    for (int i = 0; i < 5; ++i) game.update(kFrameUs);
+    game.set_aim_stick(false, 0);
+    settle(game);
+    const int before = w.npc_direction(1) & 0xF;
+    std::printf("stick flick: aiming east, direction %d, crosshair %d\n", before, crosshair_dir());
+    CHECK(aim.active && crosshair_dir() == before);
+    // A shot under way, the stick flicked west for a few frames, let go.
+    do_anim(game.kernel(), w, game.animations(), 1, 8, kDirCurrent);
+    game.update(kFrameUs);
+    CHECK(actor_busy(game.kernel(), 1));
+    game.set_aim_stick(true, 180);
+    for (int i = 0; i < 3; ++i) game.update(kFrameUs);
+    game.set_aim_stick(false, 0);
+    settle(game);
+    for (int i = 0; i < 10; ++i) game.update(kFrameUs);
+    const int after = w.npc_direction(1) & 0xF;
+    const int cross = crosshair_dir();
+    std::printf("stick flick: after a flick west during a shot, direction %d, crosshair %d, aim mode %d\n", after,
+                cross, aim.active);
+    CHECK(aim.active && cross >= 0);
+    CHECK(std::abs(((cross - after + 24) & 15) - 8) <= 1);  // within a direction of each other
     CHECK(game.machine().faults().empty());
 }
 
@@ -10708,6 +10808,11 @@ int run_tests(int argc, char** argv) {
         test_weapon_out_with_stance_bit_clear(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--laser") {
+        test_laser_after_advance(data);
+        test_aim_stick_flick_while_busy(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--player-turret") {
         test_player_turret(data);
         return failures ? 1 : 0;
@@ -11142,6 +11247,8 @@ int run_tests(int argc, char** argv) {
     test_aim_mode(data);
     test_aim_stick_draws(data);
     test_stick_aim_floor_below(data);
+    test_laser_after_advance(data);
+    test_aim_stick_flick_while_busy(data);
     test_crosshair_shot_height(data);
     test_player_combat_flag(data);
     test_run_stop_stays_armed(data);

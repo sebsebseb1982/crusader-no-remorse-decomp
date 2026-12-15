@@ -87,6 +87,11 @@ public:
     void reset_fire();
 
 protected:
+    // Its run (1138:087F) is at every slice, its timer messages at 60 Hz:
+    // with the timers' default, the crosshair asked for again by the aiming
+    // actions stayed where the mode was entered (an advance left it behind
+    // the muzzle, the shots and the laser sight going backwards).
+    bool runs_in_slice() const override { return true; }
     void run() override;
     void tick() override;
 

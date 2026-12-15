@@ -1510,6 +1510,9 @@ void Game::update(std::uint32_t elapsed_us) {
         aim_at_angle(*kernel_, *world_, anims_, aim_stick_deg_, played.draw_on_aim);
     } else if (!spider && world_) {
         drop_stick_crosshair(*world_);
+        if (aim_npc != 0 && !modal() && !movie_ && !world_->is_dead(aim_npc) &&
+            !(aim_npc == 1 && world_->state.avatar_in_stasis))
+            finish_stick_turn(*kernel_, *world_, anims_);
     }
     // Outside the kernel slice: a key repeat can choose a save from within it.
     if (pending_load_) {

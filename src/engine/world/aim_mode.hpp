@@ -113,6 +113,11 @@ int world_angle_of_screen(double screen_deg);
 // Removes the crosshair aim_at_angle left shown out of the aiming mode (the
 // stick released, or the side step over without the mode entered again).
 void drop_stick_crosshair(World& world);
+// The stick let go: a turn it asked for while the NPC was busy (a shot, a
+// reload), the crosshair already turned, is played once the NPC is free.
+// Otherwise he kept facing the old way, the crosshair behind him: the
+// laser sight and the shots without a target went there until he moved.
+void finish_stick_turn(Kernel& kernel, World& world, const AnimDat& anims);
 
 std::optional<World::Point> crosshair_aim(const World& world, int z);
 
