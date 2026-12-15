@@ -151,8 +151,9 @@ void surfacePoint(int item, ivec2 pix, out vec3 p, out vec3 n) {
         s = uz;
         n = vec3(0.0, 0.0, 1.0);
     } else if ((flags & 1) == 0 && hi >= lo - 24.0) {
-        s = hi;
-        n = hi == uz ? vec3(0.0, 0.0, 1.0) : (hi == ux ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0));
+        // A box with no height (floor tiles): no sides, its top's plane.
+        s = b.y <= b.x ? uz : hi;
+        n = s == uz ? vec3(0.0, 0.0, 1.0) : (hi == ux ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0));
     } else {
         // Billboard through the box centre, rounded by the silhouette.
         s = (a.x + a.y + a.z + a.w) * 0.5;
@@ -489,6 +490,7 @@ int faceAt(int item, ivec2 pix) {
     float lo = max(max(2.0 * a.x - 4.0 * sx, 2.0 * a.z + 4.0 * sx), 8.0 * (b.x + sy));
     float hi = min(min(ux, uy), uz);
     if (hi < lo - 24.0) return 3;
+    if (b.y <= b.x) return 0;  // no height (floor tiles): no sides
     return hi == uz ? 0 : (hi == ux ? 1 : 2);
 }
 

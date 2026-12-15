@@ -792,7 +792,11 @@ namespace {
 // surface: its s (x + y of the point), and the `face` it meets, 0 top, 1 +x,
 // 2 +y, 3 a billboard through the box centre (a character, or a pixel off
 // the box). An item that lies flat (lies_flat) is its top's plane, past its
-// box too.
+// box too. A box with no height (the floor tiles, z_top == z) has no sides:
+// the row of its sprite drawn just past its front edge (a tile drawn after
+// the one in front of it) met a side below the floor, lit as a wall facing
+// +x or +y, a black line across the floor (SAVEGAME MS); it is the top's
+// plane too.
 // @orig none: port lighting
 float surface_s(const DrawItem& d, bool actor, bool flat, float sx, float sy, int& face) {
     const float xl = float(d.x_left), xh = float(d.x), yl = float(d.y_far), yh = float(d.y);
@@ -806,6 +810,10 @@ float surface_s(const DrawItem& d, bool actor, bool flat, float sx, float sy, in
     const float lo = std::max({2 * xl - 4 * sx, 2 * yl + 4 * sx, 8 * (zl + sy)});
     const float hi = std::min({ux, uy, uz});
     if (!actor && hi >= lo - 24) {
+        if (zh <= zl) {
+            face = 0;
+            return uz;
+        }
         face = hi == uz ? 0 : hi == ux ? 1 : 2;
         return hi;
     }
@@ -2353,7 +2361,7 @@ void WorldLighting::tile_lights(int x0, int y0, int x1, int y1, bool computed, c
                 s1 = std::max(s1, std::min({2 * xh - 4 * sx0, 2 * yh + 4 * sx1, 8 * (zh + sy1)}));
                 s0 = std::min(s0, std::max({2 * xl - 4 * sx1, 2 * yl + 4 * sx0, 8 * (zl + sy0)}) - 24);
             }
-            if (lying_[s.item]) {  // its top's plane: uz
+            if (lying_[s.item] || (!actor_[s.item] && zh <= zl)) {  // its top's plane: uz
                 s0 = std::min(s0, 8 * (zh + sy0));
                 s1 = std::max(s1, 8 * (zh + sy1));
             }
