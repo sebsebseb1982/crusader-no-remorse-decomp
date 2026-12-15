@@ -190,6 +190,21 @@ const Vec3 kTeleportLight{0.45f, 0.65f, 1.0f};
 const Vec3 kArcLight{0.45f, 0.7f, 1.0f};
 const Vec3 kFieldLight{0.6f, 0.55f, 1.0f};
 const Vec3 kFireLight{1.0f, 0.55f, 0.2f};
+// The flame traps' jets (is_flame_jet): a long roaring flame lights the room
+// round it in orange, more than a small fire does (save MS: at 1.4 and 560,
+// it hardly showed). Its light is in the middle of the jet, at the top of
+// its box: low and flat, its brightest pixels taken at the box's middle
+// depth put the light against the pipe, whose glow (halo) showed there as a
+// pale haze. It has no halo, and its sprite is drawn as it is (`glows`):
+// shaded, lit by its own orange light, the flames turned dull.
+constexpr float kJetFire = 3.6f, kJetFireReach = 900;
+// @orig none: port lighting (light fixtures)
+Fixture jet_flame(std::uint16_t shape, std::uint32_t lit_frames) {
+    Fixture f{shape, lit_frames, kFireLight, kJetFire, kJetFireReach, false};
+    f.flicker = Fixture::kFlame;
+    f.glows = true;
+    return f;
+}
 constexpr float kArcHalo = 96;
 constexpr float kArcHaloGain = 2.5f;
 // How far in front of its glass a lit machine's light is, how high up its
@@ -261,12 +276,8 @@ const Fixture kFixtures[] = {
     flickering({0x591, 0x3FF, kFireLight, 1.3f, 560, true, false, 30}, Fixture::kFlame),
     flickering({0x592, 0x3FF, kFireLight, 1.1f, 460, true, false, 26}, Fixture::kFlame),
     flickering({0x593, 0x3FF, kFireLight, 1.3f, 560, true, false, 30}, Fixture::kFlame),
-    flickering({0x43A, 0x3F, kFireLight, 1.4f, 560, true, false, 30}, Fixture::kFlame),
-    flickering({0x43B, 0x0FFFFFFF, kFireLight, 1.4f, 560, true, false, 30}, Fixture::kFlame),
-    flickering({0x43C, 0x1F, kFireLight, 1.4f, 560, true, false, 30}, Fixture::kFlame),
-    flickering({0x50A, 0x0FFFFFFF, kFireLight, 1.4f, 560, true, false, 30}, Fixture::kFlame),
-    flickering({0x4CB, 0x1F, kFireLight, 1.4f, 560, true, false, 30}, Fixture::kFlame),
-    flickering({0x518, 0x3F, kFireLight, 1.4f, 560, true, false, 30}, Fixture::kFlame),
+    jet_flame(0x43A, 0x3F), jet_flame(0x43B, 0x0FFFFFFF), jet_flame(0x43C, 0x1F),
+    jet_flame(0x50A, 0x0FFFFFFF), jet_flame(0x4CB, 0x1F), jet_flame(0x518, 0x3F),
     flickering({0x515, 0x3FFFFF, kFireLight, 1.4f, 560, true, false, 30}, Fixture::kFlame),
     flickering({0x516, 0xFFFFF, kFireLight, 1.4f, 560, true, false, 30}, Fixture::kFlame),
 };
@@ -336,11 +347,11 @@ const Smoulder kSmoulders[] = {
     {0x454, 0xF0}, {0x455, 0xF0},  // heaters
     {0x1F1, 0x38}, {0x1FA, 0x38}, {0x1F0, 0x02}, {0x1F9, 0x02},  // heating conduits
     {0x1B6, 0x20}, {0x1B8, 0x200}, {0x1D7, 0x200},  // cameras (CAMERACO, CAMERANS, CAMERAEW)
-    // Fires: what burns, the flame traps' jets, NOSTRIL's columns.
+    // Fires: what burns, NOSTRIL's columns. Not the flame traps' jets
+    // (is_flame_jet): low and flat, out of a pipe, their smoke rose from the
+    // top of their box, over the pipe, apart from the flames (save MS).
     {0x085, 0x1F, Plume::kFire}, {0x44A, 0x1F, Plume::kFire}, {0x456, 0x1F, Plume::kFire},
     {0x591, 0x3FF, Plume::kFire}, {0x592, 0x3FF, Plume::kFire}, {0x593, 0x3FF, Plume::kFire},
-    {0x43A, 0x3F, Plume::kFire}, {0x43B, 0x0FFFFFFF, Plume::kFire}, {0x43C, 0x1F, Plume::kFire},
-    {0x50A, 0x0FFFFFFF, Plume::kFire}, {0x4CB, 0x1F, Plume::kFire}, {0x518, 0x3F, Plume::kFire},
     {0x515, 0x3FFFFF, Plume::kFire}, {0x516, 0xFFFFF, Plume::kFire},
     // Gas tanks (0x520, 0x521: 2, 3 blown open) leak.
     {0x520, 0x0C, Plume::kSteam}, {0x521, 0x0C, Plume::kSteam},
@@ -364,6 +375,15 @@ constexpr std::size_t kMaxSmoulder = 96;
 bool is_steam_jet(std::uint16_t shape) {
     return shape == 0x3A9 || shape == 0x4F9 || shape == 0x4FA || shape == 0x4FB || shape == 0x4FD || shape == 0x511 ||
            shape == 0x512;
+}
+// The flame traps' jets (FLAMEBOX 0x403's flames, as kFixtures: 0x43A..0x43C,
+// 0x50A, 0x4CB, 0x518): a jet's box starts at the hole of the pierced pipe
+// it comes out of (save MS, map 7: FLAMEBOX 3496, its jet 0x43C out of the
+// pipe 3495). While it burns, that pipe's hole throws flames, not steam; shut
+// with its valve, the jet is gone and the pipe leaks again.
+// @orig none: port lighting (smoke)
+bool is_flame_jet(std::uint16_t shape) {
+    return shape == 0x43A || shape == 0x43B || shape == 0x43C || shape == 0x50A || shape == 0x4CB || shape == 0x518;
 }
 // From the jet's box to the hole, x and y: the hole is found 129 units off
 // the box of the jet 6531 of map 1 (its pipe 6532, SAVEGAME VAPEUR), whose
@@ -917,6 +937,7 @@ void WorldLighting::capture(const World& world, const std::vector<DrawItem>& lis
     if (opt.smoke) gather_jets(world, opt);
     else {
         jets_.clear();
+        flame_jets_.clear();
         hidden_jets_.clear();
     }
     // Which item shows at each pixel, in the order they were drawn, by bands
@@ -1200,18 +1221,23 @@ void WorldLighting::gather_liquids(const World& world) {
     });
 }
 
-// The game's jets of steam around the view, open or shut (is_steam_jet):
-// the pierced pipes behind them do not leak. The ids gathered when
-// opt.jet_steam replaces the sprites by volumetric steam are `hidden`.
+// The game's jets of steam around the view, open or shut (is_steam_jet),
+// and the flame traps' that burn (is_flame_jet): the pierced pipes behind
+// them do not leak. The ids gathered when opt.jet_steam replaces the
+// sprites by volumetric steam are `hidden`.
 // @orig none: port lighting (smoke)
 void WorldLighting::gather_jets(const World& world, const LightingOptions& opt) {
     jets_.clear();
+    flame_jets_.clear();
     hidden_jets_.clear();
     constexpr float kMargin = 900;
     const float dlo = 4.0f * view_left_ - kMargin, dhi = 4.0f * (view_left_ + width_) + kMargin;
     const float slo = 8.0f * view_top_ - kMargin, shi = 8.0f * (view_top_ + height_ + 256) + kMargin;
     world.for_each([&](const Item& item) {
-        if (!is_steam_jet(item.shape) || item.off_map || item.parent != 0 || (item.flags & kItemContained)) return;
+        const bool flame = is_flame_jet(item.shape);
+        if ((!flame && !is_steam_jet(item.shape)) || item.off_map || item.parent != 0 ||
+            (item.flags & kItemContained))
+            return;
         const ShapeInfo* info = world.shape_info(item.shape);
         if (!info) return;
         // The marker 0x3A9 of a shut jet is not drawn (an editor shape): no steam.
@@ -1222,6 +1248,10 @@ void WorldLighting::gather_jets(const World& world, const LightingOptions& opt) 
         const float dy = float((mirrored ? info->footpad_x : info->footpad_y) * kFootpadXY);
         if (x - (y - dy) < dlo || (x - dx) - y > dhi || x + y < slo || (x - dx) + (y - dy) > shi) return;
         const float z = float(item.z), top = float(item.z + info->footpad_z * kFootpadZ);
+        if (flame) {
+            if (shown) flame_jets_.push_back({{x - dx, y - dy, z * kLightZScale}, {x, y, top * kLightZScale}});
+            return;
+        }
         Jet jet;
         jet.lo = {x - dx, y - dy, z * kLightZScale};
         jet.hi = {x, y, top * kLightZScale};
@@ -1250,16 +1280,14 @@ void WorldLighting::drop_jet_sprites(std::vector<DrawItem>& list) {
     });
 }
 
-// Whether `p` (lighting space) is by one of the game's jets of steam.
 // @orig none: port lighting (smoke)
 bool WorldLighting::by_jet(const Vec3& p) const {
-    for (const Jet& jet : jets_) {
-        const Vec3& lo = jet.lo, &hi = jet.hi;
-        if (p.x >= lo.x - kJetReach && p.x <= hi.x + kJetReach && p.y >= lo.y - kJetReach &&
-            p.y <= hi.y + kJetReach && p.z >= lo.z - 32 * kLightZScale && p.z <= hi.z + 32 * kLightZScale)
-            return true;
-    }
-    return false;
+    const auto near = [&](const Vec3& lo, const Vec3& hi) {
+        return p.x >= lo.x - kJetReach && p.x <= hi.x + kJetReach && p.y >= lo.y - kJetReach &&
+               p.y <= hi.y + kJetReach && p.z >= lo.z - 32 * kLightZScale && p.z <= hi.z + 32 * kLightZScale;
+    };
+    return std::any_of(jets_.begin(), jets_.end(), [&](const Jet& j) { return near(j.lo, j.hi); }) ||
+           std::any_of(flame_jets_.begin(), flame_jets_.end(), [&](const FlameJet& f) { return near(f.lo, f.hi); });
 }
 
 // The liquids' glow on what is around them: a green light high over (so that
@@ -1522,7 +1550,8 @@ void WorldLighting::smoulder(std::vector<PuffState>& out) const {
                 const float v = float(d.top) + at->second - float(d.sy);
                 const float depth = (d.x_left - d.x + d.y_far - d.y) * 0.5f;
                 top = Vec3{d.x + 2 * u + depth * 0.5f, d.y - 2 * u + depth * 0.5f, (d.z - v + depth / 8) * kLightZScale};
-                // The game blows its own steam out of this hole, or will.
+                // The game blows its own steam out of this hole, or will, or a
+                // flame trap its flames.
                 if (by_jet(top)) continue;
                 top = top + kToViewer * 8.0f;
                 blow = Vec3{kToViewer.x, kToViewer.y, 0} * 30.0f;
@@ -1807,6 +1836,9 @@ void WorldLighting::gather_lights(const World& world, const LightingOptions& opt
                     at = {(d.x + d.x_left) * 0.5f, (d.y + d.y_far) * 0.5f, (d.z + d.z_top) * 0.5f * kLightZScale};
                     at = at + kToViewer * 12.0f;
                 }
+                // A flame trap's jet: in its middle, at the top of its box (kJetFire).
+                if (is_flame_jet(d.item->shape))
+                    at = {(d.x + d.x_left) * 0.5f, (d.y + d.y_far) * 0.5f, float(d.z_top) * kLightZScale};
                 float strength = fx->strength * fixture_boost(opt.ambient);
                 if (fx->levels) strength *= fx->levels[d.item->frame];  // lit frames only: 0..2
                 if (fx->flicker != Fixture::kSteady) strength *= flicker_at(*fx, d.item->id, ticks_);

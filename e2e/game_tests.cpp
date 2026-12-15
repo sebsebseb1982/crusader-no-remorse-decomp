@@ -771,6 +771,76 @@ void test_camera_smoke(const std::filesystem::path& data) {
     CHECK(blasts == 0 && wisps >= 2);
 }
 
+// Flame traps (FLAMEBOX 0x403) and their valves. Save MS (map 7): saved
+// while FLAMEBOX 3496's jet went out, its process lost with the load, the
+// jet 5514 going out (0x43C) looped for good: the valve 3472 neither lit it
+// again nor shut it. Loaded, it is the marker 0x439 of a shut trap. Port
+// lighting (smoke): the pierced pipe 3495 (0x3F, frame 1) the flames come
+// out of leaks steam while shut; the valve lights them (frame 1: equip 1),
+// the pipe stops leaking, and the flames give off no smoke (it rose over the
+// pipe, apart from them); turned again (frame 4: equip 0), they go out and
+// the pipe leaks again.
+void test_flame_trap_valve(const std::filesystem::path& data) {
+    constexpr ObjId kPipe = 3495, kJet = 5514, kValve = 3472;
+    Game game(data, test_saves(data));
+    game.config().lighting = true;
+    game.config().volumetric_smoke = true;
+    game.load_save_file(test_saves(data) / "flammes-vanne-ouverte-fuite-vapeur.sav");
+    World& w = game.world();
+    const Item* pipe = w.get(kPipe);
+    const Item* jet = w.get(kJet);
+    CHECK(pipe && pipe->shape == 0x03F && pipe->frame == 1);
+    CHECK(jet && jet->shape == 0x439 && !(jet->flags & 0x1000));
+    CHECK(w.get(kValve) && w.get(kValve)->shape == 0x030);
+    if (!pipe || !w.get(kValve)) return;
+    const float px = float(world_from_usecode(pipe->x)), py = float(world_from_usecode(pipe->y));
+    Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+    std::vector<std::uint32_t> argb;
+    // The shapes of the trap's jets round the pipe now.
+    const auto flames = [&] {
+        std::set<std::uint16_t> shapes;
+        w.for_each([&](const Item& i) {
+            if (i.shape >= 0x438 && i.shape <= 0x43C && std::abs(world_from_usecode(i.x) - px) < 800 &&
+                std::abs(world_from_usecode(i.y) - py) < 800)
+                shapes.insert(i.shape);
+        });
+        return shapes;
+    };
+    // The most puffs of steam (feature 7) and of fire smoke (14) round the
+    // pipe at once, over the last 2 s of `frames` frames.
+    const auto smoke = [&](int frames) {
+        int leak = 0, fire = 0;
+        for (int f = 0; f < frames; ++f) {
+            game.update(kFrameUs);
+            game.render(screen);
+            game.render_lit(screen, argb);
+            if (f < frames - 120) continue;
+            int l = 0, s = 0;
+            for (const PuffState& p : game.lighting()->puffs_shown()) {
+                if (std::abs(p.centre.x - px) > 600 || std::abs(p.centre.y - py) > 600) continue;
+                l += p.feature == 7;
+                s += p.feature == 14;
+            }
+            leak = std::max(leak, l);
+            fire = std::max(fire, s);
+        }
+        return std::pair{leak, fire};
+    };
+    const auto [shut_leak, shut_fire] = smoke(120);
+    const bool shut = flames() == std::set<std::uint16_t>{0x439};
+    use_item(w, kValve);
+    const auto [lit_leak, lit_fire] = smoke(600);
+    const bool lit = flames() == std::set<std::uint16_t>{0x43B};
+    use_item(w, kValve);
+    const auto [out_leak, out_fire] = smoke(900);
+    const bool out = flames() == std::set<std::uint16_t>{0x439};
+    std::printf("flame trap: shut %d (steam %d, fire smoke %d), lit %d (%d, %d), out again %d (%d, %d)\n", shut,
+                shut_leak, shut_fire, lit, lit_leak, lit_fire, out, out_leak, out_fire);
+    CHECK(shut && shut_leak >= 2);
+    CHECK(lit && lit_leak == 0 && lit_fire == 0);
+    CHECK(out && out_leak >= 2);
+}
+
 // Bug (issue #24): in mission 3, using the computer with the files (0x4FF,
 // item 2580 of the save) showed its schematic MVA03B for a blink only. The
 // key that uses it (Enter or Space of the selection mode) is one of those
@@ -10977,6 +11047,10 @@ int run_tests(int argc, char** argv) {
         test_original_view(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--flame-trap") {
+        test_flame_trap_valve(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--camera-smoke") {
         test_camera_smoke(data);
         return failures ? 1 : 0;
@@ -11263,6 +11337,7 @@ int run_tests(int argc, char** argv) {
     test_movie_ignores_held_use_key(data);
     test_transformers_broken_together(data);
     test_camera_smoke(data);
+    test_flame_trap_valve(data);
     test_hot_barrel_smoke(data);
     test_original_view(data);
     test_mission2_final_scene(data);

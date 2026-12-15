@@ -52,6 +52,7 @@
 #include <iterator>
 #include <mutex>
 #include <random>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -1002,6 +1003,50 @@ void Game::load_save_file(const std::filesystem::path& path) {
         world_->set_shape(*steam, 0x3A9);
         world_->set_frame(*steam, frame);
         steam->flags &= static_cast<std::uint16_t>(~0x1000);
+    }
+    // The flame traps (FLAMEBOX, their jets' QLo its link) likewise. Shut
+    // (FLAMEBOX_02F6, equip 0), a jet gets status 0x1000 and waits for its
+    // last frame (burning, 0x43B or 0x50A: 27; still lighting up, 0x43A or
+    // 0x518: 5), then the jet going out (0x43C or 0x4CB, the bit too) for
+    // its frame 4, then becomes the marker 0x439 or 0x438 that a valve
+    // lights again (FLAMEBOX_0001). Saved meanwhile, the jet going out
+    // looped for good and no valve looked for it: the flames never went
+    // out (save MS, map 7: jet 5514, FLAMEBOX 3496). It is finished. Lit
+    // (FLAMEBOX_01D9, equip 1), the jet lighting up (without the bit) waits
+    // for its frame 5, then becomes the one that burns: saved meanwhile, it
+    // lit up for good; it burns. The jets that burn (FLAME1, FLAME2) and
+    // NOSTRIL's columns (FLAMELP) hold status 4 while FLAME's process hurts
+    // who is in them (FLAME_0001 clears it once nobody is); their gotHit
+    // starts it (FLAME_00AB) only while the bit is clear: saved then, they
+    // never hurt anyone again. The bit is cleared.
+    std::set<std::uint16_t> flame_links;
+    world_->for_each([&](const Item& i) {
+        if (i.shape == 0x403 && !i.parent && (i.quality & 0xFF) != 0) flame_links.insert(i.quality & 0xFF);
+    });
+    struct FlameJet {
+        ObjId id;
+        std::uint16_t shape;
+    };
+    std::vector<FlameJet> flame_jets;
+    world_->for_each([&](const Item& i) {
+        if (i.parent) return;
+        if (i.shape == 0x43B || i.shape == 0x50A || i.shape == 0x516) {
+            if (Item* lit = world_->get(i.id)) lit->flags &= static_cast<std::uint16_t>(~0x0004);
+        }
+        const bool jet = i.shape == 0x43A || i.shape == 0x43B || i.shape == 0x43C || i.shape == 0x518 ||
+                         i.shape == 0x50A || i.shape == 0x4CB;
+        if (jet && flame_links.count(i.quality & 0xFF)) flame_jets.push_back({i.id, i.shape});
+    });
+    for (const auto& [id, shape] : flame_jets) {
+        Item* jet = world_->get(id);
+        const bool second = shape == 0x518 || shape == 0x50A || shape == 0x4CB;  // FLAMEBOX's state 1
+        const bool going_out = shape == 0x43C || shape == 0x4CB || (jet->flags & 0x1000);
+        const bool lighting_up = shape == 0x43A || shape == 0x518;
+        if (going_out) world_->set_shape(*jet, second ? 0x438 : 0x439);
+        else if (lighting_up) world_->set_shape(*jet, second ? 0x50A : 0x43B);
+        else continue;
+        world_->set_frame(*jet, 0);
+        jet->flags &= static_cast<std::uint16_t>(~0x1000);
     }
     // Status 0x1000 set by a running process of the item's class, which
     // alone clears it; saved while it ran, the bit stays with no process.

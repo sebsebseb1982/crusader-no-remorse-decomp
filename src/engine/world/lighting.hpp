@@ -387,6 +387,8 @@ private:
     void gather_liquids(const World& world);
     void liquid_lights(std::vector<PointLight>& lights) const;
     void gather_jets(const World& world, const LightingOptions& opt);
+    // Whether `p` (lighting space) is by one of the game's jets of steam, or
+    // of the flame traps' that burn.
     bool by_jet(const Vec3& p) const;
     void steam(std::vector<PuffState>& out) const;
     void jet_steam(std::vector<PuffState>& out) const;
@@ -476,6 +478,13 @@ private:
         std::int32_t x = 0, y = 0, z = 0;
     };
     std::vector<Jet> jets_;
+    // The flame traps' jets around the view (is_flame_jet), while they burn:
+    // their boxes (lighting space). The pierced pipes they come out of do
+    // not leak.
+    struct FlameJet {
+        Vec3 lo, hi;
+    };
+    std::vector<FlameJet> flame_jets_;
     // A jet's sprite frame cut in cells of kJetCell pixels (jet_cells): each
     // cell's covered share and the middle of its covered pixels, from the
     // anchor (unmirrored), and their brightness.
