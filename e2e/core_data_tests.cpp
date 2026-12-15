@@ -9,6 +9,7 @@
 #include "core/shape.hpp"
 #include "core/xform.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
@@ -64,6 +65,53 @@ void decode_all(const std::filesystem::path& path, ShapeLayout layout) {
                 path.filename().string().c_str(), shapes, frames, errors, mismatched);
     check(errors == 0, "all shapes decode");
     check(mismatched == 0, "every RLE line ends exactly at the frame width");
+}
+
+// The blitter (ShapeFrame::draw, runs clipped and copied whole) against a
+// test of each pixel (ShapeFrame::pixel): every frame of SHAPES.FLX, plain
+// and mirrored, opaque and translucent, inside the screen and across each of
+// its edges, over a background of every colour.
+void check_blitter(const std::filesystem::path& data) {
+    const auto flex = FlexArchive::open(data / "STATIC/SHAPES.FLX");
+    const auto xform = XformTable::load(data / "STATIC/XFORMPAL.DAT");
+    constexpr int kW = 48, kH = 40;
+    Surface8 background(kW, kH);
+    for (std::size_t i = 0; i < background.pixels.size(); ++i) background.pixels[i] = static_cast<std::uint8_t>(i * 37);
+    std::size_t draws = 0, wrong = 0;
+    for (std::size_t i = 0; i < flex.count(); ++i) {
+        const auto entry = flex.entry(i);
+        if (entry.empty()) continue;
+        const auto shape = Shape::parse(entry, ShapeLayout::World, true);
+        for (const ShapeFrame& f : shape.frames()) {
+            if (f.width == 0 || f.height == 0) continue;
+            // The frame's top left corner on the screen.
+            const int lefts[] = {4, -f.width / 2, kW - f.width / 2, -f.width + 1, kW - 1};
+            const int tops[] = {3, -f.height / 2, kH - f.height / 2, -f.height + 1, kH - 1};
+            for (int place = 0; place < 5 * 5 * 4; ++place) {
+                const int left = lefts[place % 5], top = tops[place / 5 % 5];
+                const bool mirrored = place / 25 % 2, translucent = place / 50 % 2;
+                const XformTable* x = translucent ? &xform : nullptr;
+                Surface8 got = background, want = background;
+                f.draw(got, mirrored ? left - f.xoff + f.width - 1 : left + f.xoff, top + f.yoff, mirrored, x);
+                for (int sy = std::max(0, top); sy < std::min(kH, top + f.height); ++sy) {
+                    for (int sx = std::max(0, left); sx < std::min(kW, left + f.width); ++sx) {
+                        const int index = f.pixel(mirrored ? left + f.width - 1 - sx : sx - left, sy - top);
+                        if (index < 0) continue;
+                        std::uint8_t& out = want.row(sy)[sx];
+                        out = x ? x->blend(static_cast<std::uint8_t>(index), out) : static_cast<std::uint8_t>(index);
+                    }
+                }
+                ++draws;
+                if (got.pixels != want.pixels && wrong++ < 5) {
+                    std::fprintf(stderr, "  SHAPES.FLX #%zu frame %zu at (%d, %d)%s%s: wrong pixels\n", i,
+                                 static_cast<std::size_t>(&f - shape.frames().data()), left, top,
+                                 mirrored ? " mirrored" : "", translucent ? " translucent" : "");
+                }
+            }
+        }
+    }
+    std::printf("blitter: %zu draws, %zu wrong\n", draws, wrong);
+    check(draws > 0 && wrong == 0, "the blitter draws the pixels of its frame, clipped");
 }
 
 void check_anim_dat(const std::filesystem::path& data) {
@@ -182,6 +230,7 @@ int main(int argc, char** argv) {
         decode_all(data / "STATIC/SHAPES.FLX", ShapeLayout::World);
         decode_all(data / "STATIC/GUMPS.FLX", ShapeLayout::Flat2D);
         check_xform(data);
+        check_blitter(data);
         check_fonts(data);
 
         check_anim_dat(data);

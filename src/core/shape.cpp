@@ -3,6 +3,7 @@
 #include "core/bytes.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <stdexcept>
 
 namespace crusader {
@@ -152,32 +153,60 @@ void ShapeFrame::draw(Surface8& dst, int x, int y, bool mirrored, const XformTab
         return;
     }
 
-    for (int ly = 0; ly < height; ++ly) {
-        const int sy = top + ly;
+    // Port: only the lines on the screen are decoded, and each run is clipped
+    // once, then copied (or filled) whole; the pixels are those of a test
+    // per pixel. The data is checked as read_u8 would, run by run.
+    const std::uint8_t* const data = rle.data();
+    const std::size_t size = rle.size();
+    const int first = std::max(0, -top), last = std::min(height, dst.height - top);
+    for (int ly = first; ly < last; ++ly) {
+        std::uint8_t* const out = dst.row(top + ly);
         std::size_t p = lines[ly];
         int lx = 0;
         while (lx < width) {
-            lx += read_u8(rle, p++);  // transparent run
+            if (p >= size) check_range(rle, p, 1);
+            lx += data[p++];  // transparent run
             if (lx >= width) {
                 break;
             }
-            int len = read_u8(rle, p++);
+            if (p >= size) check_range(rle, p, 1);
+            int len = data[p++];
             bool fill = false;
             if (compressed) {
                 fill = len & 1;
                 len >>= 1;
             }
-            const bool visible_row = sy >= 0 && sy < dst.height;
             // A couple of frames in SHAPES.FLX overshoot the frame width on one
             // line (data quirk); never draw outside the frame.
             const int drawn = std::min(len, width - lx);
-            for (int k = 0; k < drawn; ++k) {
-                const std::uint8_t c = fill ? read_u8(rle, p) : read_u8(rle, p + k);
-                const int fx = lx + k;
-                const int sx = mirrored ? left + (width - 1 - fx) : left + fx;
-                if (visible_row && sx >= 0 && sx < dst.width) {
-                    std::uint8_t& out = dst.row(sy)[sx];
-                    out = xform ? xform->blend(c, out) : c;
+            if (drawn > 0) {
+                const std::size_t need = fill ? 1 : static_cast<std::size_t>(drawn);
+                if (p + need > size) check_range(rle, p, need);
+                // The run's pixels k on the screen: sx = base + step * k.
+                const int base = mirrored ? left + width - 1 - lx : left + lx;
+                int k0, k1;  // [k0, k1)
+                if (mirrored) {
+                    k0 = std::max(0, base - (dst.width - 1));
+                    k1 = std::min(drawn, base + 1);
+                } else {
+                    k0 = std::max(0, -base);
+                    k1 = std::min(drawn, dst.width - base);
+                }
+                const std::uint8_t* const src = data + p;
+                if (k0 < k1) {
+                    if (xform) {
+                        for (int k = k0; k < k1; ++k) {
+                            std::uint8_t& o = out[mirrored ? base - k : base + k];
+                            o = xform->blend(fill ? *src : src[k], o);
+                        }
+                    } else if (!mirrored) {
+                        if (fill) std::memset(out + base + k0, *src, static_cast<std::size_t>(k1 - k0));
+                        else std::memcpy(out + base + k0, src + k0, static_cast<std::size_t>(k1 - k0));
+                    } else if (fill) {
+                        std::memset(out + base - (k1 - 1), *src, static_cast<std::size_t>(k1 - k0));
+                    } else {
+                        for (int k = k0; k < k1; ++k) out[base - k] = src[k];
+                    }
                 }
             }
             p += fill ? 1 : len;
