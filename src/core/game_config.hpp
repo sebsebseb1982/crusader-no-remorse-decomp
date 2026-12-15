@@ -153,6 +153,13 @@ public:
     // game pixels are bigger than the screen's (zoom above x1, or the 640 x 480
     // view in a bigger window).
     bool smooth_scaling = false;
+    // Port addition, written only when set: "framelimit", the most frames a
+    // second the game shows; 0, no limit: the screen's refresh rate (vertical
+    // sync). 60 is the rate of the game's ticks (Kernel::kTicksPerSecond):
+    // each tick is shown once, and a variable refresh rate screen (G-SYNC,
+    // FreeSync) then runs at 60 Hz, every step of the game shown as long
+    // (issue #59). On a fixed-rate screen it changes nothing but the work done.
+    int frame_limit = 0;
     // Port addition, written only when set: "lighting", the world is lit in
     // 3D (engine/world/lighting.hpp): lamps, screens, flashes and explosions
     // light the scene around them, with shadows.

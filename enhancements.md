@@ -94,6 +94,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | NATIVE RESOLUTION / RESOLUTION NATIVE | Toggles native resolution | `nativeresolution` |
 | ZOOM | Cycles AUTO → x1 → x1.5 → x2 → … → xN → AUTO | `viewzoom` |
 | SMOOTHING / LISSAGE | Bilinear filtering of the picture | `smoothscaling` |
+| FRAME RATE / IMAGES PAR SECONDE | MAX (by default: as many frames as the screen refreshes) or 60: one frame per tick of the game, which runs at 60 ticks a second. Meant for G-SYNC / FreeSync screens: the screen then runs at 60 Hz and every step of the game stays on screen as long; on a fixed-rate screen of 144 or 165 Hz each step still stays 2 or 3 refreshes, the limit then only saves work. On a 60 Hz screen it does nothing (the vertical sync already holds the game to 60) | `framelimit` |
 | CAMERA FOLLOW / SUIVI CAMERA | Toggles camera follow | `followplayer` |
 | 3D LIGHTING / ECLAIRAGE 3D | Lights the world in 3D, with shadows (section 7d) | `lighting` |
 | LIGHTING QUALITY / QUALITE LUMIERE | With the 3D lighting: LOW (old GPUs: shadows found at half resolution, coarser smoke), MEDIUM, HIGH (smoother soft shadows, the lamps' shadows soft too, finer smoke and steam); Enter cycles, left / right step; MEDIUM by default (section 7d) | `lightingquality` |
@@ -1122,6 +1123,7 @@ The original reads much of its data from the CD and needs it in the drive. The p
 | `autosave` | true | `false` |
 | `lighting` | false; a fresh install: true | always |
 | `smoothscaling` | false; a fresh install: true | always |
+| `framelimit` | 0 (no limit); below 30, no limit | ≠ 0 |
 | `barrelleaks` | false; a fresh install: true | always |
 | `debris` | false; a fresh install: true; in a file written before it, true when `glassdebris` or `scenerydebris` was (both are then removed) | always |
 | `fixoriginalbugs` | false; a fresh install: true | always |

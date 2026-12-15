@@ -16,7 +16,9 @@
 // - "affichage": "resolution native" (GameConfig::native_resolution): the
 //   view fills the screen, "zoom" (GameConfig::view_zoom): auto, then pixels
 //   of 1 to 4 screen pixels, "lissage" (GameConfig::smooth_scaling):
-//   bilinear filtering, and "suivi camera" (GameConfig::follow_player): the
+//   bilinear filtering, "images par seconde" (GameConfig::frame_limit):
+//   max (the screen's rate) or 60 (one frame a tick, for G-SYNC /
+//   FreeSync screens), and "suivi camera" (GameConfig::follow_player): the
 //   controlled NPC stays at the centre of the screen, then the 3D lighting
 //   and its options, "qualite eclairage" (GameConfig::lighting_quality:
 //   basse, moyenne, haute) among them;
@@ -95,7 +97,7 @@ public:
         // Controls.
         Keyboard, Pad, Directional, Aim, Draw, PreciseAim, Run, Vibration, VibrationIntensity,
         // Display.
-        Native, Zoom, Smooth, Follow, Lighting, LightingQuality, Smoke, Flashlight, CeilingLights, Ambient,
+        Native, Zoom, Smooth, FrameRate, Follow, Lighting, LightingQuality, Smoke, Flashlight, CeilingLights, Ambient,
         // Effects.
         Impact, Blood, Casings, BarrelLeaks, Debris, LaserSight, LaserColour,
         // Game.

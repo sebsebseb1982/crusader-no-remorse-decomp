@@ -37,6 +37,8 @@ public:
     void maximize();
     // Desktop fullscreen on / off (Alt+Enter); true when it is now on.
     bool toggle_fullscreen();
+    // The refresh rate (Hz) of the screen the window is on; 0 if unknown.
+    int refresh_rate() const;
     // Size of the window's drawing area in real pixels.
     void output_size(int* w, int* h) const;
     // Changes the size of the frames given to present (the window is unchanged).

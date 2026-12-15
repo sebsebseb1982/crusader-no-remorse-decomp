@@ -1460,6 +1460,7 @@ void test_menu_texts_fit(const std::filesystem::path& data) {
             case E::VoxelSilencer: values.push_back("100%"); break;
             case E::Native: values.push_back("16:9"); break;
             case E::Zoom: values = {tr("AUTO"), "x1.5"}; break;
+            case E::FrameRate: values = {tr("MAX"), "60"}; break;
             case E::LightingQuality: values = {tr("LOW"), tr("MEDIUM"), tr("HIGH")}; break;
             case E::LaserColour: values = {tr("RED"), tr("GREEN"), tr("BLUE")}; break;
             case E::Language:

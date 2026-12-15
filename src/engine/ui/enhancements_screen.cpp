@@ -10,7 +10,7 @@ namespace crusader {
 
 namespace {
 
-// At most 11 rows a page.
+// At most 12 rows a page.
 constexpr int kPanelX0 = 100, kPanelY0 = 34, kPanelX1 = 539, kPanelY1 = 465;
 constexpr int kTitleY = 66, kIconSize = 14, kIconGap = 8;
 constexpr int kRowX0 = 130, kRowX1 = 509, kRowY0 = 90, kRowStep = 26, kRowHeight = 24;
@@ -81,9 +81,9 @@ constexpr Entry kMainEntries[] = {Entry::Controls, Entry::Display, Entry::Effect
 constexpr Entry kControlsEntries[] = {Entry::Keyboard,   Entry::Pad,         Entry::Directional, Entry::Aim,
                                       Entry::Draw,       Entry::PreciseAim,  Entry::Run,
                                       Entry::Vibration,  Entry::VibrationIntensity, Entry::AnalogueMovement, Entry::Back};
-constexpr Entry kDisplayEntries[] = {Entry::Native,     Entry::Zoom,          Entry::Smooth,  Entry::Follow,
-                                     Entry::Lighting,   Entry::LightingQuality, Entry::Smoke, Entry::Flashlight,
-                                     Entry::CeilingLights, Entry::Ambient,    Entry::Back};
+constexpr Entry kDisplayEntries[] = {Entry::Native,     Entry::Zoom,     Entry::Smooth,          Entry::FrameRate,
+                                     Entry::Follow,     Entry::Lighting, Entry::LightingQuality, Entry::Smoke,
+                                     Entry::Flashlight, Entry::CeilingLights, Entry::Ambient,     Entry::Back};
 
 // The lighting quality's names (GameConfig::lighting_quality).
 // @orig none: port-only enhancements window
@@ -163,6 +163,7 @@ std::string EnhancementsScreen::option_name(Entry entry) {
     case Entry::Native: return tr("NATIVE RESOLUTION");
     case Entry::Zoom: return tr("ZOOM");
     case Entry::Smooth: return tr("SMOOTHING");
+    case Entry::FrameRate: return tr("FRAME RATE");
     case Entry::Follow: return tr("CAMERA FOLLOW");
     case Entry::Lighting: return tr("3D LIGHTING");
     case Entry::AnalogueMovement: return tr("ANALOGUE MOVEMENT");
@@ -313,6 +314,9 @@ void EnhancementsScreen::draw(Surface8& screen) const {
         }
         case Entry::Smooth:
             on = config_->smooth_scaling;
+            break;
+        case Entry::FrameRate:
+            value = config_->frame_limit ? std::to_string(config_->frame_limit) : tr("MAX");
             break;
         case Entry::Follow:
             on = config_->follow_player;
@@ -520,6 +524,8 @@ void EnhancementsScreen::activate(int row) {
         config_->view_zoom_pct = GameConfig::next_view_zoom(config_->view_zoom_pct, config_->view_zoom_limit_pct);
         break;
     case Entry::Smooth: config_->smooth_scaling = !config_->smooth_scaling; break;
+    // No limit, or one frame a tick (GameConfig::frame_limit).
+    case Entry::FrameRate: config_->frame_limit = config_->frame_limit ? 0 : 60; break;
     case Entry::Follow: config_->follow_player = !config_->follow_player; break;
     case Entry::Lighting: config_->lighting = !config_->lighting; break;
     case Entry::AnalogueMovement: config_->analogue_movement = !config_->analogue_movement; break;

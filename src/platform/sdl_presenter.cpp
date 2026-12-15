@@ -78,6 +78,13 @@ bool SdlPresenter::toggle_fullscreen() {
 
 void SdlPresenter::maximize() { SDL_MaximizeWindow(window_); }
 
+int SdlPresenter::refresh_rate() const {
+    const int display = SDL_GetWindowDisplayIndex(window_);
+    SDL_DisplayMode mode;
+    if (display < 0 || SDL_GetCurrentDisplayMode(display, &mode) != 0) return 0;
+    return mode.refresh_rate;
+}
+
 void SdlPresenter::output_size(int* w, int* h) const {
     SDL_GetRendererOutputSize(renderer_, w, h);
 }

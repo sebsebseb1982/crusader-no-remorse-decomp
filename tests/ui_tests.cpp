@@ -151,6 +151,12 @@ void test_vibration_settings() {
     choose(smooth, Entry::Display);
     choose(smooth, Entry::Smooth);
     CHECK(config.smooth_scaling);
+    // The frame rate: no limit, 60 (one frame a tick), no limit.
+    CHECK(config.frame_limit == 0);
+    choose(smooth, Entry::FrameRate);
+    CHECK(config.frame_limit == 60);
+    choose(smooth, Entry::FrameRate);
+    CHECK(config.frame_limit == 0);
 
     // Without the 3D lighting, its smoke, flashlight and ambient light are
     // greyed and stay as they are.
@@ -211,7 +217,7 @@ void test_enhancements_pages() {
         EnhancementsScreen s(fonts, config, pad_focus);
         choose(s, page);
         CHECK(s.page() != Page::Main && s.focus() == 0 && s.entries().back() == Entry::Back);
-        CHECK(s.entries().size() <= 11 && s.row_rect(static_cast<int>(s.entries().size()) - 1).y1 < 460);
+        CHECK(s.entries().size() <= 12 && s.row_rect(static_cast<int>(s.entries().size()) - 1).y1 < 460);
     }
     choose(screen, Entry::Controls);
     choose(screen, Entry::AnalogueMovement);

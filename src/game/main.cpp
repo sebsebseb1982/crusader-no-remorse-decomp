@@ -87,6 +87,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -256,6 +257,36 @@ void open_url(const std::string& url) {
     std::fprintf(stderr, "cannot open %s: SDL too old\n", url.c_str());
 #endif
 }
+
+// Port addition (issue #59): holds the frames to a rate of their own
+// (GameConfig::frame_limit), on the performance counter: each frame starts a
+// period after the one before, whatever the frame took (a frame more than a
+// period late starts the count again).
+class FramePacer {
+public:
+    // @orig none: port's frame rate limit
+    void wait(int fps) {
+        const std::uint64_t freq = SDL_GetPerformanceFrequency();
+        const std::uint64_t period = freq / static_cast<std::uint64_t>(fps);
+        std::uint64_t now = SDL_GetPerformanceCounter();
+        if (fps != fps_ || next_ == 0 || now > next_ + period) {
+            next_ = now;
+            fps_ = fps;
+        }
+        while (now < next_) {
+            // Asleep but for the last 2 ms, which SDL_Delay could overshoot.
+            const double ms = 1000.0 * static_cast<double>(next_ - now) / static_cast<double>(freq);
+            if (ms > 2.0) SDL_Delay(static_cast<Uint32>(ms - 2.0));
+            now = SDL_GetPerformanceCounter();
+        }
+        next_ += period;
+    }
+    void reset() { next_ = 0; }
+
+private:
+    std::uint64_t next_ = 0;
+    int fps_ = 0;
+};
 
 // The performance overlay (F11, or --perf at start; No Remorse issue #35):
 // where a frame's time goes, averaged over half a second, in the top left
@@ -952,7 +983,16 @@ int main(int argc, char** argv) {
         int vpad_right_x = 0, vpad_right_y = 0;
 #endif
         bool running = true;
+        FramePacer pacer;
         while (running) {
+            // Port addition (issue #59): the frame rate limit, waited for
+            // before the events so that they are fresh. A screen at that rate
+            // or below needs no clock: its vertical sync already holds the
+            // game to it, and a clock of our own would beat against it.
+            const int frame_limit = game.config().frame_limit;
+            const int refresh = presenter.refresh_rate();
+            if (frame_limit > 0 && !(refresh > 0 && refresh <= frame_limit + 1)) pacer.wait(frame_limit);
+            else pacer.reset();
             const bool analogue_movement = game.analogue_movement_enabled();
             gamepad.set_roll_combo(game.roll_combo_available());
             SDL_Event ev;
@@ -1115,7 +1155,15 @@ int main(int argc, char** argv) {
             }
 
             const std::uint64_t t_update = SDL_GetPerformanceCounter();
-            game.update(static_cast<std::uint32_t>(seconds * 1'000'000));
+            // With the limit, a frame a period, so a tick a frame at 60: the
+            // clock's jitter (a frame a little late, the next a little early)
+            // would otherwise give a frame no tick and the next two. The
+            // period rounded up, as the kernel's tick (Game::update).
+            std::uint32_t elapsed_us = static_cast<std::uint32_t>(seconds * 1'000'000);
+            if (frame_limit > 0 && std::abs(seconds * frame_limit - 1.0) < 0.25) {
+                elapsed_us = static_cast<std::uint32_t>((1'000'000 + frame_limit - 1) / frame_limit);
+            }
+            game.update(elapsed_us);
             frame_times.update = ms(t_update, SDL_GetPerformanceCounter());
             if (game.quit_requested()) running = false;
             if (game.mouse_in_play() != relative_mouse) {

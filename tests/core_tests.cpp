@@ -130,6 +130,23 @@ void check_config() {
                   !GameConfig::parse(smooth.text()).smooth_scaling,
               "config smoothscaling off written");
     }
+    // "framelimit" (port addition, issue #59): no limit by default and not
+    // written, written when set, erased when cleared; below 30, no limit.
+    {
+        GameConfig limit = GameConfig::parse("irq=7\r\n");
+        check(limit.frame_limit == 0 && limit.text().find("framelimit") == std::string::npos, "config framelimit off");
+        limit.frame_limit = 60;
+        check(limit.text().find("framelimit=60") != std::string::npos &&
+                  GameConfig::parse(limit.text()).frame_limit == 60,
+              "config framelimit written");
+        limit.frame_limit = 0;
+        check(limit.text().find("framelimit") == std::string::npos, "config framelimit erased");
+        check(GameConfig::parse("framelimit=5\r\n").frame_limit == 0 &&
+                  GameConfig::parse("framelimit=abc\r\n").frame_limit == 0,
+              "config framelimit nonsense");
+        // An enhancements key: a file with it is not a fresh install.
+        check(!GameConfig::parse("framelimit=60\r\n").smooth_scaling, "config framelimit not fresh");
+    }
     // "widescreen169" (port addition, Android): off by default and not written,
     // written when set, erased when cleared.
     {

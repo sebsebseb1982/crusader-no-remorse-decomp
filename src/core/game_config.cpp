@@ -56,7 +56,7 @@ constexpr std::string_view kEnhancementKeys[] = {
     "drawonaim", "preciseaim", "togglerun", "impactmarks", "bloodmarks", "goremode", "casings",
     "barrelleaks", "debris", "glassdebris", "scenerydebris", "lasersight", "lasercolor", "remainsloot", "language",
     "fixoriginalbugs", "vibration", "vibrationintensity", "frontroll", "crouchedsteps", "lightingquality", "christmas",
-    "voxelsilencer", "analoguemovement", "minigun"
+    "voxelsilencer", "analoguemovement", "minigun", "framelimit"
 };
 
 // "lightingquality": low, medium, high (GameConfig::lighting_quality).
@@ -137,6 +137,7 @@ GameConfig GameConfig::parse(std::string_view text) {
         else if (key == "directionalmove") c.directional_move = value == "true";
         else if (key == "viewzoom") c.view_zoom_pct = view_zoom_pct_of(value);
         else if (key == "smoothscaling") c.smooth_scaling = value == "true";
+        else if (key == "framelimit") c.frame_limit = number(value) >= 30 ? std::min(number(value), 1000) : 0;
         else if (key == "lighting") c.lighting = value == "true";
         else if (key == "lightingquality") {
             for (int q = 0; q < 3; ++q)
@@ -307,6 +308,8 @@ std::string GameConfig::text() const {
     out.set("directionalmove", directional_move ? "true" : "false");
     out.set("viewzoom", view_zoom_text(view_zoom_pct));
     out.set("smoothscaling", smooth_scaling ? "true" : "false");
+    if (frame_limit) out.set("framelimit", std::to_string(frame_limit));
+    else out.erase("framelimit");
     if (!native_resolution) out.set("nativeresolution", "false");
     else out.erase("nativeresolution");
     if (widescreen_16_9) out.set("widescreen169", "true");
