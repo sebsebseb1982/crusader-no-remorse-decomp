@@ -52,7 +52,7 @@ void check_config() {
                       // A fresh install's file: the enhancements it got, written.
                       "followplayer=true\r\ndirectionalmove=true\r\nviewzoom=2\r\nsmoothscaling=true\r\n"
                       "directionalaim=true\r\ntogglerun=true\r\nimpactmarks=true\r\nbloodmarks=true\r\n"
-                      "casings=true\r\nbarrelleaks=true\r\nglassdebris=true\r\nscenerydebris=true\r\n"
+                      "casings=true\r\nbarrelleaks=true\r\ndebris=true\r\n"
                       "lighting=true\r\n"
                       "flashlight=false\r\nremainsloot=true\r\nfixoriginalbugs=true\r\n",
           "config written over its lines, other keys kept");
@@ -308,11 +308,24 @@ void check_config() {
     // port wrote) keeps the old defaults for the missing ones.
     for (const GameConfig& f : {GameConfig::parse("irq=7\r\ndma=1\r\n"), GameConfig::load("NO_SUCH.CFG")}) {
         check(f.follow_player && f.directional_move && f.directional_aim && f.smooth_scaling && f.toggle_run &&
-                  f.impact_marks && f.blood_marks && !f.gore_mode && f.casings && f.barrel_leaks && f.glass_debris &&
-                  f.scenery_debris && f.lighting && f.remains_loot && f.view_zoom_pct == 200 && f.fix_original_bugs && !f.flashlight,
+                  f.impact_marks && f.blood_marks && !f.gore_mode && f.casings && f.barrel_leaks && f.debris &&
+                  f.lighting && f.remains_loot && f.view_zoom_pct == 200 && f.fix_original_bugs && !f.flashlight,
               "config fresh install defaults");
         check(f.language.empty() && f.check_updates == -1 && f.native_resolution && f.autosave,
               "config fresh install: AUTO language, the online question still asked");
+    }
+    // "debris" gathers "glassdebris" and "scenerydebris": a file written
+    // before gets it on when either was, and loses them once written again.
+    {
+        check(GameConfig::parse("glassdebris=false\r\nscenerydebris=true\r\n").debris &&
+                  GameConfig::parse("glassdebris=true\r\nscenerydebris=false\r\n").debris &&
+                  !GameConfig::parse("glassdebris=false\r\nscenerydebris=false\r\n").debris &&
+                  !GameConfig::parse("debris=false\r\nglassdebris=true\r\n").debris,
+              "config debris from the two options it gathers");
+        const std::string text = GameConfig::parse("glassdebris=true\r\nscenerydebris=true\r\n").text();
+        check(text.find("debris=true") != std::string::npos && text.find("glassdebris") == std::string::npos &&
+                  text.find("scenerydebris") == std::string::npos,
+              "config debris written alone");
     }
     {
         const GameConfig old = GameConfig::parse("irq=7\r\nlanguage=fr\r\n");
@@ -741,7 +754,8 @@ void check_news() {
     check(day_two.size() == 3 && count_unread(day_two, read) == 1, "news: a third news of the same day is new");
     // Config: asked until answered, the news read.
     GameConfig c = GameConfig::parse("irq=7\r\n");
-    check(c.check_updates == -1 && c.news_read == 0 && c.news_seen.empty(), "news: config defaults");
+    check(c.check_updates == -1 && c.check_news == -1 && c.news_read == 0 && c.news_seen.empty(),
+          "news: config defaults");
     check(c.text().find("checkupdates") == std::string::npos && c.text().find("newsread") == std::string::npos &&
               c.text().find("newsseen") == std::string::npos,
           "news: nothing written before an answer");
@@ -752,6 +766,19 @@ void check_news() {
     check(back.check_updates == 1 && back.news_read == 1795629600 && back.news_seen == c.news_seen,
           "news: config written and read");
     check(GameConfig::parse("checkupdates=false\r\n").check_updates == 0, "news: refused");
+    // The updates and the news apart; a file written before "checknews" has
+    // the one answer for both.
+    {
+        const GameConfig old = GameConfig::parse("checkupdates=true\r\n");
+        check(old.check_updates == 1 && old.check_news == 1, "news: checkupdates answered for both");
+        const GameConfig apart = GameConfig::parse("checkupdates=true\r\nchecknews=false\r\n");
+        check(apart.check_updates == 1 && apart.check_news == 0, "news: checknews apart");
+        GameConfig n = GameConfig::parse("irq=7\r\n");
+        n.check_updates = 0;
+        n.check_news = 1;
+        const GameConfig both = GameConfig::parse(n.text());
+        check(both.check_updates == 0 && both.check_news == 1, "news: both written and read");
+    }
 }
 
 // The No Regret data (port addition, GitHub issue #25): found by its content,

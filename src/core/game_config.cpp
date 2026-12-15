@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 
@@ -53,7 +54,7 @@ constexpr std::string_view kEnhancementKeys[] = {
     "followplayer", "directionalmove", "viewzoom", "smoothscaling", "lighting", "volumetricsmoke", "flashlight",
     "ceilinglights", "ambientlight", "nativeresolution", "widescreen169", "autosave", "directionalaim",
     "drawonaim", "preciseaim", "togglerun", "impactmarks", "bloodmarks", "goremode", "casings",
-    "barrelleaks", "glassdebris", "scenerydebris", "lasersight", "lasercolor", "remainsloot", "language",
+    "barrelleaks", "debris", "glassdebris", "scenerydebris", "lasersight", "lasercolor", "remainsloot", "language",
     "fixoriginalbugs", "vibration", "vibrationintensity", "frontroll", "crouchedsteps", "lightingquality", "christmas",
     "voxelsilencer", "analoguemovement", "minigun"
 };
@@ -109,6 +110,9 @@ GameConfig GameConfig::load(const std::filesystem::path& path) {
 GameConfig GameConfig::parse(std::string_view text) {
     GameConfig c;
     bool enhancements = false;  // a key of the enhancements window
+    // The two options "debris" gathers, in a file written before it.
+    std::optional<bool> glass_debris, scenery_debris, debris;
+    bool news_key = false;
     while (!text.empty()) {
         const auto end = text.find_first_of("\r\n");
         const std::string_view line = text.substr(0, end);
@@ -154,8 +158,9 @@ GameConfig GameConfig::parse(std::string_view text) {
         else if (key == "goremode") c.gore_mode = value == "true";
         else if (key == "casings") c.casings = value == "true";
         else if (key == "barrelleaks") c.barrel_leaks = value == "true";
-        else if (key == "glassdebris") c.glass_debris = value == "true";
-        else if (key == "scenerydebris") c.scenery_debris = value == "true";
+        else if (key == "debris") debris = value == "true";
+        else if (key == "glassdebris") glass_debris = value == "true";
+        else if (key == "scenerydebris") scenery_debris = value == "true";
         else if (key == "lasersight") c.laser_sight = value == "true";
         else if (key == "lasercolor") c.laser_colour = value == "green" ? 1 : value == "blue" ? 2 : 0;
         else if (key == "remainsloot") c.remains_loot = value == "true";
@@ -163,6 +168,10 @@ GameConfig GameConfig::parse(std::string_view text) {
         else if (key == "christmas") c.christmas = value != "false";
         else if (key == "minigun") c.minigun = value != "false";
         else if (key == "checkupdates") c.check_updates = value == "false" ? 0 : value == "true" ? 1 : -1;
+        else if (key == "checknews") {
+            c.check_news = value == "false" ? 0 : value == "true" ? 1 : -1;
+            news_key = true;
+        }
         else if (key == "newsread") c.news_read = std::max<long long>(std::atoll(std::string(value).c_str()), 0);
         else if (key == "newsseen") {
             std::size_t pos = 0;
@@ -217,6 +226,9 @@ GameConfig GameConfig::parse(std::string_view text) {
             }
         }
     }
+    c.debris = debris ? *debris : glass_debris.value_or(false) || scenery_debris.value_or(false);
+    // Before "checknews", "checkupdates" answered for the news too.
+    if (!news_key) c.check_news = c.check_updates;
     if (!enhancements) c.set_fresh_install_defaults();
     return c;
 }
@@ -233,8 +245,7 @@ void GameConfig::set_fresh_install_defaults() {
     blood_marks = true;
     casings = true;
     barrel_leaks = true;
-    glass_debris = true;
-    scenery_debris = true;
+    debris = true;
     lighting = true;
     remains_loot = true;
     fix_original_bugs = true;
@@ -260,7 +271,7 @@ GameConfig GameConfig::without_enhancements() const {
     out.smooth_scaling = false;
     out.autosave = false;
     out.impact_marks = out.blood_marks = out.gore_mode = out.casings = false;
-    out.barrel_leaks = out.glass_debris = out.scenery_debris = false;
+    out.barrel_leaks = out.debris = false;
     out.laser_sight = false;
     out.remains_loot = false;
     out.fix_original_bugs = false;
@@ -311,8 +322,9 @@ std::string GameConfig::text() const {
     else out.erase("goremode");
     out.set("casings", casings ? "true" : "false");
     out.set("barrelleaks", barrel_leaks ? "true" : "false");
-    out.set("glassdebris", glass_debris ? "true" : "false");
-    out.set("scenerydebris", scenery_debris ? "true" : "false");
+    out.set("debris", debris ? "true" : "false");
+    out.erase("glassdebris");
+    out.erase("scenerydebris");
     if (laser_sight) out.set("lasersight", "true");
     else out.erase("lasersight");
     // "lasercolor" (port addition): red by default, written only when another
@@ -335,6 +347,8 @@ std::string GameConfig::text() const {
     else out.erase("language");
     if (check_updates >= 0) out.set("checkupdates", check_updates ? "true" : "false");
     else out.erase("checkupdates");
+    if (check_news >= 0) out.set("checknews", check_news ? "true" : "false");
+    else out.erase("checknews");
     if (!christmas) out.set("christmas", "false");
     else out.erase("christmas");
     if (!minigun) out.set("minigun", "false");

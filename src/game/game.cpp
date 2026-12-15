@@ -600,24 +600,24 @@ void Game::reset_world() {
             scenery_debris_.add_casing(*world_, c.at, c.shell);
     };
     hooks.item_hit = [this, lift_casings](const ItemHit& hit) {
-        if (config_.glass_debris) glass_debris_.hit(*world_, hit, kernel_->ticks());
+        if (config_.debris) glass_debris_.hit(*world_, hit, kernel_->ticks());
         if (hit.blast) lift_casings({hit.from_x, hit.from_y, hit.from_z}, SceneryDebris::blast_reach(hit.fire_type));
-        if (config_.scenery_debris || config_.casings) scenery_debris_.hit(*world_, hit, kernel_->ticks());
+        if (config_.debris || config_.casings) scenery_debris_.hit(*world_, hit, kernel_->ticks());
     };
     hooks.item_breaking = [this](ObjId item) {
-        if (config_.scenery_debris) scenery_debris_.breaking(*world_, shapes_, item, kernel_->ticks());
+        if (config_.debris) scenery_debris_.breaking(*world_, shapes_, item, kernel_->ticks());
     };
     // An explosion without splash damage blows the debris about all the same.
     hooks.quiet_explosion = [this, lift_casings](std::int32_t x, std::int32_t y, std::int32_t z, int size) {
         const double reach = 64 + 32 * size;
-        if (config_.glass_debris) glass_debris_.blast(*world_, {x, y, z}, reach, kernel_->ticks());
+        if (config_.debris) glass_debris_.blast(*world_, {x, y, z}, reach, kernel_->ticks());
         lift_casings({x, y, z}, reach);
-        if (config_.scenery_debris || config_.casings) scenery_debris_.blast({x, y, z}, reach, kernel_->ticks());
+        if (config_.debris || config_.casings) scenery_debris_.blast({x, y, z}, reach, kernel_->ticks());
     };
     hooks.shot_landed = [this](ObjId hit, std::int32_t x, std::int32_t y, std::int32_t z, int fire_type) {
         if (config_.impact_marks) damage_marks_.record(*world_, hit, {x, y, z}, fire_type);
         if (played_config().barrel_leaks) barrel_leaks_.shot(*world_, hit, {x, y, z}, fire_type, kernel_->ticks());
-        if (config_.scenery_debris || config_.casings) scenery_debris_.shot_landed({x, y, z}, fire_type);
+        if (config_.debris || config_.casings) scenery_debris_.shot_landed({x, y, z}, fire_type);
         // The Christmas mode: a firework where a rocket lands.
         if (christmas_on() && is_rocket_fire_type(fire_type)) christmas_rockets_.burst(*world_, audio_.get(), {x, y, z});
     };
@@ -625,7 +625,7 @@ void Game::reset_world() {
         if (played_config().barrel_leaks) barrel_leaks_.exploded(*world_, item, kernel_->ticks());
         // Scenery that the usecode blows up (once: damage_item told it
         // already), and robots.
-        if (config_.scenery_debris) scenery_debris_.breaking(*world_, shapes_, item, kernel_->ticks(), true);
+        if (config_.debris) scenery_debris_.breaking(*world_, shapes_, item, kernel_->ticks(), true);
     };
     hooks.item_damage = [this](ObjId item, int damage, int fire_type) {
         const Item* hit = world_->get(item);
@@ -646,7 +646,7 @@ void Game::reset_world() {
             damage_marks_.bleed(*world_, wound, config_.gore_mode, volley);
         }
         // A robot that dies bursts into metal (SceneryDebris::breaking skips the others).
-        if (config_.scenery_debris && wound.killed && !wound.bleeds)
+        if (config_.debris && wound.killed && !wound.bleeds)
             scenery_debris_.breaking(*world_, shapes_, wound.npc, kernel_->ticks());
     };
     world_->set_hooks(hooks);
@@ -1593,12 +1593,12 @@ void Game::update(std::uint32_t elapsed_us) {
     if (!movie_) animate_scenery();
     if (played_config().barrel_leaks) burn_in_fires();
     // Port addition: the glass debris fly and the piles follow them.
-    if (config_.glass_debris) glass_debris_.advance(*world_, kernel_->ticks());
+    if (config_.debris) glass_debris_.advance(*world_, kernel_->ticks());
     else if (!glass_debris_.empty()) glass_debris_.clear();
     // Port addition: the scenery's debris and the casings blasts threw fly.
-    scenery_debris_.keep(config_.scenery_debris, config_.casings);
-    if (config_.scenery_debris || config_.casings) scenery_debris_.advance(*world_, kernel_->ticks());
-    if (config_.scenery_debris) scenery_debris_.watch(*world_, shapes_, kernel_->ticks());
+    scenery_debris_.keep(config_.debris, config_.casings);
+    if (config_.debris || config_.casings) scenery_debris_.advance(*world_, kernel_->ticks());
+    if (config_.debris) scenery_debris_.watch(*world_, shapes_, kernel_->ticks());
     // Port addition (the Christmas mode): the bells ring while baubles fly,
     // the fireworks burn in the game's time.
     if (christmas_on()) {
@@ -1798,7 +1798,7 @@ void Game::next_start_up_movie() {
 void Game::save_config() {
     if (world_) world_->state.frameskip = config_.frameskip;
     // Port addition: the online check, once the player agreed to it.
-    if (online_fetch_ && config_.check_updates == 1) start_online_check();
+    start_online_check();
     if (config_file_.empty()) return;
     try {
         config_.save(config_file_);
@@ -1824,7 +1824,7 @@ void Game::remember_fullscreen(bool on) {
 
 struct Game::OnlineState {
     std::mutex mutex;
-    bool done = false;
+    bool release_done = false, news_done = false;
     std::optional<std::string> release, news;
 };
 
@@ -1833,20 +1833,33 @@ void Game::enable_online(UrlFetch fetch, std::function<void(const std::string&)>
     online_fetch_ = std::move(fetch);
     open_url_ = std::move(open_url);
     online_synchronous_ = synchronous;
-    if (online_fetch_ && config_.check_updates == 1) start_online_check();
+    start_online_check();
 }
 
 // @orig none: port's online news
 void Game::start_online_check() {
-    if (online_state_ || !online_fetch_) return;
-    online_state_ = std::make_shared<OnlineState>();
-    auto run = [state = online_state_, fetch = online_fetch_] {
-        auto release = fetch(kLatestReleaseUrl);
-        auto news = fetch(kNewsUrl);
+    if (!online_fetch_) return;
+    // Each file once, when its option is on (the player may switch one on
+    // after the other).
+    const bool release = config_.check_updates == 1 && !release_asked_;
+    const bool news = config_.check_news == 1 && !news_asked_;
+    if (!release && !news) return;
+    release_asked_ = release_asked_ || release;
+    news_asked_ = news_asked_ || news;
+    if (!online_state_) online_state_ = std::make_shared<OnlineState>();
+    auto run = [state = online_state_, fetch = online_fetch_, release, news] {
+        std::optional<std::string> release_json, news_json;
+        if (release) release_json = fetch(kLatestReleaseUrl);
+        if (news) news_json = fetch(kNewsUrl);
         const std::lock_guard lock(state->mutex);
-        state->release = std::move(release);
-        state->news = std::move(news);
-        state->done = true;
+        if (release) {
+            state->release = std::move(release_json);
+            state->release_done = true;
+        }
+        if (news) {
+            state->news = std::move(news_json);
+            state->news_done = true;
+        }
     };
     if (online_synchronous_) {
         run();
@@ -1860,12 +1873,18 @@ void Game::start_online_check() {
 // @orig none: port's online news
 void Game::poll_online() {
     if (!online_state_) return;
-    if (!online_received_) {
+    if (release_asked_ != release_received_ || news_asked_ != news_received_) {
         const std::unique_lock lock(online_state_->mutex, std::try_to_lock);
-        if (!lock.owns_lock() || !online_state_->done) return;
-        if (online_state_->release) latest_release_ = parse_latest_release(*online_state_->release);
-        if (online_state_->news) news_json_ = *online_state_->news;
-        online_received_ = true;
+        if (lock.owns_lock()) {
+            if (online_state_->release_done && !release_received_) {
+                if (online_state_->release) latest_release_ = parse_latest_release(*online_state_->release);
+                release_received_ = true;
+            }
+            if (online_state_->news_done && !news_received_) {
+                if (online_state_->news) news_json_ = *online_state_->news;
+                news_received_ = true;
+            }
+        }
     }
     // The news in the language of the port's texts, else the data's.
     const std::string language = !config_.language.empty()                  ? config_.language
@@ -1879,11 +1898,14 @@ void Game::poll_online() {
 }
 
 // @orig none: port's online news
-bool Game::OnlineMenu::ask() const { return game_->online_fetch_ && game_->config_.check_updates < 0; }
+bool Game::OnlineMenu::ask() const {
+    return game_->online_fetch_ && (game_->config_.check_updates < 0 || game_->config_.check_news < 0);
+}
 
 // @orig none: port's online news
 void Game::OnlineMenu::answer(bool check) {
-    game_->config_.check_updates = check ? 1 : 0;
+    // The question asks for both.
+    game_->config_.check_updates = game_->config_.check_news = check ? 1 : 0;
     game_->save_config();
 }
 
@@ -1950,7 +1972,7 @@ void Game::OnlineMenu::restart() {
 // @orig none: port's online news
 const std::vector<NewsItem>& Game::OnlineMenu::news() const {
     static const std::vector<NewsItem> none;
-    return game_->config_.check_updates == 1 ? game_->news_ : none;
+    return game_->config_.check_news == 1 ? game_->news_ : none;
 }
 
 // @orig none: port's online news
@@ -3157,7 +3179,7 @@ bool Game::render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb) 
     std::vector<PointLight> extra;
     if (played_config().barrel_leaks) extra = barrel_leaks_.lights(*world_);
     // Port addition: the burning debris.
-    if (config_.scenery_debris) {
+    if (config_.debris) {
         const std::vector<PointLight> fires = scenery_debris_.lights();
         extra.insert(extra.end(), fires.begin(), fires.end());
     }
@@ -3377,8 +3399,8 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     DisplayExtras glass;
     // F3 (toggle_original_view): the display enhancements keep running, unseen.
     const bool enhanced = !original_view_;
-    if (config_.glass_debris && enhanced) glass_debris_.extras(glass);
-    if ((config_.scenery_debris || config_.casings) && enhanced) scenery_debris_.extras(glass);
+    if (config_.debris && enhanced) glass_debris_.extras(glass);
+    if ((config_.debris || config_.casings) && enhanced) scenery_debris_.extras(glass);
     // Port addition (the Christmas mode): little Christmas trees on the
     // desks and the furniture.
     const bool trees = christmas_on();
@@ -3429,7 +3451,7 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     // DLIST.C 11A0:05xx: right after item 1, in combat (or holstering,
     // last action 0xB), its weapon (WPNOVLAY.DAT), unmirrored, at the item's
     // screen place plus the offsets of the current action, direction, frame.
-    const bool fires = config_.scenery_debris && enhanced;
+    const bool fires = config_.debris && enhanced;
     const auto after = [this, &list, marks, casings, leaks, fires, snow](Surface8& surface, const DrawItem& d) {
         if (snow) christmas_snow_.cover(surface, d);
         if (marks) damage_marks_.draw(surface, d);

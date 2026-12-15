@@ -206,7 +206,7 @@ void test_enhancements_pages() {
     // The first page: a row per page, "retour" last.
     CHECK(screen.page() == Page::Main && screen.entries().size() == 6 && screen.entries().back() == Entry::Back);
     // Every page ends with "retour" and fits the window.
-    for (Entry page : {Entry::Controls, Entry::Display, Entry::Effects, Entry::Game, Entry::Cheats}) {
+    for (Entry page : {Entry::Controls, Entry::Display, Entry::Effects, Entry::Game, Entry::Bonus}) {
         EnhancementsScreen s(fonts, config, pad_focus);
         choose(s, page);
         CHECK(s.page() != Page::Main && s.focus() == 0 && s.entries().back() == Entry::Back);
@@ -241,24 +241,12 @@ void test_enhancements_pages() {
     CHECK(config.barrel_leaks && !config.casings);
     choose(screen, Entry::BarrelLeaks);
     CHECK(!config.barrel_leaks);
-    // Glass debris: off by default.
-    CHECK(!config.glass_debris);
-    choose(screen, Entry::GlassDebris);
-    CHECK(config.glass_debris && !config.barrel_leaks);
-    choose(screen, Entry::GlassDebris);
-    CHECK(!config.glass_debris);
-    // Scenery debris: off by default.
-    CHECK(!config.scenery_debris);
-    choose(screen, Entry::SceneryDebris);
-    CHECK(config.scenery_debris && !config.glass_debris);
-    choose(screen, Entry::SceneryDebris);
-    CHECK(!config.scenery_debris);
-    // Scenery debris: off by default.
-    CHECK(!config.scenery_debris);
-    choose(screen, Entry::SceneryDebris);
-    CHECK(config.scenery_debris && !config.glass_debris);
-    choose(screen, Entry::SceneryDebris);
-    CHECK(!config.scenery_debris);
+    // Debris (glass and scenery, one option): off by default.
+    CHECK(!config.debris);
+    choose(screen, Entry::Debris);
+    CHECK(config.debris && !config.barrel_leaks);
+    choose(screen, Entry::Debris);
+    CHECK(!config.debris);
     // Laser sight, and the colour that cycles red, green, blue.
     choose(screen, Entry::LaserSight);
     CHECK(config.laser_sight);
@@ -285,31 +273,49 @@ void test_enhancements_pages() {
     CHECK(config.voxel_silencer);
     choose(screen, Entry::VoxelSilencer);
     CHECK(!config.voxel_silencer);
+    // Updates and news: two options, unanswered at first (off), each on
+    // its own.
+    CHECK(config.check_updates == -1 && config.check_news == -1);
+    choose(screen, Entry::Updates);
+    CHECK(config.check_updates == 1 && config.check_news == -1);
+    choose(screen, Entry::News);
+    CHECK(config.check_updates == 1 && config.check_news == 1);
+    choose(screen, Entry::Updates);
+    CHECK(config.check_updates == 0 && config.check_news == 1);
+    choose(screen, Entry::News);
+    CHECK(config.check_updates == 0 && config.check_news == 0);
     choose(screen, Entry::Back);
     CHECK(screen.page() == Page::Main && screen.focus() == screen.row_of(Entry::Game));
-    // Cheats: "butin des restes", off by default.
+    // Bonus: the minigun (on by default), "butin des cendres" (off by
+    // default).
+    choose(screen, Entry::Bonus);
+    CHECK(screen.page() == Page::Bonus && screen.entries().size() == 3);
+    CHECK(config.minigun);
+    choose(screen, Entry::Minigun);
+    CHECK(!config.minigun);
+    choose(screen, Entry::Minigun);
+    CHECK(config.minigun);
     CHECK(!config.remains_loot);
-    choose(screen, Entry::Cheats);
     choose(screen, Entry::RemainsLoot);
     CHECK(config.remains_loot);
     choose(screen, Entry::RemainsLoot);
     CHECK(!config.remains_loot);
-    screen.key(gump_key::kEscape);
-    CHECK(screen.page() == Page::Main && screen.focus() == screen.row_of(Entry::Cheats));
-    // Language (the repository's files, French data): auto, German, English,
-    // French, auto.
-    choose(screen, Entry::Game);
     // The Christmas mode: offered only from 24 to 31 December; then on by
-    // default, the last row before "retour".
+    // default, after the minigun.
     CHECK(screen.row_of(Entry::Christmas) < 0);
     EnhancementsScreen::set_christmas_option(true);
-    CHECK(config.christmas && screen.row_of(Entry::Christmas) == static_cast<int>(screen.entries().size()) - 2);
+    CHECK(config.christmas && screen.row_of(Entry::Christmas) == 1 && screen.entries().size() == 4);
     choose(screen, Entry::Christmas);
     CHECK(!config.christmas);
     choose(screen, Entry::Christmas);
     CHECK(config.christmas);
     EnhancementsScreen::set_christmas_option(false);
     CHECK(screen.row_of(Entry::Christmas) < 0);
+    screen.key(gump_key::kEscape);
+    CHECK(screen.page() == Page::Main && screen.focus() == screen.row_of(Entry::Bonus));
+    // Language (the repository's files, French data): auto, German, English,
+    // French, auto.
+    choose(screen, Entry::Game);
     CHECK(std::string(tr("BACK")) == "RETOUR");
     choose(screen, Entry::Language);
     CHECK(config.language == "de" && selected_language().name == "DEUTSCH" && std::string(tr("BACK")) == "ZURUECK");

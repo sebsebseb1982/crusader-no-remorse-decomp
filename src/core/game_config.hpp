@@ -113,14 +113,13 @@ public:
     // pool that catches fire when they blow up and burns whoever stands in it
     // (barrel_leaks.hpp).
     bool barrel_leaks = false;
-    // Port addition, written only when set: "glassdebris", a glass wall's
-    // debris fly the way the shot that broke it went, and blasts blow them
-    // away (glass_debris.hpp).
-    bool glass_debris = false;
-    // Port addition: "scenerydebris", the scenery that breaks bursts into
-    // pieces of what it was made of and held, which blasts blow about
-    // (scenery_debris.hpp).
-    bool scenery_debris = false;
+    // Port addition: "debris", what breaks bursts into pieces that fly, bounce
+    // and scatter on the floor, which blasts blow about: a glass wall's
+    // debris fly the way the shot that broke it went (glass_debris.hpp), the
+    // rest of the scenery bursts into pieces of what it was made of and held
+    // (scenery_debris.hpp). Files written before read "glassdebris" and
+    // "scenerydebris", the two options it gathers: on when either was.
+    bool debris = false;
     // Port addition, written only when set: "lasersight", a beam from the
     // muzzle shows where the next shot goes in the aiming mode, locking on
     // the target it would take (laser_sight.hpp).
@@ -180,9 +179,14 @@ public:
     // (0: only the lamps light it, 100: the scene is not darkened at all).
     int ambient_light = 85;
     // Port addition, written once answered: "checkupdates", the game looks
-    // online for a newer version of the port and for its news (news.hpp).
-    // -1 (no key) asks the player on the main menu, then 1 or 0.
+    // online for a newer version of the port (news.hpp). -1 (no key) asks
+    // the player on the main menu, then 1 or 0.
     int check_updates = -1;
+    // Port addition, written once answered: "checknews", the game fetches
+    // the port's news (news.hpp), as check_updates. The main menu's question
+    // answers both; a file written before has only "checkupdates", which
+    // answered both then.
+    int check_news = -1;
     // Port addition, written only when off: "christmas", the Christmas mode
     // from 24 to 31 December (christmas_hat.hpp: the main menu's hat;
     // christmas_rockets.hpp: the rockets as baubles bursting into fireworks;

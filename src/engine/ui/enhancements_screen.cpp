@@ -75,9 +75,9 @@ using Entry = EnhancementsScreen::Entry;
 using Page = EnhancementsScreen::Page;
 
 constexpr Entry kMainEntriesNoRegret[] = {Entry::Controls, Entry::Display, Entry::Effects,
-                                          Entry::Game,     Entry::Cheats, Entry::NoRegret,  Entry::Back};
+                                          Entry::Game,     Entry::Bonus,   Entry::NoRegret, Entry::Back};
 constexpr Entry kMainEntries[] = {Entry::Controls, Entry::Display, Entry::Effects,
-                                  Entry::Game,     Entry::Cheats,  Entry::Back};
+                                  Entry::Game,     Entry::Bonus,   Entry::Back};
 constexpr Entry kControlsEntries[] = {Entry::Keyboard,   Entry::Pad,         Entry::Directional, Entry::Aim,
                                       Entry::Draw,       Entry::PreciseAim,  Entry::Run,
                                       Entry::Vibration,  Entry::VibrationIntensity, Entry::AnalogueMovement, Entry::Back};
@@ -90,15 +90,14 @@ constexpr Entry kDisplayEntries[] = {Entry::Native,     Entry::Zoom,          En
 std::string quality_label(int quality) {
     return quality <= 0 ? tr("LOW") : quality >= 2 ? tr("HIGH") : tr("MEDIUM");
 }
-constexpr Entry kEffectsEntries[] = {Entry::Impact,      Entry::Blood,       Entry::Casings,
-                                     Entry::BarrelLeaks, Entry::GlassDebris, Entry::SceneryDebris,
-                                     Entry::LaserSight,  Entry::LaserColour, Entry::Back};
-constexpr Entry kGameEntries[] = {Entry::Autosave, Entry::FixBugs, Entry::Language, Entry::Online,
-                                  Entry::VoxelSilencer, Entry::Minigun, Entry::Back};
+constexpr Entry kEffectsEntries[] = {Entry::Impact,     Entry::Blood,      Entry::Casings,
+                                     Entry::BarrelLeaks, Entry::Debris,    Entry::LaserSight,
+                                     Entry::LaserColour, Entry::Back};
+constexpr Entry kGameEntries[] = {Entry::Autosave, Entry::FixBugs,       Entry::Language,
+                                  Entry::Updates,  Entry::News,          Entry::VoxelSilencer, Entry::Back};
+constexpr Entry kBonusEntries[] = {Entry::Minigun, Entry::RemainsLoot, Entry::Back};
 // From 24 to 31 December (EnhancementsScreen::set_christmas_option).
-constexpr Entry kGameEntriesChristmas[] = {Entry::Autosave, Entry::FixBugs, Entry::Language, Entry::Online,
-                                           Entry::VoxelSilencer, Entry::Minigun, Entry::Christmas, Entry::Back};
-constexpr Entry kCheatsEntries[] = {Entry::RemainsLoot, Entry::Back};
+constexpr Entry kBonusEntriesChristmas[] = {Entry::Minigun, Entry::Christmas, Entry::RemainsLoot, Entry::Back};
 constexpr Entry kNoRegretEntries[] = {Entry::FrontRoll, Entry::CrouchedSteps, Entry::Back};
 
 // The name of a row that opens something (a page, the controller screen,
@@ -110,7 +109,7 @@ std::string button_label(Entry entry) {
     case Entry::Display: return tr("DISPLAY");
     case Entry::Effects: return tr("EFFECTS");
     case Entry::Game: return tr("GAME");
-    case Entry::Cheats: return tr("CHEATS");
+    case Entry::Bonus: return tr("BONUS");
     case Entry::NoRegret: return tr("NO REGRET");
     case Entry::Keyboard: return tr("KEYBOARD AND MOUSE");
     case Entry::Pad: return tr("CONTROLLER");
@@ -127,7 +126,7 @@ Page page_of(Entry entry) {
     case Entry::Display: return Page::Display;
     case Entry::Effects: return Page::Effects;
     case Entry::Game: return Page::Game;
-    case Entry::Cheats: return Page::Cheats;
+    case Entry::Bonus: return Page::Bonus;
     case Entry::NoRegret: return Page::NoRegret;
     default: return Page::Main;
     }
@@ -152,14 +151,58 @@ EnhancementsScreen::EnhancementsScreen(const FontSet& fonts, GameConfig& config,
     : fonts_(&fonts), config_(&config), pad_focus_(&pad_focus), vibration_preview_(std::move(vibration_preview)) {}
 
 // @orig none: port-only enhancements window
+std::string EnhancementsScreen::option_name(Entry entry) {
+    switch (entry) {
+    case Entry::Directional: return tr("DIRECTIONAL MOVE");
+    case Entry::Aim: return tr("DIRECTIONAL AIM");
+    case Entry::Draw: return tr("DRAW ON AIM");
+    case Entry::PreciseAim: return tr("PRECISE AIM");
+    case Entry::Run: return tr("TOGGLE RUN");
+    case Entry::Vibration: return tr("VIBRATION");
+    case Entry::VibrationIntensity: return tr("INTENSITY");
+    case Entry::Native: return tr("NATIVE RESOLUTION");
+    case Entry::Zoom: return tr("ZOOM");
+    case Entry::Smooth: return tr("SMOOTHING");
+    case Entry::Follow: return tr("CAMERA FOLLOW");
+    case Entry::Lighting: return tr("3D LIGHTING");
+    case Entry::AnalogueMovement: return tr("ANALOGUE MOVEMENT");
+    case Entry::VoxelSilencer: return tr("VOXEL SILENCER");
+    case Entry::LightingQuality: return tr("LIGHTING QUALITY");
+    case Entry::Smoke: return tr("VOLUMETRIC SMOKE");
+    case Entry::Flashlight: return tr("FLASHLIGHT");
+    case Entry::CeilingLights: return tr("CEILING LIGHTS");
+    case Entry::Ambient: return tr("AMBIENT LIGHT");
+    case Entry::Impact: return tr("IMPACT MARKS");
+    case Entry::Blood: return tr("BLOOD");
+    case Entry::Casings: return tr("CASINGS");
+    case Entry::BarrelLeaks: return tr("LEAKING BARRELS");
+    case Entry::Debris: return tr("DEBRIS");
+    case Entry::LaserSight: return tr("LASER SIGHT");
+    case Entry::LaserColour: return tr("LASER COLOUR");
+    case Entry::Autosave: return tr("AUTOSAVE");
+    case Entry::FixBugs: return tr("ORIGINAL BUG FIXES");
+    case Entry::Language: return tr("LANGUAGE");
+    case Entry::Updates: return tr("UPDATES");
+    case Entry::News: return tr("NEWS");
+    case Entry::Christmas: return tr("CHRISTMAS MODE");
+    case Entry::Minigun: return tr("MINIGUN");
+    case Entry::RemainsLoot: return tr("LOOT FROM REMAINS");
+    case Entry::FrontRoll: return tr("FRONT ROLL");
+    case Entry::CrouchedSteps: return tr("CROUCHED STEPS");
+    default: return button_label(entry);
+    }
+}
+
+// @orig none: port-only enhancements window
 std::span<const EnhancementsScreen::Entry> EnhancementsScreen::entries() const {
     switch (page_) {
     case Page::NoRegret: return kNoRegretEntries;
     case Page::Controls: return kControlsEntries;
     case Page::Display: return kDisplayEntries;
     case Page::Effects: return kEffectsEntries;
-    case Page::Game: return christmas_option_ ? std::span<const Entry>(kGameEntriesChristmas) : std::span<const Entry>(kGameEntries);
-    case Page::Cheats: return kCheatsEntries;
+    case Page::Game: return kGameEntries;
+    case Page::Bonus:
+        return christmas_option_ ? std::span<const Entry>(kBonusEntriesChristmas) : std::span<const Entry>(kBonusEntries);
     default:
         return no_regret_available() ? std::span<const Entry>(kMainEntriesNoRegret) : std::span<const Entry>(kMainEntries);
     }
@@ -212,7 +255,7 @@ void EnhancementsScreen::draw(Surface8& screen) const {
                               : page_ == Page::Effects  ? button_label(Entry::Effects)
                               : page_ == Page::Game     ? button_label(Entry::Game)
                               : page_ == Page::NoRegret ? button_label(Entry::NoRegret)
-                                                        : button_label(Entry::Cheats);
+                                                        : button_label(Entry::Bonus);
     const int title_width = TextWriter(*fonts_, kFont).measure(title).width;
     const int x0 = (screen.width - (kIconSize + kIconGap + title_width)) / 2;
     draw_plus_icon(screen, x0, kTitleY - 12, kIconSize, kGreen);
@@ -233,123 +276,93 @@ void EnhancementsScreen::draw(Surface8& screen) const {
             continue;
         }
         // An option: its name on the left, its state on the right.
-        std::string name;
+        const std::string name = option_name(entry);
         bool on = false;
         std::string value;
         switch (entry) {
         case Entry::Directional:
-            name = tr("DIRECTIONAL MOVE");
             on = config_->directional_move;
             break;
         case Entry::Aim:
-            name = tr("DIRECTIONAL AIM");
             on = config_->directional_aim;
             break;
         case Entry::Draw:
-            name = tr("DRAW ON AIM");
             on = config_->draw_on_aim;
             break;
         case Entry::PreciseAim:
-            name = tr("PRECISE AIM");
             on = config_->precise_aim;
             break;
         case Entry::Run:
-            name = tr("TOGGLE RUN");
             on = config_->toggle_run;
             break;
         case Entry::Vibration:
-            name = tr("VIBRATION");
             on = config_->vibration;
             break;
         case Entry::VibrationIntensity:
-            name = tr("INTENSITY");
             value = std::to_string(config_->vibration_intensity) + "%";
             break;
         case Entry::Native:
-            name = tr("NATIVE RESOLUTION");
             if (widescreen_option_ && config_->widescreen_16_9) value = "16:9";
             else on = config_->native_resolution;
             break;
         case Entry::Zoom: {
-            name = tr("ZOOM");
             const int pct = config_->view_zoom_pct;
             if (!pct) value = tr("AUTO");
             else value = "x" + std::to_string(pct / 100) + (pct % 100 == 50 ? ".5" : "");
             break;
         }
         case Entry::Smooth:
-            name = tr("SMOOTHING");
             on = config_->smooth_scaling;
             break;
         case Entry::Follow:
-            name = tr("CAMERA FOLLOW");
             on = config_->follow_player;
             break;
         case Entry::Lighting:
-            name = tr("3D LIGHTING");
             on = config_->lighting;
             break;
         case Entry::AnalogueMovement:
-            name = tr("ANALOGUE MOVEMENT");
             on = config_->analogue_movement;
             break;
         case Entry::VoxelSilencer:
-            name = tr("VOXEL SILENCER");
             on = config_->voxel_silencer;
             // Its library being generated: how far.
             if (config_->voxel_generation >= 0) value = std::to_string(int(config_->voxel_generation * 100)) + "%";
             break;
         case Entry::LightingQuality:
-            name = tr("LIGHTING QUALITY");
             value = quality_label(config_->lighting_quality);
             break;
         case Entry::Smoke:
-            name = tr("VOLUMETRIC SMOKE");
             on = config_->volumetric_smoke;
             break;
         case Entry::Flashlight:
-            name = tr("FLASHLIGHT");
             on = config_->flashlight;
             break;
         case Entry::CeilingLights:
-            name = tr("CEILING LIGHTS");
             on = config_->ceiling_lights;
             break;
         case Entry::Ambient:
-            name = tr("AMBIENT LIGHT");
             value = std::to_string(config_->ambient_light) + "%";
             break;
         case Entry::Impact:
-            name = tr("IMPACT MARKS");
             on = config_->impact_marks;
             break;
         case Entry::Blood:
-            name = tr("BLOOD");
             if (config_->blood_marks && config_->gore_mode) value = tr("GORE");
             else on = config_->blood_marks;
             break;
         case Entry::Casings:
-            name = tr("CASINGS");
             on = config_->casings;
             break;
         case Entry::BarrelLeaks:
-            name = tr("LEAKING BARRELS");
             on = config_->barrel_leaks;
             break;
-        case Entry::GlassDebris:
-            name = tr("GLASS DEBRIS");
-            on = config_->glass_debris;
-            break;
-        case Entry::SceneryDebris:
-            name = tr("SCENERY DEBRIS");
-            on = config_->scenery_debris;
+        case Entry::Debris:
+            on = config_->debris;
             break;
         case Entry::LaserSight:
-            name = tr("LASER SIGHT");
             on = config_->laser_sight;
             break;
         case Entry::LaserColour:
-            name = tr("LASER COLOUR");
             switch (config_->laser_colour) {
             case 1: value = tr("GREEN"); break;
             case 2: value = tr("BLUE"); break;
@@ -357,39 +370,33 @@ void EnhancementsScreen::draw(Surface8& screen) const {
             }
             break;
         case Entry::Autosave:
-            name = tr("AUTOSAVE");
             on = config_->autosave;
             break;
         case Entry::FixBugs:
-            name = tr("ORIGINAL BUG FIXES");
             on = config_->fix_original_bugs;
             break;
         case Entry::Language:
-            name = tr("LANGUAGE");
             value = selected_language().id.empty() ? tr("AUTO") : selected_language().name;
             break;
-        case Entry::Online:
-            name = tr("ONLINE NEWS");
+        case Entry::Updates:
             on = config_->check_updates == 1;
             break;
+        case Entry::News:
+            on = config_->check_news == 1;
+            break;
         case Entry::Christmas:
-            name = tr("CHRISTMAS MODE");
             on = config_->christmas;
             break;
         case Entry::Minigun:
-            name = tr("MINIGUN");
             on = config_->minigun;
             break;
         case Entry::RemainsLoot:
-            name = tr("LOOT FROM REMAINS");
             on = config_->remains_loot;
             break;
         case Entry::FrontRoll:
-            name = tr("FRONT ROLL");
             on = config_->front_roll;
             break;
         case Entry::CrouchedSteps:
-            name = tr("CROUCHED STEPS");
             on = config_->crouched_steps;
             break;
         default: break;
@@ -463,7 +470,7 @@ void EnhancementsScreen::back() {
                        : page_ == Page::Effects ? Entry::Effects
                        : page_ == Page::Game    ? Entry::Game
                        : page_ == Page::NoRegret ? Entry::NoRegret
-                                                : Entry::Cheats;
+                                                : Entry::Bonus;
     page_ = Page::Main;
     focus_ = std::max(row_of(from), 0);
 }
@@ -479,7 +486,7 @@ void EnhancementsScreen::activate(int row) {
     case Entry::Display:
     case Entry::Effects:
     case Entry::Game:
-    case Entry::Cheats:
+    case Entry::Bonus:
     case Entry::NoRegret: open(page_of(list[static_cast<std::size_t>(row)])); break;
     case Entry::Keyboard: keys_ = std::make_unique<KeyboardScreen>(*fonts_, *config_, keys_focus_); break;
     case Entry::Pad: pad_ = std::make_unique<GamepadScreen>(*fonts_, *config_, *pad_focus_); break;
@@ -537,8 +544,7 @@ void EnhancementsScreen::activate(int row) {
         break;
     case Entry::Casings: config_->casings = !config_->casings; break;
     case Entry::BarrelLeaks: config_->barrel_leaks = !config_->barrel_leaks; break;
-    case Entry::GlassDebris: config_->glass_debris = !config_->glass_debris; break;
-    case Entry::SceneryDebris: config_->scenery_debris = !config_->scenery_debris; break;
+    case Entry::Debris: config_->debris = !config_->debris; break;
     case Entry::LaserSight: config_->laser_sight = !config_->laser_sight; break;
     case Entry::LaserColour: config_->laser_colour = (config_->laser_colour + 1) % 3; break;
     case Entry::Autosave: config_->autosave = !config_->autosave; break;
@@ -555,7 +561,8 @@ void EnhancementsScreen::activate(int row) {
         select_language(config_->language);
         break;
     }
-    case Entry::Online: config_->check_updates = config_->check_updates == 1 ? 0 : 1; break;
+    case Entry::Updates: config_->check_updates = config_->check_updates == 1 ? 0 : 1; break;
+    case Entry::News: config_->check_news = config_->check_news == 1 ? 0 : 1; break;
     case Entry::Christmas: config_->christmas = !config_->christmas; break;
     case Entry::Minigun: config_->minigun = !config_->minigun; break;
     case Entry::Back: back(); break;

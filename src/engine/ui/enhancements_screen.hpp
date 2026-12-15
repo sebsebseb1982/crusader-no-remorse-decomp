@@ -27,31 +27,29 @@
 //   "fuites des barils" (GameConfig::barrel_leaks): the explosive barrels
 //   take more bullets, each pierces them, their fuel runs out into a pool
 //   that catches fire when they blow up and burns whoever stands in it
-//   (barrel_leaks.hpp), and "eclats de verre" (GameConfig::glass_debris): a
-//   glass wall's debris fly the way the shot that broke it went, and blasts
-//   blow them away (glass_debris.hpp), and "debris de decor"
-//   (GameConfig::scenery_debris): the scenery that breaks bursts into pieces
-//   of what it was made of and held, which blasts blow about
-//   (scenery_debris.hpp);
+//   (barrel_leaks.hpp), and "debris" (GameConfig::debris): a glass wall's
+//   debris fly the way the shot that broke it went (glass_debris.hpp), the
+//   rest of the scenery that breaks bursts into pieces of what it was made
+//   of and held (scenery_debris.hpp), and blasts blow them about;
 // - "jeu": "sauvegarde auto" (GameConfig::autosave): the game saves itself at
 //   the key moments of a mission, "correctifs original"
 //   (GameConfig::fix_original_bugs): bugs of the original game's scripts are
 //   corrected, and "langue" (GameConfig::language): the
 //   language of the port's texts, auto (the data's), then the others offered
-//   (language.hpp), in turn, and "nouveautes en ligne" (GameConfig::
-//   check_updates): the update notice and news of the main menu
-//   (news_screen.hpp), and "mode noel" (GameConfig::christmas): the
-//   Christmas mode of 24 to 31 December (christmas_hat.hpp), offered only
-//   then (set_christmas_option), and "minigun" (GameConfig::minigun): the
-//   MG-6 minigun sold by Weasel and given by F10 (minigun.hpp);
+//   (language.hpp), in turn, "mises a jour" (GameConfig::check_updates):
+//   the main menu's update notice, and "nouveautes" (GameConfig::
+//   check_news): its news (news_screen.hpp);
 // - "no regret": the Crusader: No Regret moves (GitHub issue #25), offered
 //   only when the player's No Regret data is found (core/no_regret.hpp): the
 //   front roll and the crouched steps (GameConfig::front_roll and
 //   crouched_steps, engine/world/no_regret_moves.hpp), with their keys under
 //   the panel;
-// - "triche": "butin des restes" (GameConfig::remains_loot): an enemy burnt,
-//   blown apart or vaporised drops its loot beside its remains
-//   (death_loot.hpp).
+// - "bonus": "minigun" (GameConfig::minigun): the MG-6 minigun sold by
+//   Weasel and given by F10 (minigun.hpp), "mode noel"
+//   (GameConfig::christmas): the Christmas mode of 24 to 31 December
+//   (christmas_hat.hpp), offered only then (set_christmas_option), and
+//   "butin des cendres" (GameConfig::remains_loot): an enemy burnt, blown
+//   apart or vaporised drops its loot beside its remains (death_loot.hpp).
 //
 // Look: the screen cleared, a small red framed window (colour 0x57) in the
 // middle, the title (the page's name on a page) with the "+" icon in green,
@@ -90,20 +88,20 @@ void draw_plus_icon(Surface8& screen, int x, int y, int size, std::uint8_t colou
 
 class EnhancementsScreen {
 public:
-    enum class Page { Main, Controls, Display, Effects, Game, Cheats, NoRegret };
+    enum class Page { Main, Controls, Display, Effects, Game, Bonus, NoRegret };
     enum class Entry {
         // The first page: one row per page.
-        Controls, Display, Effects, Game, Cheats, NoRegret,
+        Controls, Display, Effects, Game, Bonus, NoRegret,
         // Controls.
         Keyboard, Pad, Directional, Aim, Draw, PreciseAim, Run, Vibration, VibrationIntensity,
         // Display.
         Native, Zoom, Smooth, Follow, Lighting, LightingQuality, Smoke, Flashlight, CeilingLights, Ambient,
         // Effects.
-        Impact, Blood, Casings, BarrelLeaks, GlassDebris, SceneryDebris, LaserSight, LaserColour,
+        Impact, Blood, Casings, BarrelLeaks, Debris, LaserSight, LaserColour,
         // Game.
-        Autosave, FixBugs, Language, Online, Christmas, VoxelSilencer, AnalogueMovement, Minigun,
-        // Cheats.
-        RemainsLoot,
+        Autosave, FixBugs, Language, Updates, News, VoxelSilencer, AnalogueMovement,
+        // Bonus.
+        Minigun, Christmas, RemainsLoot,
         // No Regret (only offered when No Regret's data is found).
         FrontRoll, CrouchedSteps,
         // Last on every page.
@@ -147,10 +145,13 @@ public:
     const GamepadScreen* gamepad() const { return pad_.get(); }
     const KeyboardScreen* keyboard() const { return keys_.get(); }
     Rect row_rect(int row) const;
+    // The name of an option's row (left of its value), or of a row that
+    // opens something (centred), in the language in use.
+    static std::string option_name(Entry entry);
     // Offers the third 16:9 (854 x 480) state on Native Resolution (Android).
     static void set_widescreen_option(bool on);
     static bool widescreen_option();
-    // Offers CHRISTMAS MODE on the GAME page: only from 24 to 31 December
+    // Offers CHRISTMAS MODE on the BONUS page: only from 24 to 31 December
     // (is_christmas) or with --christmas, when it changes something.
     static void set_christmas_option(bool on);
     static bool christmas_option();

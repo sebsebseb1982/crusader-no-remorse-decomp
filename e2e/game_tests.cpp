@@ -1344,10 +1344,136 @@ struct StubOnline : MenuOnline {
     std::vector<NewsItem> news_;
 };
 
+// Port addition: in every language, the texts of the port's menus fit where
+// they are drawn: the enhancements window (every page, every value an option
+// can show, the notes under it), the controller screen, the hints of the
+// keyboard and controller screens, the online question and the No Limit seed
+// window, the news window. A text too wide is printed with its width.
+void test_menu_texts_fit(const std::filesystem::path& data) {
+    set_languages_dir(CRUSADER_LANGUAGES_DIR);
+    Game game(data, test_saves(data));
+    const FontSet& fonts = game.fonts();
+    const auto width = [&](int font, const std::string& text) { return TextWriter(fonts, font).measure(text).width; };
+    const auto fits = [&](const char* where, int font, const std::string& text, int room) {
+        const int w = width(font, text);
+        if (w > room) std::printf("  too wide (%s, %s): \"%s\" %d > %d\n", selected_language().id.c_str(), where, text.c_str(), w, room);
+        CHECK(w <= room);
+    };
+    using E = EnhancementsScreen::Entry;
+    GameConfig config;
+    int pad_focus = 0;
+    const EnhancementsScreen enh(fonts, config, pad_focus);
+    const EnhancementsScreen::Rect row = enh.row_rect(0);
+    const int row_width = row.x1 - row.x0 + 1;
+    constexpr int kFont = EnhancementsScreen::kFont;
+    for (const char* language : {"en", "fr", "de"}) {
+        select_language(language);
+        // The enhancements window: a row that opens something, its name
+        // centred with a margin; an option, its name and its widest value
+        // apart, 18 pixels from the ends and 12 between them.
+        for (int e = 0; e <= static_cast<int>(E::Back); ++e) {
+            const E entry = static_cast<E>(e);
+            const std::string name = EnhancementsScreen::option_name(entry);
+            const bool button = entry <= E::NoRegret || entry == E::Keyboard || entry == E::Pad || entry == E::Back;
+            if (button) {
+                fits("enhancements row", kFont, name, row_width - 2 * 12);
+                // A page's title, with the "+" icon (14 pixels and a gap of 8).
+                if (entry <= E::NoRegret) fits("enhancements title", kFont, name, row_width - 22);
+                continue;
+            }
+            std::vector<std::string> values = {tr("ON"), tr("OFF")};
+            switch (entry) {
+            case E::Blood: values.push_back(tr("GORE")); break;
+            case E::VibrationIntensity:
+            case E::Ambient:
+            case E::VoxelSilencer: values.push_back("100%"); break;
+            case E::Native: values.push_back("16:9"); break;
+            case E::Zoom: values = {tr("AUTO"), "x1.5"}; break;
+            case E::LightingQuality: values = {tr("LOW"), tr("MEDIUM"), tr("HIGH")}; break;
+            case E::LaserColour: values = {tr("RED"), tr("GREEN"), tr("BLUE")}; break;
+            case E::Language:
+                values = {tr("AUTO")};
+                for (const LanguageChoice& choice : language_choices())
+                    if (!choice.id.empty()) values.push_back(choice.name);
+                break;
+            default: break;
+            }
+            int widest = 0;
+            std::string value;
+            for (const std::string& v : values) {
+                if (width(kFont, v) > widest) widest = width(kFont, v), value = v;
+            }
+            fits("enhancements option", kFont, name + " / " + value, row_width - 2 * 18 - 12 - widest + width(kFont, " / " + value));
+        }
+        fits("enhancements", kFont, tr("ENHANCEMENTS"), row_width - 22);
+        // The notes under the window, centred on the screen.
+        for (const char* note : {"RESTART TO LOAD ITS GAME FILES", "GENERATING THE VOXEL MODEL", "VOXEL MODEL GENERATION FAILED",
+                                 "GAMEPAD RECOMMENDED", "GENERATED ON FIRST USE", "360 DEGREE MOVEMENT AND WALL SLIDING",
+                                 "CTRL + UP: FRONT ROLL", "KNEELING, ALT + ARROWS: STEPS"})
+            fits("enhancements note", kFont, tr(note), Game::kScreenWidth - 2 * 20);
+
+        // The controller screen: names left of the values' column, values in it.
+        GamepadScreen pad(fonts, config, pad_focus);
+        const GamepadScreen::Rect pad_row = pad.row_rect(0), pad_value = pad.value_rect(0);
+        const int label_room = pad_value.x0 - pad_row.x0 - 8 - 4, value_room = pad_value.x1 - pad_value.x0 - 8 - 4;
+        for (int r = 0; r < GamepadScreen::kActionRows; ++r)
+            fits("controller action", GamepadScreen::kFont, tr(kPadActions[static_cast<std::size_t>(GamepadScreen::action_of(r))].label), label_room);
+        for (const char* label : {"AIM SPEED", "DEAD ZONE", "DEFAULTS", "BACK"})
+            fits("controller row", GamepadScreen::kFont, tr(label), label_room);
+        for (const char* label : kPadButtonLabels) fits("controller button", GamepadScreen::kFont, tr(label), value_room);
+        for (const char* label : {"NONE", "PRESS A KEY..."}) fits("controller value", GamepadScreen::kFont, tr(label), value_room);
+        // The hints under the rows (font 7), inside the frames.
+        for (const char* hint : {"PRESS A BUTTON OR PUSH A STICK   ESC: CANCEL", "CLICK: ASSIGN A BUTTON   DEL: CLEAR"})
+            fits("controller hint", 7, tr(hint), 600 - 2 * 10);
+        for (const char* hint : {"PRESS A KEY OR A MOUSE BUTTON   ESC: CANCEL", "CLICK: ASSIGN A KEY   DEL: CLEAR"})
+            fits("keyboard hint", 7, tr(hint), 624 - 2 * 10);
+        fits("keyboard title", kFont, tr("KEYBOARD AND MOUSE"), 600);
+
+        // The online question and the seed window: lines in the window
+        // (80..559, its frames 3 pixels in), names in their buttons.
+        const UpdatesQuestion question(fonts);
+        const int ask_room = 480 - 2 * 16;
+        for (const char* line : {"ONLINE UPDATES", "CHECK ONLINE FOR NEW VERSIONS", "AND NEWS OF THE PORT?", "MISSION SEED",
+                                 "SAME SEED, SAME MISSION"})
+            fits("question line", UpdatesQuestion::kFont, tr(line), ask_room);
+        fits("seed line", SeedScreen::kFont, std::string(tr("SEED")) + ": " + tr("RANDOM"), ask_room);
+        const UpdatesQuestion::Rect yes = question.button(true);
+        for (const char* label : {"YES", "NO"}) fits("question button", UpdatesQuestion::kFont, tr(label), yes.x1 - yes.x0 + 1 - 2 * 8);
+        const SeedScreen seed(fonts);
+        const SeedScreen::Rect start = seed.button(true);
+        for (const char* label : {"START", "BACK"}) fits("seed button", SeedScreen::kFont, tr(label), start.x1 - start.x0 + 1 - 2 * 8);
+        // The news window: its title, "no news", its "back" button (180 wide).
+        for (const char* text : {"NEWS", "NO NEWS"}) fits("news", NewsScreen::kFont, tr(text), 460);
+        fits("news back", NewsScreen::kFont, tr("BACK"), 180 - 2 * 8);
+
+        // MENU_SHOTS=<folder>: every page of the window, to look at.
+        if (const char* shots = std::getenv("MENU_SHOTS")) {
+            game.open_menu();
+            EnhancementsScreen::set_christmas_option(true);
+            GameConfig on = GameConfig::parse("");
+            on.voxel_silencer = on.analogue_movement = on.vibration = true;
+            for (int page = 0; page <= static_cast<int>(E::NoRegret); ++page) {
+                EnhancementsScreen s(fonts, on, pad_focus);
+                if (page < static_cast<int>(E::NoRegret)) {
+                    for (int i = 0; i < page; ++i) s.key(gump_key::kDown);
+                    s.key(gump_key::kEnter);
+                    for (int i = 0; i < 3; ++i) s.key(gump_key::kDown);
+                }
+                Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+                s.draw(screen);
+                write_png(std::filesystem::path(shots) / (std::string(language) + "-" + std::to_string(page) + ".png"), screen,
+                          game.palette());
+            }
+            EnhancementsScreen::set_christmas_option(false);
+        }
+    }
+    select_language("");
+}
+
 void test_online_texts_fit(const std::filesystem::path& data) {
     set_languages_dir(CRUSADER_LANGUAGES_DIR);
     Game game(data, test_saves(data));
-    game.config().check_updates = 1;
+    game.config().check_updates = game.config().check_news = 1;
     game.set_port_version("v1.43.0");
     game.enable_online(
         [](const std::string& url) -> std::optional<std::string> {
@@ -1404,7 +1530,8 @@ void test_online_texts_fit(const std::filesystem::path& data) {
 // notice and news (news_screen.hpp), with a fetch that reads no network.
 void test_online_menu(const std::filesystem::path& data) {
     Game game(data, test_saves(data));
-    game.config().check_updates = -1;  // the user's CRUSADER.CFG may hold an answer
+    // The user's CRUSADER.CFG may hold an answer.
+    game.config().check_updates = game.config().check_news = -1;
     game.config().news_read = 0;
     game.config().news_seen.clear();
     game.set_port_version("v1.77.0");
@@ -1446,7 +1573,8 @@ void test_online_menu(const std::filesystem::path& data) {
     press(game, 0x4D, true);
     CHECK(m->updates_question() && !m->updates_question()->yes_focused());
     press(game, 0x1C, false, 0x0D);
-    CHECK(!m->updates_question() && game.config().check_updates == 0 && fetches == 0);
+    CHECK(!m->updates_question() && game.config().check_updates == 0 && game.config().check_news == 0 &&
+          fetches == 0);
     press(game, 0x01, false, 0x1B);  // back to the game: not asked again
     press(game, 0x01, false, 0x1B);
     m = game.menu();
@@ -1454,13 +1582,13 @@ void test_online_menu(const std::filesystem::path& data) {
 
     // Asked again, yes (focused): the release and the news fetched.
     press(game, 0x01, false, 0x1B);
-    game.config().check_updates = -1;
+    game.config().check_updates = game.config().check_news = -1;
     press(game, 0x01, false, 0x1B);
     m = game.menu();
     CHECK(m && m->updates_question());
     if (!m) return;
     press(game, 0x1C, false, 0x0D);
-    CHECK(game.config().check_updates == 1 && fetches == 2);
+    CHECK(game.config().check_updates == 1 && game.config().check_news == 1 && fetches == 2);
     CHECK(game.latest_release() && game.news().size() == 2);  // tomorrow's is not shown yet
     CHECK(m->has_news() && !game.news().empty() && game.news()[0].title == "HIER");
 
@@ -1532,9 +1660,30 @@ void test_online_menu(const std::filesystem::path& data) {
     press(game, 0x1C, false, 0x0D);
     CHECK(!m->news_screen() && game.menu() == m);
 
-    // Switched off in the enhancements window: no notice, no news.
+    // Switched off in the enhancements window, each on its own: the notice
+    // ("mises a jour"), the news ("nouveautes").
     game.config().check_updates = 0;
+    CHECK(m->has_news() && !m->has_update());
+    game.config().check_news = 0;
     CHECK(!m->has_news() && !m->has_update());
+    game.config().check_updates = 1;
+    CHECK(!m->has_news() && m->has_update());
+
+    // The news off from the start: only the release is fetched.
+    Game updates_only(data, test_saves(data));
+    updates_only.config().check_updates = 1;
+    updates_only.config().check_news = 0;
+    updates_only.set_port_version("v1.77.0");
+    std::vector<std::string> urls;
+    updates_only.enable_online(
+        [&](const std::string& url) -> std::optional<std::string> {
+            urls.push_back(url);
+            if (url == kLatestReleaseUrl) return R"({"tag_name": "v1.79.0", "html_url": "https://example.org/r"})";
+            return news_json;
+        },
+        [](const std::string&) {}, true);
+    CHECK(urls.size() == 1 && urls[0] == kLatestReleaseUrl);
+    CHECK(updates_only.latest_release() && updates_only.news().empty());
 }
 
 // Port addition: the update button installs the new version itself (core/
@@ -1568,7 +1717,7 @@ void test_self_update_menu(const std::filesystem::path& data) {
     std::string opened;
 
     const auto make_game = [&](Game& game, bool with_self_update) {
-        game.config().check_updates = 1;
+        game.config().check_updates = game.config().check_news = 1;
         game.config().news_seen.clear();
         game.set_port_version("v1.77.0");
         game.enable_online(
@@ -8702,7 +8851,7 @@ void test_courier_keycard(const std::filesystem::path& data) {
     }
 }
 
-// Glass debris (GameConfig::glass_debris) on the glass walls of MISSION 6:
+// Glass debris (GameConfig::debris) on the glass walls of MISSION 6:
 // a bullet breaks wall 4261 (GLASS_EW) and its pile's pieces fly west, the
 // way the shot went, and come to rest scattered there, the pile in their
 // middle; a blast beside them throws them away; an explosive shot throws
@@ -9238,7 +9387,7 @@ void test_christmas_snow(const std::filesystem::path& data) {
 void test_glass_debris(const std::filesystem::path& data) {
     constexpr ObjId kWall = 4261;
     Game game(data, test_saves(data));
-    game.config().glass_debris = true;
+    game.config().debris = true;
     game.load_save_file(test_saves(data) / "mission6-murs-de-verre.sav");
     World& w = game.world();
     const Item* wall = w.get(kWall);
@@ -9373,7 +9522,7 @@ void test_glass_debris(const std::filesystem::path& data) {
     CHECK(game.machine().faults().empty() && game.machine().unbound_intrinsic_calls().empty());
 }
 
-// Scenery debris (GameConfig::scenery_debris): a drinks machine shot from
+// Scenery debris (GameConfig::debris): a drinks machine shot from
 // the east bursts into cans, glass and pieces of itself that fly west, the
 // way the shot went, and come to rest; a blast beside them throws them away
 // from it, and so does an explosion without splash damage; a shot that lands
@@ -9408,8 +9557,7 @@ void test_scenery_debris(const std::filesystem::path& data) {
     using Bit = SceneryDebris::Bit;
     using Piece = SceneryDebris::Piece;
     Game game(data, test_saves(data));
-    game.config().scenery_debris = true;
-    game.config().glass_debris = false;
+    game.config().debris = true;
     game.load_save_file(save);
     World& w = game.world();
     const SceneryDebris& debris = game.scenery_debris();
@@ -9641,7 +9789,7 @@ void test_scenery_debris(const std::filesystem::path& data) {
     {
         constexpr ObjId kRobot = 4;
         Game r(data, test_saves(data));
-        r.config().scenery_debris = true;
+        r.config().debris = true;
         r.load_save(2);
         const Item* robot = r.world().get(kRobot);
         CHECK(robot && robot->shape == 0x338);
@@ -9678,7 +9826,7 @@ void test_scenery_debris(const std::filesystem::path& data) {
 
     // The option off: nothing.
     Game off(data, test_saves(data));
-    off.config().scenery_debris = false;
+    off.config().debris = false;
     off.load_save_file(save);
     shoot_south(off, kCrate);
     for (int f = 0; f < 10; ++f) off.update(kFrameUs);
@@ -9696,8 +9844,7 @@ void test_scenery_debris(const std::filesystem::path& data) {
 void test_debris_give_no_light(const std::filesystem::path& data) {
     Game game(data, test_saves(data));
     game.config().lighting = true;
-    game.config().scenery_debris = true;
-    game.config().glass_debris = true;
+    game.config().debris = true;
     game.config().casings = true;
     game.load_save_file(test_saves(data) / "lumiere-persiste-lum2-roquettes-triples.sav");
     World& w = game.world();
@@ -9774,8 +9921,7 @@ void test_debris_give_no_light(const std::filesystem::path& data) {
 // on map 28's acid lake).
 void test_debris_sink_in_acid(const std::filesystem::path& data) {
     Game game(data, test_saves(data));
-    game.config().scenery_debris = true;
-    game.config().glass_debris = true;
+    game.config().debris = true;
     game.config().casings = true;
     game.load_save_file(test_saves(data) / "liquide-carte28-egg10-lac-acide.sav");
     World& w = game.world();
@@ -10597,6 +10743,10 @@ int run_tests(int argc, char** argv) {
         test_christmas_snow(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--menu-texts") {
+        test_menu_texts_fit(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--glass-debris") {
         test_glass_debris(data);
         return failures ? 1 : 0;
@@ -10783,6 +10933,7 @@ int run_tests(int argc, char** argv) {
         test_online_menu(data);
         test_self_update_menu(data);
         test_online_texts_fit(data);
+        test_menu_texts_fit(data);
         return failures ? 1 : 0;
     }
     test_load_and_run(data);
@@ -10874,6 +11025,7 @@ int run_tests(int argc, char** argv) {
     test_online_menu(data);
     test_self_update_menu(data);
     test_online_texts_fit(data);
+    test_menu_texts_fit(data);
     test_weasel(data);
     test_weasel_native_view(data);
     test_destroyed_clip_leaves_its_slot(data);

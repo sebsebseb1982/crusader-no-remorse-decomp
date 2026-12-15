@@ -2,12 +2,12 @@
 // Port addition (@orig none): the port's online news and update notice
 // (GitHub issue #36), the parts that need no network.
 //
-// At start-up, when the player agreed to it (GameConfig::check_updates), the
-// game fetches two files (src/platform/http_get.hpp, Game::enable_online):
-//   - the latest release of the port, from the GitHub API
+// At start-up, when the player agreed to it, the game fetches two files
+// (src/platform/http_get.hpp, Game::enable_online), each when its option is on:
+//   - (GameConfig::check_updates) the latest release of the port, from the GitHub API
 //     (kLatestReleaseUrl): its "tag_name" ("v1.79.0") is compared with the
 //     version built in, and the main menu tells when a newer one exists;
-//   - news.json, at the root of the repository (kNewsUrl), the news the
+//   - (GameConfig::check_news) news.json, at the root of the repository (kNewsUrl), the news the
 //     authors write by hand:
 //
 //   { "format": 1,

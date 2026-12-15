@@ -425,8 +425,8 @@ public:
     // #36): the game may go online. `fetch` gets the body at a URL
     // (http_get), on a thread of the game's unless `synchronous` (tools);
     // `open_url` opens a page in the browser. Without it (tests, tools) the
-    // main menu has no online part. When the player agreed
-    // (GameConfig::check_updates), the latest release and the news are
+    // main menu has no online part. When the player agreed, the latest
+    // release (GameConfig::check_updates) and the news (check_news) are
     // fetched at once; until the player has said, the main menu asks.
     using UrlFetch = std::function<std::optional<std::string>(const std::string& url)>;
     void enable_online(UrlFetch fetch, std::function<void(const std::string&)> open_url, bool synchronous = false);
@@ -708,7 +708,9 @@ private:
     std::function<void(const std::string&)> open_url_;
     bool online_synchronous_ = false;
     std::shared_ptr<OnlineState> online_state_;
-    bool online_received_ = false;
+    // The release and the news: asked for, then arrived.
+    bool release_asked_ = false, news_asked_ = false;
+    bool release_received_ = false, news_received_ = false;
     std::optional<ReleaseInfo> latest_release_;
     std::string news_json_;
     std::string news_language_;

@@ -71,7 +71,7 @@ The original has nothing like it. This screen gathers every option the port adds
 - Rows 26 px apart, 9 at most on a page, BACK / RETOUR last. The focused row is bright green (`0x0C`); the others are dark green (`0x75`).
 - An on/off option shows its name on the left and its value on the right: ON / OFF (French: MARCHE / ARRET).
 
-**Pages.** The first page has one row per page: CONTROLS / CONTROLES, DISPLAY / AFFICHAGE, EFFECTS / EFFETS, GAME / JEU, CHEATS / TRICHE, then BACK / RETOUR, which closes the window; when the data of *Crusader: No Regret* is found, NO REGRET / NO REGRET is listed between CHEATS and BACK (*NO REGRET* below).
+**Pages.** The first page has one row per page: CONTROLS / CONTROLES, DISPLAY / AFFICHAGE, EFFECTS / EFFETS, GAME / JEU, BONUS / BONUS, then BACK / RETOUR, which closes the window; when the data of *Crusader: No Regret* is found, NO REGRET / NO REGRET is listed between BONUS and BACK (*NO REGRET* below).
 
 *CONTROLS / CONTROLES*
 
@@ -80,10 +80,10 @@ The original has nothing like it. This screen gathers every option the port adds
 | KEYBOARD AND MOUSE / CLAVIER ET SOURIS | Opens the keyboard and mouse screen (section 2b) | `keymap` |
 | CONTROLLER / MANETTE | Opens the controller screen | — |
 | DIRECTIONAL MOVE / MODE DIRECTIONNEL | Toggles directional movement | `directionalmove` |
-| DIRECTIONAL AIM / VISEE DIRECTIONNELLE | Toggles directional aiming | `directionalaim` |
+| DIRECTIONAL AIM / VISEE AU STICK | Toggles directional aiming | `directionalaim` |
 | DRAW ON AIM / DEGAINE EN VISANT | Draws the weapon when the aim stick is pushed | `drawonaim` |
 | PRECISE AIM / VISEE PRECISE | Shots only lock on a target they can reach | `preciseaim` |
-| TOGGLE RUN / COURSE PERMANENTE | Toggles toggle-run mode | `togglerun` |
+| TOGGLE RUN / COURSE CONTINUE | Toggles toggle-run mode | `togglerun` |
 | VIBRATION / VIBRATIONS | Controller rumble | `vibration` |
 | INTENSITY / INTENSITE | Rumble strength, 0 to 100 % by 10 (left / right) | `vibrationintensity` |
 
@@ -96,7 +96,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | SMOOTHING / LISSAGE | Bilinear filtering of the picture | `smoothscaling` |
 | CAMERA FOLLOW / SUIVI CAMERA | Toggles camera follow | `followplayer` |
 | 3D LIGHTING / ECLAIRAGE 3D | Lights the world in 3D, with shadows (section 7d) | `lighting` |
-| LIGHTING QUALITY / QUALITE ECLAIRAGE | With the 3D lighting: LOW (old GPUs: shadows found at half resolution, coarser smoke), MEDIUM, HIGH (smoother soft shadows, the lamps' shadows soft too, finer smoke and steam); Enter cycles, left / right step; MEDIUM by default (section 7d) | `lightingquality` |
+| LIGHTING QUALITY / QUALITE LUMIERE | With the 3D lighting: LOW (old GPUs: shadows found at half resolution, coarser smoke), MEDIUM, HIGH (smoother soft shadows, the lamps' shadows soft too, finer smoke and steam); Enter cycles, left / right step; MEDIUM by default (section 7d) | `lightingquality` |
 | VOLUMETRIC SMOKE / FUMEE 3D | With the 3D lighting: smoke of explosions and shots, steam of liquids (section 7d); on by default | `volumetricsmoke` |
 | FLASHLIGHT / LAMPE TORCHE | With the 3D lighting: the Silencer's lamp lights in front of him (section 7d); on by default, L or the controller's FLASHLIGHT action (Select) switches it in play | `flashlight` |
 | CEILING LIGHTS / PLAFONNIERS | With the 3D lighting: lamps under the rooms' ceilings light them, placed by hand room by room (section 7d); on by default | `ceilinglights` |
@@ -110,8 +110,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | BLOOD / SANG | Cycles OFF → ON (the wounded bleed on the scenery) → GORE (much more blood) | `bloodmarks`, `goremode` |
 | CASINGS / DOUILLES | Firearms eject casings that stay on the floor (section 7c) | `casings` |
 | LEAKING BARRELS / FUITES DES BARILS | Explosive barrels take more bullets; each pierces them, their fuel makes a pool that catches fire when they blow up and burns whoever stands in it; a barrel left in the fire blows up (section 7e) | `barrelleaks` |
-| GLASS DEBRIS / ECLATS DE VERRE | A glass wall shatters into pieces that fly the way the shot went, bounce and scatter on the floor; blasts blow them about (section 7f) | `glassdebris` |
-| SCENERY DEBRIS / DEBRIS DE DECOR | The scenery that breaks bursts into pieces of what it was made of and held (cans from the drinks machines, electronics from the crates and computers, papers from the desks...), which fly, bounce and scatter on the floor; blasts blow them about (section 7h) | `scenerydebris` |
+| DEBRIS / DEBRIS | What breaks bursts into pieces that fly, bounce and scatter on the floor, and blasts blow them about: a glass wall's pieces fly the way the shot went (section 7f), the rest of the scenery bursts into pieces of what it was made of and held: cans from the drinks machines, electronics from the crates and computers, papers from the desks... (section 7h) | `debris` |
 | LASER SIGHT / VISEUR LASER | In the aiming mode, a beam from the muzzle shows where the next shot goes and locks on its target; faint in clear air, it shines in the smoke; it replaces the crosshair (section 7g) | `lasersight` |
 | LASER COLOUR / COULEUR LASER | RED / ROUGE, GREEN / VERT or BLUE / BLEU (left / right too); greyed without the laser sight | `lasercolor` |
 
@@ -120,16 +119,19 @@ The original has nothing like it. This screen gathers every option the port adds
 | Row (EN / FR) | Effect | CFG key |
 |---|---|---|
 | AUTOSAVE / SAUVEGARDE AUTO | Toggles the autosave | `autosave` |
-| ORIGINAL BUG FIXES / CORRECTIFS ORIGINAL | Corrects bugs of the original game that can block a mission | `fixoriginalbugs` |
+| ORIGINAL BUG FIXES / CORRECTIFS BUGS | Corrects bugs of the original game that can block a mission | `fixoriginalbugs` |
 | LANGUAGE / LANGUE | Cycles the language: AUTO → each folder of `languages` → AUTO; a language's game files need a restart (section 8b) | `language` |
-| ONLINE NEWS / NOUVEAUTES EN LIGNE | The update notice and the news of the main menu (section 12c) | `checkupdates` |
-| MINIGUN / MINIGUN | The MG-6 minigun, sold by Weasel and given by F10 (section 10c); on by default | `minigun` |
-| CHRISTMAS MODE / MODE NOEL | Shown only from 24 to 31 December (or with `--christmas`): the menu's Christmas hat, the rockets as baubles bursting into fireworks, the energy shots as candy canes, little Christmas trees on the desks, snow falling and settling on the levels, "Silent Night" by Necros as the missions' music (section 12b); OFF: those days are like any other | `christmas` |
+| UPDATES / MISES A JOUR | The main menu's notice of a newer version of the port (section 12c) | `checkupdates` |
+| NEWS / NOUVEAUTES | The main menu's news of the port (section 12c) | `checknews` |
+| VOXEL SILENCER / SILENCER VOXEL | The Silencer drawn from a voxel model, generated from the game data on first use | `voxelsilencer` |
 
-*CHEATS / TRICHE*
+*BONUS / BONUS*
 
 | Row (EN / FR) | Effect | CFG key |
 |---|---|---|
+| MINIGUN / MINIGUN | The MG-6 minigun, sold by Weasel and given by F10 (section 10c); on by default | `minigun` |
+| CHRISTMAS MODE / MODE NOEL | Shown only from 24 to 31 December (or with `--christmas`): the menu's Christmas hat, the rockets as baubles bursting into fireworks, the energy shots as candy canes, little Christmas trees on the desks, snow falling and settling on the levels, "Silent Night" by Necros as the missions' music (section 12b); OFF: those days are like any other | `christmas` |
+
 | LOOT FROM REMAINS / BUTIN DES CENDRES | An enemy burnt, blown apart or vaporised drops its loot beside its remains (section 10b) | `remainsloot` |
 
 *NO REGRET / NO REGRET*
@@ -638,7 +640,7 @@ The explosive barrels (BARRELUP 0xAA upright, BARRELS to BARRELSE 0x151..0x155 l
 
 ## 7f. Glass debris
 
-**Option:** GLASS DEBRIS / ECLATS DE VERRE (`glassdebris`), EFFECTS page, off by default, on for a fresh install.
+**Option:** DEBRIS / DEBRIS (`debris`, which also gives the scenery debris of section 7h; `glassdebris` in a file written before), EFFECTS page, off by default, on for a fresh install.
 **Files:** `src/engine/world/glass_debris.*`, `src/engine/world/render.*` (sprites drawn among the items), `src/engine/world/projectile.cpp` (the shot's way), `src/engine/world/item_damage.cpp` (the blasts), `src/game/game.cpp`
 
 The glass walls and dividers (classes GLASS_EW 0x27B, GLASS_NS 0x2F3, GLDIV_EW 0x541, GLDIV_NS 0x542, in every mission) break at their first hit: their class plays the pane crumbling, lays a pile of broken glass (0x27A, 0x349) on each side where one fits and leaves the wall's foot. In the original the piles never move: blasts only throw what has a weight, and theirs is 0. With this option a pile is shown as the pieces of glass it is made of, and they follow the shots and the blasts.
@@ -691,7 +693,7 @@ The original shows only the crosshair and, with target designation, a marker. Wi
 
 ## 7h. Scenery debris
 
-**Option:** SCENERY DEBRIS / DEBRIS DE DECOR (`scenerydebris`), EFFECTS page, off by default, on for a fresh install.
+**Option:** DEBRIS / DEBRIS (`debris`, which also gives the glass debris of section 7f; `scenerydebris` in a file written before), EFFECTS page, off by default, on for a fresh install.
 **Files:** `src/engine/world/scenery_debris.*` (the catalogue, the little sprites), `src/engine/world/debris_physics.*` (the flight, shared with the glass debris), `src/engine/world/item_damage.cpp` (the break, the explosions without splash), `src/game/game.cpp`
 
 In the original, the scenery breaks by its DAMAGE.FLX record: it takes another frame or shape, blows up, or goes, and nothing flies off it. With this option, when it breaks it bursts into pieces of what it was made of and of what it held.
@@ -871,7 +873,7 @@ The original keypad (door and chest codes) only works with the mouse or the numb
 
 ## 10b. Loot from remains (cheat)
 
-**Option:** LOOT FROM REMAINS / BUTIN DES CENDRES, on the CHEATS / TRICHE page (`remainsloot`, off by default, on for a fresh install). Asked for in [No Regret's issue #2](https://github.com/sebsebseb1982/crusader-no-regret-decomp/issues/2), for both games.
+**Option:** LOOT FROM REMAINS / BUTIN DES CENDRES, on the BONUS / BONUS page (`remainsloot`, off by default, on for a fresh install). Asked for in [No Regret's issue #2](https://github.com/sebsebseb1982/crusader-no-regret-decomp/issues/2), for both games.
 **Files:** `src/engine/world/death_loot.*`, `src/engine/world/projectile.cpp`, `src/engine/usecode/item_intrinsics.cpp`
 
 **Original**: an enemy burnt, melted or electrocuted by an energy weapon, or set on fire by a blast, leaves no body to search. The death usecode (NPCDEATH) destroys what the enemy carried and makes its remains (ashes, a skeleton…) without the loot a body gets. Killing enemies with plasma therefore costs ammunition and gives nothing back.
@@ -890,7 +892,7 @@ The original keypad (door and chest codes) only works with the mouse or the numb
 
 ## 10c. MG-6 minigun
 
-**Option:** MINIGUN / MINIGUN, on the GAME / JEU page (`minigun`, on by default; written in `CRUSADER.CFG` only when off)
+**Option:** MINIGUN / MINIGUN, on the BONUS / BONUS page (`minigun`, on by default; written in `CRUSADER.CFG` only when off)
 **Files:** `src/engine/world/minigun.*`, `src/engine/audio/minigun_sounds*` (made from `assets/sounds/minigun/*.wav` by `scripts/gen_minigun_sounds.py`), `src/core/dtable.*`, `src/core/weapon_overlay.cpp`, `src/engine/world/inventory.cpp`, `src/engine/world/cheats.cpp`, `src/engine/ui/weasel_gump.*`, `src/game/game.cpp`; tests `test_minigun_*` in `e2e/game_tests.cpp` (`game_tests data --minigun`)
 
 The original has no such weapon. The port adds one: the **MG-6 MINIGUN**. Its barrels take a moment to wind up, then it pours out bullets.
@@ -943,7 +945,7 @@ Two small lines are centred at the bottom of the main menu, in the dimmed colour
 
 ### 12b. Christmas hat and Christmas rockets
 
-**Option:** CHRISTMAS MODE / MODE NOEL (`christmas`), GAME page, shown only from 24 to 31 December (or with `--christmas`), on by default; written in `CRUSADER.CFG` only when off
+**Option:** CHRISTMAS MODE / MODE NOEL (`christmas`), BONUS page, shown only from 24 to 31 December (or with `--christmas`), on by default; written in `CRUSADER.CFG` only when off
 **Files:** `src/engine/ui/christmas_hat.*`, `src/engine/world/christmas_rockets.*`, `src/engine/world/christmas_trees.*`, `src/engine/world/christmas_snow.*`, `src/engine/audio/xmas_bells*` (made from `assets/sounds/xmas-bells.mp3` by `scripts/gen_xmas_bells.py`), `src/core/it_module.*`, `src/engine/audio/it_player.*`, `src/engine/audio/xmas_music*` (made from `assets/musics/silent-night.it` by `scripts/gen_xmas_music.py`), `src/engine/audio/music.*`
 
 The original No Remorse has no Christmas mode; No Regret plays Christmas music from 24 to 31 December. The port borrows those dates:
@@ -956,7 +958,7 @@ The original No Remorse has no Christmas mode; No Regret plays Christmas music f
 - The missions play **"Silent Night" by Necros** (Andrew Sega, the composer of the game's music, `assets/musics/composer.nfo`) in place of their music: an Impulse Tracker module compiled into the program and played by a small IT player of the port, every channel of it, mixed mono at the music volume where the game's AMF modules play. The menu and the credits keep their music. The change comes with the next track a mission asks for (a new mission, a load); a saved game keeps the mission's own track.
 - Nothing changes in the game: the rockets and the energy shots fly, hit and blow up as before, with the same explosion, damage and sound; the trees and the snow are only drawn, nothing can touch or pick them up.
 - **Ctrl+M** (next music track) turns the Christmas mode off until the game is quit: the hat is gone the next time the menu opens, rockets are rockets again, energy shots energy shots, and the next track is the game's own.
-- **CHRISTMAS MODE / MODE NOEL** (GAME page of the enhancements window) turns it off for good: those days are then like any other. Turned off in the menu, the hat goes at once; in a mission, the baubles are rockets again, the candy canes energy shots, the trees and the snow go, and the bells stop.
+- **CHRISTMAS MODE / MODE NOEL** (BONUS page of the enhancements window) turns it off for good: those days are then like any other. Turned off in the menu, the hat goes at once; in a mission, the baubles are rockets again, the candy canes energy shots, the trees and the snow go, and the bells stop.
 - `--christmas` on the command line makes it Christmas whatever the date (the option still applies).
 - Outside these dates the menu, the rockets, the desks and the floors are the original's.
 
@@ -968,7 +970,7 @@ The original has nothing like it. The port can look online for a newer version o
 
 **Asking first**
 - The first time the main menu opens, a small window asks: ONLINE UPDATES / MISES A JOUR, "CHECK ONLINE FOR NEW VERSIONS AND NEWS OF THE PORT?", YES / NO (French: OUI / NON). Left/right move between the two, Enter answers, Escape or N answers no, Y (O, J) yes; a click answers too.
-- The answer is kept in `CRUSADER.CFG` (`checkupdates`) and can be changed on the GAME page of the enhancements window (ONLINE NEWS / NOUVEAUTES EN LIGNE).
+- The answer is kept in `CRUSADER.CFG` for both (`checkupdates`, `checknews`); each can be changed on its own on the GAME page of the enhancements window: UPDATES / MISES A JOUR for the notice of a newer version, NEWS / NOUVEAUTES for the news. Only what is on is fetched. A file written before `checknews` has the one answer for both.
 - Until the player says yes, the game never goes online.
 
 **What is fetched.** Once agreed, at each start, on a thread of its own (the game never waits for it):
@@ -1088,7 +1090,7 @@ The original reads much of its data from the CD and needs it in the drive. The p
 - Only the lines of known keys are replaced. Other lines (sound card, CD drive, mouse buttons…) are **kept, in their order**.
 - `\r\n` line endings, as the installer writes them.
 - Missing or unreadable file: the defaults of the original data segment (or the US installer defaults, see section 13).
-- **Fresh install**: a file without any key of the Enhancements screen (the original game's file, or none) starts with the settings the port's author plays with: `followplayer`, `directionalmove`, `directionalaim`, `smoothscaling`, `togglerun`, `impactmarks`, `bloodmarks`, `casings`, `barrelleaks`, `glassdebris`, `scenerydebris`, `lighting`, `remainsloot`, `fixoriginalbugs` switched on, `flashlight` off and `viewzoom` x2. The language stays AUTO and the main menu still asks before going online. These keys are then always written (`false` included), so a file the port wrote keeps what the player switched off; in a file written before (when they were written only when set) a missing key still means off.
+- **Fresh install**: a file without any key of the Enhancements screen (the original game's file, or none) starts with the settings the port's author plays with: `followplayer`, `directionalmove`, `directionalaim`, `smoothscaling`, `togglerun`, `impactmarks`, `bloodmarks`, `casings`, `barrelleaks`, `debris`, `lighting`, `remainsloot`, `fixoriginalbugs` switched on, `flashlight` off and `viewzoom` x2. The language stays AUTO and the main menu still asks before going online. These keys are then always written (`false` included), so a file the port wrote keeps what the player switched off; in a file written before (when they were written only when set) a missing key still means off.
 
 **Added keys** (written only when they differ from the default, so the file stays compatible with the original; the fresh install's ones always):
 
@@ -1109,8 +1111,7 @@ The original reads much of its data from the CD and needs it in the drive. The p
 | `lighting` | false; a fresh install: true | always |
 | `smoothscaling` | false; a fresh install: true | always |
 | `barrelleaks` | false; a fresh install: true | always |
-| `glassdebris` | false; a fresh install: true | always |
-| `scenerydebris` | false; a fresh install: true | always |
+| `debris` | false; a fresh install: true; in a file written before it, true when `glassdebris` or `scenerydebris` was (both are then removed) | always |
 | `fixoriginalbugs` | false; a fresh install: true | always |
 | `volumetricsmoke` | true | `false` |
 | `flashlight` | true; a fresh install: false | always |
@@ -1118,6 +1119,7 @@ The original reads much of its data from the CD and needs it in the drive. The p
 | `lightingquality` | `medium` (`low`, `medium`, `high`; anything else medium) | ≠ medium |
 | `language` | empty (AUTO) | a language folder is picked: its id (`fr`, `en`, `pt-br`...) |
 | `checkupdates` | none (the main menu asks) | answered: `true` or `false` (section 12c) |
+| `checknews` | none (the main menu asks); `checkupdates`' answer in a file written before it | answered: `true` or `false` (section 12c) |
 | `newsseen` | empty | the ids of the news read (hex, comma separated, the last 64) |
 | `newsread` | 0 | old way, no longer written: the news dated before it are read (UTC seconds) |
 | `viewzoom` | 0 (auto), 1..4 with decimals (`1.5`); a fresh install: x2 | always |

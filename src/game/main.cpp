@@ -620,7 +620,7 @@ int main(int argc, char** argv) {
         // The online news and update notice (port addition): in play, from
         // the network once the player agreed; --online-from reads files.
         if (!online_from.empty()) {
-            game.config().check_updates = online_ask ? -1 : 1;
+            game.config().check_updates = game.config().check_news = online_ask ? -1 : 1;
             game.enable_online(
                 [online_from](const std::string& url) -> std::optional<std::string> {
                     std::ifstream in(online_from / (url == kLatestReleaseUrl ? "release.json" : "news.json"),
