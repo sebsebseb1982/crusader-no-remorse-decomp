@@ -295,6 +295,9 @@ public:
         World::Point at;
     };
     const std::optional<GunTip>& gun_tip() const { return gun_tip_; }
+    // The stance the last render showed the Silencer in while his minigun
+    // turned without firing (hold_minigun_pose); 0 when none.
+    std::uint16_t minigun_still_action() const { return minigun_pose_.action; }
     const BarrelLeaks& barrel_leaks() const { return barrel_leaks_; }
     const GlassDebris& glass_debris() const { return glass_debris_; }
     const SceneryDebris& scenery_debris() const { return scenery_debris_; }
@@ -575,6 +578,16 @@ private:
     // frame `shown` (at shown_x, shown_y) showed.
     void draw_minigun_part(Surface8& surface, const DrawItem& player, const ShapeFrame& image, int x, int y,
                            bool behind, const ShapeFrame* shown, int shown_x, int shown_y);
+    // The minigun's barrels turning without firing: the Silencer shown in his
+    // combat stance (`action`, its first frame) rather than in the shot
+    // action's recoil; action 0 when he is not.
+    struct StillPose {
+        std::uint16_t action = 0;
+        std::uint16_t frame = 0;
+        bool mirrored = false;
+    };
+    StillPose minigun_still_pose() const;
+    void hold_minigun_pose(std::vector<DrawItem>& list);
     void update_player_heading();
     std::optional<float> player_aim_heading() const;
     bool turn_player_freely(const GameKeyEvent& event);
@@ -638,6 +651,7 @@ private:
     bool voxel_enabled_ = false;
     bool voxel_was_visible_ = false;
     int minigun_roll_ = 0;  // the minigun's barrels' turn as last drawn (MinigunFirer::roll_phase)
+    StillPose minigun_pose_;  // as last drawn (hold_minigun_pose)
     std::uint16_t voxel_previous_pose_ = VoxelSilencer::kMissingPose;
     std::uint16_t voxel_source_frame_ = 0;
     std::uint16_t voxel_action_ = 0;

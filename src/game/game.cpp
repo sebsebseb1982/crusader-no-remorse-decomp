@@ -2908,18 +2908,20 @@ bool Game::draw_voxel_silencer(std::vector<DrawItem>& list) {
     const auto record = world_->npc_record(1);
     if (record.empty()) return false;
     const int direction = world_->npc_direction(1) & 15;
+    const std::uint16_t shown_frame = minigun_pose_.action ? minigun_pose_.frame : player->item->frame;
     const auto matches_pose = [&](const AnimAction& action, std::size_t index) {
         // A redirected walk updates the NPC direction before it draws the
         // next stride frame. The still-visible pose can face the old way.
         const int step = action.sixteen_directions() ? 1 : 2;
         for (int offset = 0; offset < 16; offset += step) {
             const auto* source = action.frame((direction + offset) & 15, index);
-            if (source && source->frame == player->item->frame && source->mirrored == player->mirrored)
+            if (source && source->frame == shown_frame && source->mirrored == player->mirrored)
                 return true;
         }
         return false;
     };
-    const std::uint16_t action = world_->npc_word(1, npc::kLastAnim);
+    // The minigun turning without firing: its stance (hold_minigun_pose).
+    const std::uint16_t action = minigun_pose_.action ? minigun_pose_.action : world_->npc_word(1, npc::kLastAnim);
     const auto stand = static_cast<std::uint16_t>(ActorAction::kStand);
     const auto walk = static_cast<std::uint16_t>(ActorAction::kWalk);
     // No Regret's crouched steps play under No Remorse's kneeling actions of
@@ -2946,17 +2948,17 @@ bool Game::draw_voxel_silencer(std::vector<DrawItem>& list) {
         }
         return VoxelSilencer::kMissingPose;
     };
-    const auto index = record[npc::kAnimFrame];
+    const std::size_t index = minigun_pose_.action ? 0 : record[npc::kAnimFrame];
     auto pose = match_clip(action, index);
     if (pose == VoxelSilencer::kMissingPose && was_visible &&
         !clip_of(action).empty() &&
-        player->item->frame == voxel_source_frame_ && player->mirrored == voxel_source_mirrored_) {
+        shown_frame == voxel_source_frame_ && player->mirrored == voxel_source_mirrored_) {
         // During a handoff the preceding clip's last frame may still be visible.
         pose = voxel_previous_pose_;
     }
     if (pose == VoxelSilencer::kMissingPose) pose = match_clip(stand, 0);
     if (pose == VoxelSilencer::kMissingPose) return false;
-    voxel_source_frame_ = player->item->frame;
+    voxel_source_frame_ = shown_frame;
     voxel_source_mirrored_ = player->mirrored;
     voxel_previous_pose_ = pose;
 
@@ -3015,6 +3017,51 @@ WeaponAnchor weapon_anchor(const WeaponOverlay::Piece& piece, const ShapeFrame& 
 
 }  // namespace
 
+// Port addition (the minigun): while the fire key is held, the shot action
+// (8, kneeling 0x2A, as the big guns remap them) plays over and over, but
+// its frames only turn the barrels (Game::fire_frame); the gun stands still
+// until the first bullet. The Silencer then shows his combat stance
+// (4, kneeling 0x2E, remapped), its first frame in his direction, rather
+// than the shot's recoil: winding up, a trigger part of the way, no round.
+// @orig none: port addition (the minigun)
+Game::StillPose Game::minigun_still_pose() const {
+    if (!kernel_ || !world_ || world_->state.controlled_npc != 1 || world_->is_dead(1) || !holds_minigun(*world_, 1))
+        return {};
+    const std::uint16_t action = world_->npc_word(1, npc::kLastAnim);
+    const bool kneels = action == remap_action(*world_, 1, 0x2A);
+    if (!kneels && action != remap_action(*world_, 1, 8)) return {};
+    if (world_->state.minigun != 0)
+        if (const auto* firer = dynamic_cast<const MinigunFirer*>(kernel_->get(world_->state.minigun)))
+            if (firer->firing()) return {};
+    const std::uint16_t stance = remap_action(*world_, 1, kneels ? 0x2E : 4);
+    const AnimAction* header = anims_.action(1, stance);
+    const AnimFrame* frame = header ? header->frame(world_->npc_direction(1), 0) : nullptr;
+    if (!frame) return {};
+    return {stance, frame->frame, frame->mirrored};
+}
+
+// The player's sprite in `list` shown in minigun_still_pose's stance.
+// @orig none: port addition (the minigun)
+void Game::hold_minigun_pose(std::vector<DrawItem>& list) {
+    minigun_pose_ = minigun_still_pose();
+    if (!minigun_pose_.action) return;
+    const auto player = std::find_if(list.begin(), list.end(), [](const DrawItem& draw) {
+        return draw.item->id == 1 && draw.item->shape == 1;
+    });
+    const Shape* shape = shapes_.get(1);
+    if (player == list.end() || !shape || minigun_pose_.frame >= shape->frames().size()) {
+        minigun_pose_ = {};
+        return;
+    }
+    const ShapeFrame& frame = shape->frames()[minigun_pose_.frame];
+    player->frame = &frame;
+    player->mirrored = minigun_pose_.mirrored;
+    player->left = player->mirrored ? player->sx + frame.xoff - (frame.width - 1) : player->sx - frame.xoff;
+    player->top = player->sy - frame.yoff;
+    player->right = player->left + frame.width;
+    player->bottom = player->top + frame.height;
+}
+
 // Port addition (the minigun): `image` (the carried gun) drawn at (x, y). On the Silencer's far side (`behind`), his body hides it,
 // except where the big gun's frame `shown`, drawn at (shown_x, shown_y),
 // showed (his hands, what it leaves out).
@@ -3045,13 +3092,18 @@ void Game::draw_player_weapon(Surface8& surface, const DrawItem& player) {
     if (player.item->id != 1 || player.item->shape != 1) return;
     const auto record = world_->npc_record(1);
     if (record.empty()) return;
-    const auto action = voxel_was_visible_ ? voxel_action_ : world_->npc_word(1, npc::kLastAnim);
+    // The minigun turning without firing: its stance (hold_minigun_pose).
+    const auto action = voxel_was_visible_ ? voxel_action_
+                        : minigun_pose_.action ? minigun_pose_.action
+                                               : world_->npc_word(1, npc::kLastAnim);
     const bool holster = action == 0x0B || ((voxel_was_visible_ || free_movement_) && action == 0x10);
     if (!in_combat(*world_, 1) && !holster) return;
     const auto* weapon = world_->get(world_->active_weapon(1));
     const auto* header = anims_.action(1, action);
     if (!weapon || !header) return;
-    const auto index = voxel_was_visible_ ? voxel_action_frame_ : std::size_t{record[npc::kAnimFrame]};
+    const auto index = voxel_was_visible_  ? voxel_action_frame_
+                       : minigun_pose_.action ? std::size_t{0}
+                                              : std::size_t{record[npc::kAnimFrame]};
     // Port addition: the minigun's carry -- one steady pose per facing
     // (MinigunArt::carry_at, carry_frame), the same in every action and
     // frame, turning with the heading (smooth under the voxel Silencer).
@@ -3505,6 +3557,7 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     // the energy shots candy canes.
     if (christmas_on()) christmas_rockets_.dress(list, world_->state.game_palette, kernel_->ticks());
     if (voxel_enabled_ || free_movement_) update_player_heading();
+    hold_minigun_pose(list);
     draw_voxel_silencer(list);
 
     // Port addition: the impact and blood marks and the casings on the

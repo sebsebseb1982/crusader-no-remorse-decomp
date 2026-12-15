@@ -10587,6 +10587,116 @@ void test_minigun_spin_and_kick(const std::filesystem::path& data) {
     CHECK(back);
 }
 
+// Port addition, the MG-6 minigun: a sheet of the Silencer holding it in each
+// of the 16 directions, standing (combat stance) and kneeling, each next to
+// the AC-88 he holds the same way (the hands' reference), written to `out`.
+void test_minigun_poses(const std::filesystem::path& data, const std::filesystem::path& out) {
+    Game game(data, test_saves(data));
+    game.config().voxel_silencer = false;
+    game.config().lighting = false;
+    game.load_save(13);
+    World& w = game.world();
+    auto run = [&](int frames) {
+        for (int i = 0; i < frames; ++i) game.update(kFrameUs);
+    };
+    run(10);
+    Item* weapon = w.get(w.active_weapon(1));
+    if (!weapon) return;
+    weapon->quality = 200;
+    constexpr int kW = 84, kH = 96, kZoom = 3, kCellW = 2 * kW * kZoom + 6, kCellH = kH * kZoom + 6;
+    Surface8 screen(640, 480);
+    const auto kneels = [&] { return (w.npc_record(1)[npc::kFlags13] & 0x04) != 0; };
+    for (int kneel = 0; kneel < 2; ++kneel) {
+        Surface8 sheet(4 * kCellW, 4 * kCellH, 0);
+        w.npc_record(1)[npc::kDirection] = 4;
+        do_anim(game.kernel(), w, game.animations(), 1, 4, kDirCurrent);
+        run(30);
+        if (kneel) {
+            game.key(0x4C, false, true, 0);
+            run(2);
+            game.key(0x4C, false, false, 0);
+            run(60);
+        }
+        const std::uint16_t action = kneel ? 0x2E : 4;
+        for (int which = 0; which < 2; ++which) {
+            weapon->shape = which ? minigun::kWeapon : std::uint16_t{0x38B};
+            for (int dir = 0; dir < 16; ++dir) {
+                w.npc_record(1)[npc::kDirection] = static_cast<std::uint8_t>(dir);
+                do_anim(game.kernel(), w, game.animations(), 1, action, kDirCurrent, 0, true);
+                run(12);
+                game.render(screen);
+                if (dir == 0)
+                    std::printf("pose %s: action 0x%02X kneeling %d\n", kneel ? "kneeling" : "standing",
+                                w.npc_word(1, npc::kLastAnim), int(kneels()));
+                const int cx = 320 - kW / 2, cy = (kneel ? 238 : 222) - kH / 2;
+                const int ox = (dir % 4) * kCellW + which * kW * kZoom, oy = (dir / 4) * kCellH;
+                for (int y = 0; y < kH * kZoom; ++y)
+                    for (int x = 0; x < kW * kZoom; ++x)
+                        sheet.row(oy + y)[ox + x] = screen.row(cy + y / kZoom)[cx + x / kZoom];
+            }
+        }
+        write_png(out / (kneel ? "minigun-poses-kneeling.png" : "minigun-poses-standing.png"), sheet, game.palette());
+    }
+}
+
+// While the minigun's barrels wind up, the shot action's frames only turn
+// them: the Silencer is shown in his combat stance (no recoil of the arm),
+// standing and kneeling; once it fires, the shot action shows again.
+void test_minigun_still_arm(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.config().voxel_silencer = false;  // the sprites, whatever CRUSADER.CFG says
+    game.config().lighting = false;
+    game.load_save(13);
+    World& w = game.world();
+    Item* weapon = w.get(w.active_weapon(1));
+    CHECK(weapon != nullptr);
+    if (!weapon) return;
+    weapon->shape = minigun::kWeapon;
+    weapon->quality = 200;
+    settle(game);
+    const auto firer = [&]() -> const MinigunFirer* {
+        return w.state.minigun ? dynamic_cast<const MinigunFirer*>(game.kernel().get(w.state.minigun)) : nullptr;
+    };
+    const auto kneels = [&] { return (w.npc_record(1)[npc::kFlags13] & 0x04) != 0; };
+    Surface8 screen(640, 480);
+    for (int kneel = 0; kneel < 2; ++kneel) {
+        if (kneel) {
+            game.key(0x4C, false, true, 0);  // keypad 5
+            for (int i = 0; i < 2; ++i) game.update(kFrameUs);
+            game.key(0x4C, false, false, 0);
+            for (int i = 0; i < 60; ++i) game.update(kFrameUs);
+        }
+        const std::uint16_t shot = remap_action(w, 1, kneel ? 0x2A : 8);
+        const std::uint16_t stance = remap_action(w, 1, kneel ? 0x2E : 4);
+        int shot_frames = 0, held = 0, still_frames = 0, firing_frames = 0, firing_shown = 0;
+        std::set<std::uint16_t> raw;
+        game.key(0x39, false, true, 0, ' ');
+        for (int i = 0; i < 90; ++i) {
+            game.update(kFrameUs);
+            game.render(screen);
+            const bool shooting = w.npc_word(1, npc::kLastAnim) == shot;
+            if (firer() && firer()->firing()) {
+                ++firing_frames;
+                firing_shown += game.minigun_still_action() == 0;
+            } else if (shooting) {
+                ++shot_frames;
+                raw.insert(w.get(1)->frame);
+                held += game.minigun_still_action() == stance;
+            } else {
+                ++still_frames;
+            }
+        }
+        game.key(0x39, false, false, 0, 0);
+        for (int i = 0; i < minigun::kSpinDownTicks + 60; ++i) game.update(kFrameUs);
+        std::printf("minigun still arm (%s, kneeling %d): %d frames of the shot action (%zu sprites) while winding "
+                    "up, %d shown in the stance 0x%02X, %d firing (%d with the shot action), %d other\n",
+                    kneel ? "kneeling" : "standing", int(kneels()), shot_frames, raw.size(), held, stance,
+                    firing_frames, firing_shown, still_frames);
+        CHECK(shot_frames > 10 && held == shot_frames);
+        CHECK(firing_frames > 10 && firing_shown == firing_frames);
+    }
+}
+
 // Kneeling, the minigun goes down with his hands: its places are lower than
 // standing in every direction, and in the game it is drawn lower once he
 // kneels (keypad 5 in the combat stance), as he turns.
@@ -10901,6 +11011,10 @@ int run_tests(int argc, char** argv) {
         std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
         return failures ? 1 : 0;
     }
+    if (argc > 3 && std::string(argv[2]) == "--minigun-poses") {
+        test_minigun_poses(data, argv[3]);
+        return 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--minigun") {
         test_minigun_art(data);
         test_minigun_fire(data);
@@ -10908,6 +11022,7 @@ int run_tests(int argc, char** argv) {
         test_minigun_mouse_release(data);
         test_minigun_spin_and_kick(data);
         test_minigun_kneeling(data);
+        test_minigun_still_arm(data);
         test_minigun_heat(data);
         test_minigun_blood(data);
         test_minigun_belts(data);

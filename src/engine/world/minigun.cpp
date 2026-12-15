@@ -572,17 +572,20 @@ DrawnGun measure_gun(const ShapeFrame& frame, const Palette& palette) {
 constexpr double kModelLength = 51.5;
 constexpr double kHeldLength = 0.9;
 constexpr double kGripBack = 0.6;
-// The carry: the hand on the carrying handle (its bar, the middle of it), the
-// big gun hanging under the forearm at his hip, as a heavy gun is carried --
-// not held out by its grip as a pistol.
-const V3 kCarryPin{5, 12.8, 0};
+// The carry: the hand at the carrying handle, the big gun under the forearm
+// at his hip, as a heavy gun is carried -- not held out by its grip as a
+// pistol. The place of the big gun's hand is that of the drum under the
+// handle (the middle of the handle's foot), not of its bar: held by the bar,
+// the gun hung a handle lower than the big gun, down to his knees kneeling.
+const V3 kCarryPin{5, 5.5, 0};
 // The carry's pitch: the muzzle a little down, as a heavy gun is held.
 constexpr double kCarryPitch = -4 * kPi / 180;
 // The renders' yaws: steps of 2.5 degrees.
 constexpr double kYawStep = 2 * kPi / MinigunArt::kYawSteps;
-// The kneeling stances and shots (0x2E, 0x2F; 0x2A, 0x32 as the weapon remaps
-// them, test_kneeling_aim): where the big gun is while he kneels.
-bool kneeling_pose(int action) { return action == 0x2A || action == 0x2E || action == 0x2F || action == 0x32; }
+// The combat stances the carry follows, standing and kneeling: 4 and 0x2E as
+// a big gun remaps them (remap_action, 1130:2105), the numbers WPNOVLAY.DAT
+// knows them by -- the overlay has no entry for 4 or 0x2E themselves.
+constexpr int kBigGunStance = 0x25, kBigGunKneeling = 0x2F;
 
 // The world's direction of facing `dir` (kDirectionDx/Dy, which are not 22.5
 // degrees apart: direction 1 is (1, -2)), clockwise from -y, in radians.
@@ -683,11 +686,11 @@ bool MinigunArt::install_carry(ShapeCache& shapes, const WeaponOverlay& overlay,
         return hands[key] = std::nullopt;
     };
     // The hand's place per direction: that of the combat stance (the pose
-    // the carry shows most), averaged over its frames; a direction it does
-    // not show takes the average of all the actions showing it, else its
-    // nearest neighbour's. The same in every action, so the carry does not
-    // move with the action's frames. Kneeling, that of the kneeling stances
-    // and shots, else standing's.
+    // the carry shows most, and the one shown while the barrels wind up);
+    // a direction it does not show takes the average of all the actions
+    // showing it, else its nearest neighbour's. The same in every action, so
+    // the carry does not move with the action's frames. Kneeling, that of
+    // the kneeling stance, else standing's.
     std::array<CarryDir, 16> stand{}, any{}, kneel{};
     for (int action = 0; action < 256; ++action) {
         const AnimAction* header = overlay.has(static_cast<std::uint16_t>(action))
@@ -704,9 +707,9 @@ bool MinigunArt::install_carry(ShapeCache& shapes, const WeaponOverlay& overlay,
                 if (!hand) continue;
                 // From the frame's anchor to the actor's.
                 const double hx = (*hand)[0] + piece->dx, hy = (*hand)[1] + piece->dy;
-                CarryDir* pose = action == static_cast<int>(ActorAction::kCombatStand) ? &stand[static_cast<std::size_t>(dir)]
-                                 : kneeling_pose(action)                                       ? &kneel[static_cast<std::size_t>(dir)]
-                                                                                               : nullptr;
+                CarryDir* pose = action == kBigGunStance     ? &stand[static_cast<std::size_t>(dir)]
+                                 : action == kBigGunKneeling ? &kneel[static_cast<std::size_t>(dir)]
+                                                             : nullptr;
                 for (CarryDir* c : {pose == &kneel[static_cast<std::size_t>(dir)] ? nullptr : &any[static_cast<std::size_t>(dir)], pose}) {
                     if (!c) continue;
                     c->x += hx, c->y += hy, ++c->votes;
