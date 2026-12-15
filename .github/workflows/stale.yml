@@ -15,7 +15,7 @@ jobs:
       - uses: actions/stale@v9
         with:
           # Issues : avertissement après 53 jours sans activité, fermeture 7 jours plus tard (≈ 2 mois)
-          days-before-issue-stale: 53
+          days-before-issue-stale: 30
           days-before-issue-close: 7
           stale-issue-label: stale
           stale-issue-message: >
