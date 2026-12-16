@@ -14,15 +14,15 @@ jobs:
     steps:
       - uses: actions/stale@v9
         with:
-          # Issues : avertissement après 53 jours sans activité, fermeture 7 jours plus tard (≈ 2 mois)
+          # Issues : avertissement après 30 jours sans activité, fermeture 7 jours plus tard (≈ 1 mois)
           days-before-issue-stale: 30
           days-before-issue-close: 7
           stale-issue-label: stale
           stale-issue-message: >
-            This issue has had no activity for almost two months. It will be closed
+            This issue has had no activity for one month. It will be closed
             in 7 days unless someone comments or updates it.
           close-issue-message: >
-            Closed after two months without activity. Feel free to reopen it if the
+            Closed after one month without activity. Feel free to reopen it if the
             problem is still there.
           close-issue-reason: not_planned
           exempt-issue-labels: pinned,keep-open
