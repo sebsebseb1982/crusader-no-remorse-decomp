@@ -148,11 +148,16 @@ int suits(const RoomPiece& r, Purpose p, int openings_needed) {
     // squares: 16 is 512 x 512), the furnished ones first.
     const int box = (r.x1 - r.x0) / 128 * ((r.y1 - r.y0) / 128);
     int least = 16;
-    if (p == Purpose::kKeyRoom) least = 12;
-    if (p == Purpose::kLocked) least = 20;
-    if (p == Purpose::kClimax) least = 30;
+    if (p == Purpose::kKeyRoom || p == Purpose::kContact) least = 12;
+    if (p == Purpose::kLocked) least = 16;
+    if (p == Purpose::kClimax) least = 24;
     if (p == Purpose::kExtraction || p == Purpose::kSupplies) least = 9;
     if (box < least) return -1;
+    // An armoury (weapons, ammunition, explosives lying about by the dozen,
+    // racks and booths) is where a mission starts or stocks up, not every
+    // mission's meeting place: the same two armouries stood in a mission out
+    // of three as its contact or climax.
+    if (r.weapons >= 12 && p != Purpose::kArrival && p != Purpose::kSupplies) return -1;
     // A room, not a fragment of a larger space: its border closed on the
     // original map but for a fifth at most (an open side, a balcony).
     if (r.open_border * 5 > r.border) return -1;
@@ -2696,12 +2701,24 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
             auto walkable = [&](int row, int col) {
                 return row >= 0 && col >= 0 && row < R && col < C && piece.cells[static_cast<std::size_t>(row * C + col)];
             };
+            // The lanes go where the player's box fits (4 x 4 cells, as
+            // check_walkable): a gap of 3 cells between two walls is no way
+            // (seed 31 of version 36: map 16's contact room, its lane through
+            // such a gap, its minefield on the only way round).
+            auto fits = [&](int row, int col) {
+                for (int dr = -1; dr <= 2; ++dr) {
+                    for (int dc = -1; dc <= 2; ++dc) {
+                        if (!walkable(row + dr, col + dc)) return false;
+                    }
+                }
+                return true;
+            };
             auto cell_at = [&](std::int32_t x, std::int32_t y) {
                 const int col = (x - piece.x0 - p.dx) / kCell, row = (y - piece.y0 - p.dy) / kCell;
                 int best = -1, best_d = 0;
                 for (int rr = 0; rr < R; ++rr) {
                     for (int cc = 0; cc < C; ++cc) {
-                        if (!walkable(rr, cc)) continue;
+                        if (!fits(rr, cc)) continue;
                         const int d = (rr - row) * (rr - row) + (cc - col) * (cc - col);
                         if (best < 0 || d < best_d) best = rr * C + cc, best_d = d;
                     }
@@ -2734,7 +2751,7 @@ Result build_mission(const GameData& data, const std::vector<MissionStep>& steps
                 const int dr[4] = {-1, 0, 1, 0}, dc[4] = {0, 1, 0, -1};
                 for (int d = 0; d < 4; ++d) {
                     const int rr = at / C + dr[d], cc = at % C + dc[d];
-                    if (!walkable(rr, cc) || from[static_cast<std::size_t>(rr * C + cc)] != -2) continue;
+                    if (!fits(rr, cc) || from[static_cast<std::size_t>(rr * C + cc)] != -2) continue;
                     from[static_cast<std::size_t>(rr * C + cc)] = at;
                     queue.push_back(rr * C + cc);
                 }

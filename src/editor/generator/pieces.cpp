@@ -101,6 +101,7 @@ std::string RoomPiece::describe() const {
     if (alarm_boxes) s += ", alarm boxes " + std::to_string(alarm_boxes);
     if (guns) s += ", guns " + std::to_string(guns);
     if (lasers) s += ", lasers " + std::to_string(lasers);
+    if (weapons) s += ", weapons " + std::to_string(weapons);
     return s;
 }
 
@@ -754,6 +755,7 @@ std::vector<RoomPiece> extract_rooms(const GameData& data, int map, std::int32_t
             }
             room.items.push_back(i);
             if (i.shape == kShapeMonster && i.frame == 0) ++room.npcs;
+            if (s && s->family >= 10 && s->family <= 12) ++room.weapons;
             // Furniture: what stands in the room (not its walls, nor what
             // hangs on them: posters, signs, fake doors).
             const bool thin = s && (s->footpad_x <= 1 || s->footpad_y <= 1);
@@ -824,11 +826,16 @@ std::vector<RoomPiece> extract_rooms(const GameData& data, int map, std::int32_t
         }
         // The outline's cells that no floor taken bears (where the room was
         // open on the storey below, or its floor belonged to a neighbour).
+        // A lift's platform is no floor: lifts are left behind (their other
+        // storey is not taken along), and a hole stays where it stood (map
+        // 5's cargo lift under its red gantry, seeds 4 and 28 of version 36).
         {
             std::vector<std::uint8_t> floored(room.cells.size());
             for (const LevelItem& i : room.items) {
                 const ShapeInfo* s = info(i.shape);
                 if (!s || !s->is(ShapeInfo::kSolid) || s->footpad_z > 2) continue;
+                const std::string n = name(i.shape);
+                if (n.rfind("LIFT", 0) == 0 || n.rfind("ELEV", 0) == 0) continue;
                 const std::int32_t top = i.z + s->footpad_z * 8;
                 if (top < z0 - kStep || top > z0 + kStep) continue;
                 const int c1 = i.x / kCell, r1 = i.y / kCell;

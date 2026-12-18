@@ -80,6 +80,8 @@ constexpr std::uint32_t kFrameUs = 1'000'000 / 60;
 constexpr std::uint16_t kDoorShapes[] = {0x0A9, 0x046};
 
 bool is_door(std::uint16_t shape) { return shape == kDoorShapes[0] || shape == kDoorShapes[1]; }
+// The same doors open (MDOOR_N 0x0A9 opens as 0x0D0, MDOOR_E 0x046 as 0x107).
+bool is_open_door(std::uint16_t shape) { return shape == 0x0D0 || shape == 0x107; }
 
 std::filesystem::path data_dir;
 const dtable::NpcTypes& npc_types() {
@@ -391,7 +393,7 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
         }
         return true;
     };
-    auto plan = [&](const gen::Spot& to, std::int32_t range) {
+    auto plan = [&](const gen::Spot& to, std::int32_t range, bool keep_off_force = true) {
         std::vector<int> from(grid.walk.size(), -2), cost(grid.walk.size(), 1 << 30);
         const auto [sr, sc] = here();
         std::vector<int> path;
@@ -417,7 +419,7 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
                     const int r = at / W + dr, c = at % W + dc;
                     if (!open(r, c)) continue;
                     if (dr && dc && (!open(at / W + dr, at % W) || !open(at / W, at % W + dc))) continue;
-                    const int step = (dr && dc ? 14 : 10) * (roomy(r, c) ? 1 : 4) * (forced(r, c) ? 20 : 1);
+                    const int step = (dr && dc ? 14 : 10) * (roomy(r, c) ? 1 : 4) * (keep_off_force && forced(r, c) ? 20 : 1);
                     const std::size_t k = static_cast<std::size_t>(r * W + c);
                     if (c0 + step >= cost[k]) continue;
                     cost[k] = c0 + step;
@@ -492,21 +494,25 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
                 else ++no_nearer;
                 if (no_nearer >= 20) break;
             }
-            const std::vector<int> path = plan(to, range);
+            // Across the force floor when no way keeps off it.
+            std::vector<int> path = plan(to, range);
+            if (path.empty()) path = plan(to, range, false);
             if (path.empty()) {
                 std::fprintf(stderr, "seed %u, bot: no way to %s (%d, %d) from (%d, %d)\n", seed, what, to.x, to.y,
                              w.get(1)->x, w.get(1)->y);
                 if (std::getenv("BOT_TRACE")) {
-                    // The grid round the player: '#' not walkable, 'd' a
-                    // door, 'x' out of the plan, 'o' where the player's box
-                    // fits, '.' walkable, '@' here.
+                    // The grid from the player to the goal: '#' not
+                    // walkable, 'd' a door, 'x' out of the plan, 'o' where
+                    // the player's box fits, '.' walkable, '@' here, '*'
+                    // the goal.
                     const auto [hr, hc] = here();
-                    for (int r = hr - 12; r <= hr + 80; ++r) {
+                    const int tr = to.y / 16, tc = to.x / 16;
+                    for (int r = std::min(hr, tr) - 12; r <= std::max(hr, tr) + 12; ++r) {
                         std::string line;
-                        for (int c = hc - 50; c <= hc + 20; ++c) {
+                        for (int c = std::min(hc, tc) - 12; c <= std::max(hc, tc) + 12; ++c) {
                             if (r < 0 || c < 0 || r >= H || c >= W) { line += ' '; continue; }
                             const std::size_t k = static_cast<std::size_t>(r * W + c);
-                            line += r == hr && c == hc ? '@' : blocked[k] ? 'x' : open(r, c) ? 'o' : grid.door[k] ? 'd' : grid.walk[k] ? '.' : '#';
+                            line += r == hr && c == hc ? '@' : r == tr && c == tc ? '*' : blocked[k] ? 'x' : open(r, c) ? 'o' : grid.door[k] ? 'd' : grid.walk[k] ? '.' : '#';
                         }
                         std::fprintf(stderr, "    %s\n", line.c_str());
                     }
@@ -519,6 +525,10 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
             int still = 0, dir = -1;
             bool walking = false, there = false;
             std::size_t nearest = 0;
+            // A force floor's shock holds the player some 25 frames, then he
+            // walks on, the key still held: not a stop (seed 3 of version
+            // 36, a checker of it before a door).
+            int last_hp = w.npc_hp(1);
             for (int f = 0; f < 60; ++f) {
                 // The cell of the way nearest the player, looked for a little
                 // past the last one (the way can come back by the other side
@@ -560,6 +570,8 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
                 }
                 if (in_range(to, range)) break;
                 still = p->x == lx && p->y == ly ? still + 1 : 0;
+                if (w.npc_hp(1) < last_hp) still = -20, f = std::min(f, 30);
+                last_hp = w.npc_hp(1);
                 lx = p->x, ly = p->y;
                 if (still > 20 && std::getenv("BOT_TRACE")) {
                     std::printf("      stopped at (%d, %d); near the aim (%d, %d):", p->x, p->y, ax, ay);
@@ -1164,6 +1176,13 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
     auto is_auto_door = [&](const Item& i) {
         return i.parent == 0 && is_door(i.shape) && auto_links.count(i.quality & 0xFF);
     };
+    // Taken out for the walking search, open or shut: a worker may have
+    // opened one by then, and it shuts again behind him (seed 28 of
+    // version 36: map 9's arrival room, its door to the next room left in
+    // place open, then shut, and nothing past it reached).
+    auto is_auto_door_or_open = [&](const Item& i) {
+        return i.parent == 0 && (is_door(i.shape) || is_open_door(i.shape)) && auto_links.count(i.quality & 0xFF);
+    };
 
     // Walking, and the locks opened one by one with their keys, in the order
     // the solver opens them: each lock bars its room until its key is used.
@@ -1187,9 +1206,11 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
         World& w = game->world();
         std::vector<ObjId> doors;  // (still shut)
         w.for_each([&](const Item& i) {
-            if (is_auto_door(i)) doors.push_back(i.id);
+            if (is_auto_door_or_open(i)) doors.push_back(i.id);
         });
         for (ObjId d : doors) w.destroy(d);
+        std::map<ObjId, std::array<int, 5>> snap;
+        w.for_each([&](const Item& i) { if (i.parent == 0) snap[i.id] = {i.shape, i.frame, i.x, i.y, i.z}; });
         auto find = [&](std::uint16_t shape, const gen::Spot& at) {
             ObjId id = 0;
             w.for_each([&](const Item& i) {
@@ -1359,9 +1380,17 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             if (!open) {
                 const ObjId barrier = find(lock.barrier_shape, lock.barrier);
                 const Item* bi = w.get(barrier);
-                std::fprintf(stderr, "seed %u: %s %u still shut: barrier %u shape 0x%X frame %u quality 0x%X\n", seed,
+                std::fprintf(stderr, "seed %u: %s %u still shut: barrier %u shape 0x%X frame %u quality 0x%X, player at (%d, %d, %d), %s, %d hit points\n", seed,
                              gen::lock_name(lock.kind), lock.number, barrier, bi ? bi->shape : 0,
-                             bi ? bi->frame : 0, bi ? bi->quality : 0);
+                             bi ? bi->frame : 0, bi ? bi->quality : 0, w.get(1)->x, w.get(1)->y, w.get(1)->z, w.is_dead(1) ? "dead" : "alive", w.npc_hp(1));
+                std::fprintf(stderr, "  alarm %s, %zu spots walked\n", w.state.alert_active ? "on" : "off", seen.size());
+                w.for_each([&](const Item& i) {
+                    if (i.parent != 0) return;
+                    auto it = snap.find(i.id);
+                    const std::array<int, 5> now{i.shape, i.frame, i.x, i.y, i.z};
+                    if (it == snap.end() || it->second != now)
+                        std::fprintf(stderr, "  changed %u: 0x%X/%d at (%d, %d, %d) family %d npc %zu quality 0x%X mapnum 0x%X npcnum 0x%X was 0x%X/%d\n", i.id, i.shape, i.frame, i.x, i.y, i.z, w.shape_info(i.shape) ? w.shape_info(i.shape)->family : -1, w.npc_record(i.id).size(), i.quality, i.map_number, i.npc_number, it == snap.end() ? -1 : it->second[0], it == snap.end() ? -1 : it->second[1]);
+                });
             }
             CHECK(open);
         }
@@ -1398,7 +1427,7 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             const bool barrier = std::any_of(level.locks.begin(), level.locks.end(), [&](const gen::Lock& l) {
                 return i.shape == l.barrier_shape && i.x == l.barrier.x && i.y == l.barrier.y;
             });
-            if (i.parent == 0 && (is_auto_door(i) || barrier)) doors.push_back(i.id);
+            if (i.parent == 0 && (is_auto_door_or_open(i) || barrier)) doors.push_back(i.id);
         });
         for (ObjId d : doors) w.destroy(d);
         const auto seen = walk_area(w, level.lifts);
@@ -1949,6 +1978,14 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
                 w.for_each([&](const Item& i) {
                     if (i.parent == 0 && gun_shapes.count(i.shape) && (i.quality & 0xFF) != t.link) others.push_back(i.id);
                 });
+                // And the explosive barrels: the gun blows one up by the
+                // player, whose fire still hurts him once the gun is off
+                // (seed 11 of version 36, map 16's climax).
+                for (const gen::Spot& b : level.barrels) {
+                    w.for_each([&](const Item& i) {
+                        if (i.parent == 0 && i.shape == 0x0AA && i.x == b.x && i.y == b.y) others.push_back(i.id);
+                    });
+                }
                 for (ObjId o : others) w.destroy(o);
             }
             // Shot at: from the doorway, else nearer the gun (in front of it).
@@ -2265,6 +2302,31 @@ int main(int argc, char** argv) {
         if (std::string(argv[i]) == "--upstairs" || std::string(argv[i + 1]) == "--upstairs") gen::no_limit_upstairs_override = 1;
     }
     const gen::GameData game_data = gen::GameData::load(data);
+    // --rooms: each mission's steps and the original rooms they take, the
+    // missions generated only (not played), to measure how often a room
+    // comes back.
+    for (int i = 4; i < argc; ++i) {
+        if (std::string(argv[i]) != "--rooms") continue;
+        if (!mission_source) mission_source = -1;
+        const std::filesystem::path mod = std::filesystem::temp_directory_path() / "crusader_generator_rooms";
+        for (std::uint32_t s = first; s < first + count; ++s) {
+            std::filesystem::remove_all(mod);
+            Project project(data, mod);
+            std::string error;
+            const auto levels = gen::generate_mission_levels(project, game_data, s, source_of(s), error);
+            if (levels.empty()) {
+                std::printf("mission %u: %s\n", s, error.c_str());
+                continue;
+            }
+            for (const std::string& note : levels[0].result.notes) {
+                if (note.size() > 3 && note[0] == ' ' && note[1] == ' ' && std::isdigit(static_cast<unsigned char>(note[2])) &&
+                    note.find(": map ") != std::string::npos) {
+                    std::printf("mission %u:%s\n", s, note.c_str());
+                }
+            }
+        }
+        return 0;
+    }
     if (!review_dir.empty()) {
         if (!mission_source) mission_source = 1;
         review(data, game_data, first, count, review_dir, review_views);
