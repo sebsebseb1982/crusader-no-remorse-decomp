@@ -8,6 +8,7 @@
 //        mapview [data_dir] [map] --item N                item N and the items it contains
 //        mapview [data_dir] [map] --near X Y R            items within R world units of (X, Y), with their class
 //        mapview [data_dir] [map] --dump                  every item on the map as CSV (boxes, type flags, class)
+//        mapview ... --hide ID[,ID...]                    leave those items out (who paints a pixel?)
 //   Right click: prints the items under the cursor (draw order, boxes).
 //   Arrows / mouse drag  scroll        PageUp/PageDown  previous/next map
 //   Home                 recentre      Esc              quit
@@ -93,11 +94,20 @@ int main(int argc, char** argv) {
     std::optional<int> show_item;
     std::optional<std::array<int, 3>> near;
     bool dump = false;
+    std::vector<int> hide;
     std::vector<std::string> pos;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--png") == 0 && i + 1 < argc) png = argv[++i];
         else if (std::strcmp(argv[i], "--cycles") == 0) show_cycles = true;
         else if (std::strcmp(argv[i], "--dump") == 0) dump = true;
+        else if (std::strcmp(argv[i], "--hide") == 0 && i + 1 < argc) {
+            for (const char* p = argv[++i]; *p;) {
+                char* end = nullptr;
+                hide.push_back(static_cast<int>(std::strtol(p, &end, 0)));
+                p = *end == ',' ? end + 1 : end;
+                if (end == p && *p) break;
+            }
+        }
         else if (std::strcmp(argv[i], "--find") == 0 && i + 1 < argc) find_shape = std::stoi(argv[++i], nullptr, 0);
         else if (std::strcmp(argv[i], "--item") == 0 && i + 1 < argc) show_item = std::stoi(argv[++i], nullptr, 0);
         else if (std::strcmp(argv[i], "--near") == 0 && i + 3 < argc) {
@@ -148,6 +158,8 @@ int main(int argc, char** argv) {
             camera = map_centre(*world);
         }
         if (forced) camera = *forced;
+        for (const int id : hide)
+            if (Item* h = world->get(static_cast<ObjId>(id))) h->off_map = true;
         if (find_shape) {
             world->for_each([&](const Item& i) {
                 if (i.shape != *find_shape) return;

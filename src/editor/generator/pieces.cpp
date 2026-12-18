@@ -720,6 +720,20 @@ std::vector<RoomPiece> extract_rooms(const GameData& data, int map, std::int32_t
                 for (int r = r1 - 15; r <= r1 && !past; ++r) {
                     for (int c = c1 - 15; c <= c1 && !past; ++c) past = !borders(r, c);
                 }
+                // Raised (a dais, a step up of map 15) with no quarter: past
+                // the room it crosses the line of the room's walls, and the
+                // game's sorting draws it over the black wall there, a square
+                // of floor in the void no black tile can hide (seed 308). Left
+                // out when the room's own floor lies under it.
+                if (!quarter && past && i.z > z0 + kStep &&
+                    std::any_of(cand.begin(), cand.end(), [&](const Candidate& o) {
+                        const LevelItem& oi = items[o.item];
+                        const ShapeInfo* os = info(oi.shape);
+                        return &o != &cd && os && is_floor_tile(*os) && oi.z >= z0 - kStep && oi.z <= z0 + kStep &&
+                               o.x0 < cd.x1 && cd.x0 < o.x1 && o.y0 < cd.y1 && cd.y0 < o.y1;
+                    })) {
+                    continue;
+                }
                 if (quarter && past) {
                     for (int a = 0; a < 2; ++a) {
                         for (int e = 0; e < 2; ++e) {

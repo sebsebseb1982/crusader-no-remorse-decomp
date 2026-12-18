@@ -40,6 +40,9 @@ struct GameData {
     // brown, the marble post's light grey), to close a corner with a post
     // that matches the black wall beside it.
     std::map<std::pair<std::uint16_t, std::uint8_t>, Rgb> black_tops;
+    // The same for every frame of the walls, lit ones too: a black post
+    // laid in front of a lit wall takes the cap nearest its top.
+    std::map<std::pair<std::uint16_t, std::uint8_t>, Rgb> wall_tops;
     // Loose objects (not fixed, no NPC) whose frame, as the mission maps
     // place them, is black (issue #52): the concussion, nerve gas and EMP
     // grenades of map 6 lie in frame 0, a diamond of colour 8 that the game
