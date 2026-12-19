@@ -33,6 +33,8 @@
 #include "engine/world/item_selection.hpp"
 #include "engine/world/laser_sight.hpp"
 #include "engine/world/minigun.hpp"
+#include "engine/world/rail_beam.hpp"
+#include "engine/world/railgun.hpp"
 #include "engine/audio/minigun_sounds.hpp"
 #include "engine/world/pathfind.hpp"
 #include "engine/world/player_commands.hpp"
@@ -1637,7 +1639,7 @@ void test_edition_choice(const std::filesystem::path& data) {
         press(game, 0x1C, false, 0x0D);
         const GameConfig& c = game.config();
         CHECK(!m->edition_question() && !game.edition_pending());
-        CHECK(!c.lighting && !c.follow_player && !c.directional_move && !c.debris && !c.minigun && !c.remains_loot &&
+        CHECK(!c.lighting && !c.follow_player && !c.directional_move && !c.debris && !c.minigun && !c.railgun && !c.remains_loot &&
               !c.fix_original_bugs && !c.native_resolution && !c.autosave);
         CHECK(c.pad.buttons[0] == 5);
         // Not asked again.
@@ -11024,7 +11026,7 @@ void test_minigun_art(const std::filesystem::path& data) {
     CHECK(item.width >= 40 && item.width <= 64 && item.height >= 16 && item.height <= 36);
     const Shape* icons = game.gumps().get(3);
     const Shape* ammo_icons = game.gumps().get(5);
-    CHECK(icons && ammo_icons && dtable::weapon_icon(minigun::kWeapon) + 1u == icons->frames().size() &&
+    CHECK(icons && ammo_icons && dtable::weapon_icon(minigun::kWeapon) + 2u == icons->frames().size() &&  // then the rail gun's
           dtable::ammo_icon(minigun::kBelt) + 1u == ammo_icons->frames().size());
     if (!icons || !ammo_icons) return;
     const ShapeFrame& icon = icons->frames()[dtable::weapon_icon(minigun::kWeapon)];
@@ -11388,10 +11390,12 @@ void test_minigun_spin_and_kick(const std::filesystem::path& data) {
     CHECK(back);
 }
 
-// Port addition, the MG-6 minigun: a sheet of the Silencer holding it in each
-// of the 16 directions, standing (combat stance) and kneeling, each next to
-// the AC-88 he holds the same way (the hands' reference), written to `out`.
-void test_minigun_poses(const std::filesystem::path& data, const std::filesystem::path& out) {
+// Port addition, the MG-6 minigun and the RG-1 rail gun: a sheet of the
+// Silencer holding the gun `shape` in each of the 16 directions, standing
+// (combat stance) and kneeling, each next to the AC-88 he holds the same way
+// (the hands' reference), written to `out` as `name`-poses-*.png.
+void test_gun_poses(const std::filesystem::path& data, const std::filesystem::path& out, std::uint16_t shape,
+                    const std::string& name) {
     Game game(data, test_saves(data));
     game.config().voxel_silencer = false;
     game.config().lighting = false;
@@ -11420,7 +11424,7 @@ void test_minigun_poses(const std::filesystem::path& data, const std::filesystem
         }
         const std::uint16_t action = kneel ? 0x2E : 4;
         for (int which = 0; which < 2; ++which) {
-            weapon->shape = which ? minigun::kWeapon : std::uint16_t{0x38B};
+            weapon->shape = which ? shape : std::uint16_t{0x38B};
             for (int dir = 0; dir < 16; ++dir) {
                 w.npc_record(1)[npc::kDirection] = static_cast<std::uint8_t>(dir);
                 do_anim(game.kernel(), w, game.animations(), 1, action, kDirCurrent, 0, true);
@@ -11436,7 +11440,7 @@ void test_minigun_poses(const std::filesystem::path& data, const std::filesystem
                         sheet.row(oy + y)[ox + x] = screen.row(cy + y / kZoom)[cx + x / kZoom];
             }
         }
-        write_png(out / (kneel ? "minigun-poses-kneeling.png" : "minigun-poses-standing.png"), sheet, game.palette());
+        write_png(out / (name + (kneel ? "-poses-kneeling.png" : "-poses-standing.png")), sheet, game.palette());
     }
 }
 
@@ -11776,6 +11780,265 @@ void test_minigun_shop_and_cheat(const std::filesystem::path& data) {
     }
 }
 
+// Port addition, the RG-1 rail gun (railgun.hpp): its shape, which SHAPES.FLX
+// leaves empty, its icon and its typeflags are the port's, and its tables
+// those of a weapon without ammunition. With RAILGUN_SHOTS set, its pictures
+// and its sounds are written there.
+void test_railgun_art(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.load_save(13);
+    World& w = game.world();
+    const Shape* weapon = game.shapes().get(railgun::kWeapon);
+    const Shape* icons = game.gumps().get(3);
+    CHECK(weapon && icons && weapon->frames().size() == 1);
+    if (!weapon || !icons) return;
+    const ShapeFrame& item = weapon->frames()[0];
+    CHECK(item.runs_match_width() && item.width >= 40 && item.width <= 70 && item.height >= 16 && item.height <= 40);
+    CHECK(dtable::weapon_icon(railgun::kWeapon) + 1u == icons->frames().size() &&
+          dtable::weapon_icon(railgun::kWeapon) != dtable::weapon_icon(minigun::kWeapon));
+    const ShapeFrame& icon = icons->frames()[dtable::weapon_icon(railgun::kWeapon)];
+    CHECK(icon.runs_match_width() && icon.width >= 40 && icon.width <= 64 && icon.height <= 30);
+    CHECK(w.family_of(railgun::kWeapon) == 10);
+    CHECK(dtable::weapon_index(railgun::kWeapon) == dtable::kRailgunRecord);
+    CHECK(dtable::ammo_shape(railgun::kWeapon) == 0 && dtable::energy_per_shot(railgun::kWeapon) == 500);
+    // The original's weapons keep their own cost: the EM-4.
+    CHECK(dtable::energy_per_shot(0x38C) == 0x87 && dtable::energy_per_shot(0x32F) == 0);
+    CHECK(std::string(dtable::weapon_name(railgun::kWeapon)) == "RG-1 RAIL GUN");
+    CHECK(dtable::overlay_shape(railgun::kWeapon) == dtable::overlay_shape(0x38B));
+    std::printf("railgun art: item %dx%d, icon %dx%d\n", item.width, item.height, icon.width, icon.height);
+    // In the hands, the rails turn blue with the charge.
+    const ShapeFrame* cold = game.railgun_art().carry_frame(9, 0);
+    const ShapeFrame* charged = game.railgun_art().carry_frame(9, railgun::kGlowLevels);
+    int differing = 0;
+    CHECK(cold && charged);
+    if (cold && charged)
+        for (int y = 0; y < std::min(cold->height, charged->height); ++y)
+            for (int x = 0; x < std::min(cold->width, charged->width); ++x)
+                differing += cold->pixel(x, y) != charged->pixel(x, y);
+    std::printf("railgun charged: %d pixels changed\n", differing);
+    CHECK(differing > 20);
+
+    const char* shots = std::getenv("RAILGUN_SHOTS");
+    if (!shots) return;
+    const std::filesystem::path out(shots);
+    for (int p = 0; p < RailgunArt::kPictures; ++p) {
+        const auto image = RailgunArt::picture(static_cast<RailgunArt::Picture>(p), game.palette());
+        constexpr int kZoom = 12;
+        Surface8 big(image.width * kZoom, image.height * kZoom, 0);
+        for (int y = 0; y < big.height; ++y)
+            for (int x = 0; x < big.width; ++x) {
+                const int c = image.pixels[static_cast<std::size_t>(y / kZoom) * image.width + x / kZoom];
+                big.row(y)[x] = static_cast<std::uint8_t>(c < 0 ? 0 : c);
+            }
+        write_png(out / ("railgun-picture-" + std::to_string(p) + ".png"), big, game.palette());
+    }
+    // The charge, a moment charged, the shot, then one let go (8-bit WAV).
+    const RailgunSounds sounds;
+    std::vector<std::int8_t> all;
+    const auto add = [&all](const SoundSample& s, int times) {
+        for (int i = 0; i < times; ++i) all.insert(all.end(), s.pcm.begin(), s.pcm.end());
+    };
+    add(sounds.charge(), 1), add(sounds.hum(), 3), add(sounds.fire(), 1), add(sounds.discharge(), 1);
+    std::ofstream wav(out / "railgun.wav", std::ios::binary);
+    const auto u32 = [&wav](std::uint32_t v) { wav.write(reinterpret_cast<const char*>(&v), 4); };
+    const auto u16 = [&wav](std::uint16_t v) { wav.write(reinterpret_cast<const char*>(&v), 2); };
+    wav.write("RIFF", 4), u32(static_cast<std::uint32_t>(36 + all.size())), wav.write("WAVEfmt ", 8);
+    u32(16), u16(1), u16(1), u32(RailgunSounds::kRate), u32(RailgunSounds::kRate), u16(1), u16(8);
+    wav.write("data", 4), u32(static_cast<std::uint32_t>(all.size()));
+    for (const std::int8_t s : all) wav.put(static_cast<char>(s + 128));
+}
+
+// A game with the rail gun in hand, `energy` left, and `guards` humans in a
+// row in front of the Silencer.
+std::vector<ObjId> railgun_scene(Game& game, int energy, int guards) {
+    game.load_save(13);
+    World& w = game.world();
+    std::vector<ObjId> row;
+    Item* weapon = w.get(w.active_weapon(1));
+    CHECK(weapon != nullptr);
+    if (!weapon) return row;
+    weapon->shape = railgun::kWeapon;
+    settle(game);
+    w.set_npc_word(1, 0x57, static_cast<std::uint16_t>(energy));
+    const Item* player = w.get(1);
+    const int dir = w.npc_direction(1) & 0xE;
+    for (ObjId id = 2; id < 256 && static_cast<int>(row.size()) < guards; ++id) {
+        const Item* it = w.get(id);
+        if (!it || it->off_map || w.is_dead(id) || (it->z & 0xFF) == 254 || w.npc_hp(id) == 0 ||
+            !takes_full_bullet_damage(it->shape) || !game.animations().action(it->shape, 0x12))
+            continue;
+        const int away = 96 + 72 * static_cast<int>(row.size());
+        w.move_item(id, player->x + kDirectionDx[dir] * away, player->y + kDirectionDy[dir] * away, player->z);
+        row.push_back(id);
+    }
+    CHECK(static_cast<int>(row.size()) == guards);
+    return row;
+}
+
+// The picture as the window shows it, in true colour.
+void write_shown(Game& game, const std::filesystem::path& path, int width = 640, int height = 480) {
+    Surface8 screen(width, height);
+    game.render(screen);
+    std::vector<std::uint32_t> argb;
+    const bool lit = game.render_lit(screen, argb);
+    if (!game.frame_overlays(screen, lit).draw(argb, lit)) {
+        write_png(path, screen, game.palette());
+        return;
+    }
+    std::vector<std::uint8_t> rgb;
+    for (const std::uint32_t c : argb)
+        for (const int shift : {16, 8, 0}) rgb.push_back(static_cast<std::uint8_t>(c >> shift));
+    write_png_rgb(path, width, height, rgb.data());
+}
+
+// Held, the fire key charges the rail gun for two seconds, then it fires: a
+// shot of 500 energy that kills every guard in line and turns them to dust
+// (shape 0x59C); still held, it charges and fires again. Released before the
+// end, it fires nothing and spends nothing; without enough energy, neither.
+void test_railgun_fire(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    game.config().voxel_silencer = false;
+    game.config().lighting = std::getenv("RAILGUN_LIT") != nullptr;
+    const std::vector<ObjId> row = railgun_scene(game, 2500, 2);
+    World& w = game.world();
+    const char* shots = std::getenv("RAILGUN_SHOTS");
+    const std::filesystem::path out = shots ? shots : "";
+    std::vector<int> tough;
+    for (const ObjId id : row) tough.push_back(w.npc_hp(id));
+    Surface8 screen(640, 480);
+    game.render(screen);  // the gun's tip
+    // The rail gun's own shots (the guards fire too).
+    const auto fired_so_far = [&] {
+        const RailCharger* charger = railgun_charger(game.kernel(), w);
+        return charger ? charger->shots() : 0;
+    };
+    game.key(0x39, false, true, 0, ' ');
+    std::vector<int> at;       // the frame of each shot
+    std::set<ObjId> vaporised;
+    int energy_started = w.npc_mana(1), energy_charging = -1;
+    std::vector<int> spent;
+    for (int i = 0; i < 340; ++i) {
+        const int before = fired_so_far(), energy_before = w.npc_mana(1);
+        game.update(kFrameUs);
+        game.render(screen);
+        if (i == 60) energy_charging = w.npc_mana(1);
+        if (fired_so_far() > before) at.push_back(i), spent.push_back(energy_before - w.npc_mana(1));
+        for (const ObjId id : row)
+            if (const Item* it = w.get(id); it && it->shape == 0x59C) vaporised.insert(id);
+        if (shots) {
+            const int since = at.empty() ? -1 : i - at.front();
+            char name[64];
+            std::snprintf(name, sizeof name, "fire-%03d.png", i);
+            if (i == 20 || i == 60 || i == 110 || since == 0 || since == 3 || since == 8 || since == 15 ||
+                since == 25 || since == 40 || since == 60)
+                write_shown(game, out / name);
+        }
+    }
+    const int energy_held = w.npc_mana(1);
+    std::printf("railgun: %zu shots", at.size());
+    for (const int i : at) std::printf(" at frame %d", i);
+    std::printf(", energy %d -> %d while charging -> %d, %zu guards turned to dust of %zu (hp", energy_started,
+                energy_charging, energy_held, vaporised.size(), row.size());
+    for (const int hp : tough) std::printf(" %d", hp);
+    std::printf(")\n");
+    CHECK(at.size() == 2 && at[0] >= railgun::kChargeTicks - 2 && at[0] <= railgun::kChargeTicks + 10);
+    CHECK(at.size() == 2 && at[1] - at[0] >= railgun::kChargeTicks + railgun::kRecoverTicks);
+    // Charging takes nothing (the shield's own needs apart), a shot 500.
+    for (const int energy : spent) CHECK(energy >= 500 && energy <= 650);
+    for (const ObjId id : row) CHECK(w.is_dead(id) || !w.get(id));
+    CHECK(vaporised.size() == row.size());
+
+    // Let go half way: nothing. (The second shot was about 45 frames ago.)
+    const int energy = w.npc_mana(1), fired = game.shots_fired();
+    CHECK(w.state.railgun != 0);
+    game.key(0x39, false, false, 0, 0);
+    for (int i = 0; i < 3; ++i) game.update(kFrameUs);
+    CHECK(w.state.railgun == 0);
+    for (int i = 0; i < 90; ++i) game.update(kFrameUs);
+    game.render(screen);
+    CHECK(game.shots_fired() == fired && w.npc_mana(1) >= energy);
+    CHECK(!game.rail_beams().active());
+
+    // Without a shot's energy it does not even charge.
+    w.set_npc_word(1, 0x57, 450);
+    game.key(0x39, false, true, 0, ' ');
+    bool charged = false;
+    for (int i = 0; i < 150; ++i) {
+        w.set_npc_word(1, 0x57, 450);  // whatever recharges it
+        game.update(kFrameUs);
+        charged |= w.state.railgun != 0;
+    }
+    game.key(0x39, false, false, 0, 0);
+    CHECK(!charged && game.shots_fired() == fired);
+}
+
+// With the fire on a controller's trigger pressed part of the way, the rail
+// gun charges and keeps its charge; to the end, it fires at once. A window
+// opened meanwhile ends the charge.
+void test_railgun_partial_trigger(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    railgun_scene(game, 2000, 0);
+    World& w = game.world();
+    const auto run = [&](int frames, bool partial) {
+        for (int i = 0; i < frames; ++i) {
+            game.set_fire_partial(partial);
+            game.update(kFrameUs);
+        }
+    };
+    const int before = game.shots_fired();
+    game.set_fire_partial(true);
+    game.key(0x39, false, true, 0, ' ');
+    run(220, true);
+    const RailCharger* charger = railgun_charger(game.kernel(), w);
+    CHECK(charger && charger->charge() == 1 && game.shots_fired() == before);
+    run(6, false);
+    CHECK(game.shots_fired() == before + 1);
+    run(90, true);
+    CHECK(w.state.railgun != 0);
+    game.show_weasel(12);
+    run(3, true);
+    CHECK(w.state.railgun == 0 && game.shots_fired() == before + 1);
+    std::printf("railgun, trigger part of the way: charged and kept, %d shot once pressed to the end\n",
+                game.shots_fired() - before);
+}
+
+// Weasel sells the rail gun from level kWeaselLevel with the RAIL GUN option,
+// the minigun's or not, and F10 gives it; without the option, neither.
+void test_railgun_shop_and_cheat(const std::filesystem::path& data) {
+    const auto shop = [&](bool option, bool minigun, int level) {
+        Game game(data, test_saves(data));
+        game.config().railgun = option;
+        game.config().minigun = minigun;
+        game.load_save(5);
+        game.update(kFrameUs);
+        game.show_weasel(level);
+        const auto* gump = dynamic_cast<const WeaselGump*>(game.screen());
+        CHECK(gump != nullptr);
+        int price = -1;
+        if (gump)
+            for (const auto& i : gump->items())
+                if (i.shape == railgun::kWeapon) price = i.price;
+        return price;
+    };
+    CHECK(shop(true, false, railgun::kWeaselLevel) == railgun::kPrice);
+    CHECK(shop(true, true, 15) == railgun::kPrice);
+    CHECK(shop(true, true, railgun::kWeaselLevel - 1) == -1 && shop(false, true, 15) == -1);
+    CHECK(railgun::price_at(0) == 0 && railgun::price_at(1) == -1);
+    for (const bool option : {true, false}) {
+        Game game(data, test_saves(data));
+        game.config().railgun = option;
+        game.config().minigun = false;
+        game.load_save(1);
+        settle(game);
+        World& w = game.world();
+        w.state.cheats.enabled = w.state.cheats.on = true;
+        CHECK(free_equip_slot(w, 1, 5) != 0);
+        game.key(0x44, false, true, 0, 0);
+        game.key(0x44, false, false, 0, 0);
+        CHECK((carried(w, railgun::kWeapon) != 0) == option);
+    }
+}
+
 int run_tests(int argc, char** argv) {
     set_languages_dir(CRUSADER_LANGUAGES_DIR);  // the French texts (languages/fr/port.txt)
     const std::filesystem::path data = argc > 1 ? argv[1] : "data";
@@ -11861,8 +12124,20 @@ int run_tests(int argc, char** argv) {
         return failures ? 1 : 0;
     }
     if (argc > 3 && std::string(argv[2]) == "--minigun-poses") {
-        test_minigun_poses(data, argv[3]);
+        test_gun_poses(data, argv[3], minigun::kWeapon, "minigun");
         return 0;
+    }
+    if (argc > 3 && std::string(argv[2]) == "--railgun-poses") {
+        test_gun_poses(data, argv[3], railgun::kWeapon, "railgun");
+        return 0;
+    }
+    if (argc > 2 && std::string(argv[2]) == "--railgun") {
+        test_railgun_art(data);
+        test_railgun_fire(data);
+        test_railgun_partial_trigger(data);
+        test_railgun_shop_and_cheat(data);
+        std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
+        return failures ? 1 : 0;
     }
     if (argc > 2 && std::string(argv[2]) == "--minigun") {
         test_minigun_art(data);
@@ -12184,6 +12459,10 @@ int run_tests(int argc, char** argv) {
     test_minigun_blood(data);
     test_minigun_belts(data);
     test_minigun_shop_and_cheat(data);
+    test_railgun_art(data);
+    test_railgun_fire(data);
+    test_railgun_partial_trigger(data);
+    test_railgun_shop_and_cheat(data);
     test_anim_end(data);
     test_special_frames(data);
     test_combat_height(data);

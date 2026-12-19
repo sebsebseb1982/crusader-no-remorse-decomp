@@ -48,7 +48,8 @@
 //   crouched_steps, engine/world/no_regret_moves.hpp), with their keys under
 //   the panel;
 // - "bonus": "minigun" (GameConfig::minigun): the MG-6 minigun sold by
-//   Weasel and given by F10 (minigun.hpp), "mode noel"
+//   Weasel and given by F10 (minigun.hpp), "rail gun"
+//   (GameConfig::railgun): the RG-1 rail gun, likewise (railgun.hpp), "mode noel"
 //   (GameConfig::christmas): the Christmas mode of 24 to 31 December
 //   (christmas_hat.hpp), offered only then (set_christmas_option), and
 //   "butin des cendres" (GameConfig::remains_loot): an enemy burnt, blown
@@ -104,7 +105,7 @@ public:
         // Game.
         Autosave, AdvancedAi, FixBugs, Language, Updates, News, VoxelSilencer, AnalogueMovement,
         // Bonus.
-        Minigun, Christmas, RemainsLoot,
+        Minigun, Railgun, Christmas, RemainsLoot,
         // No Regret (only offered when No Regret's data is found).
         FrontRoll, CrouchedSteps,
         // Last on every page.

@@ -22,6 +22,7 @@
 #include "engine/world/lighting.hpp"
 #include "engine/world/pathfind.hpp"
 #include "engine/world/projectile.hpp"
+#include "engine/world/rail_beam.hpp"
 #include "engine/world/render.hpp"
 #include "engine/world/world.hpp"
 
@@ -1786,6 +1787,44 @@ void test_save_fresh_slots() {
     std::filesystem::remove(path);
 }
 
+// The rail gun's beam (rail_beam.hpp) bends the picture round it: a
+// chequered picture changes near the beam, beyond the reach of its light, but
+// not beyond the distortion's, nor where something covers the world; nothing
+// is left once it is over.
+void test_rail_distortion() {
+    constexpr int kW = 400, kH = 300;
+    RailBeams beams;
+    // Straight to the right on the screen, at y = 150.
+    beams.add({350, 250, 0}, {750, -150, 0}, {});
+    beams.advance(0.2);
+    std::vector<std::uint8_t> world(kW * kH, 1), shown = world;
+    for (int y = 0; y < kH; ++y) shown[static_cast<std::size_t>(y) * kW + 260] = 2;  // a window's edge
+    std::vector<std::uint32_t> picture(kW * kH, 0xFF404040u);
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            if ((x / 4 + y / 4) % 2) picture[static_cast<std::size_t>(y) * kW + static_cast<std::size_t>(x)] = 0xFFC0C0C0u;
+        }
+    }
+    std::vector<std::uint32_t> drawn = picture;
+    beams.draw(drawn.data(), kW, kH, 0, 0, world.data(), shown.data());
+    // Some way off the beam, where its light does not reach: moved.
+    int near_beam = 0, far = 0, covered = 0;
+    for (int y = 0; y < kH; ++y) {
+        for (int x = 0; x < kW; ++x) {
+            const std::size_t i = static_cast<std::size_t>(y) * kW + static_cast<std::size_t>(x);
+            const int d = std::abs(y - 150);
+            if (drawn[i] == picture[i]) continue;
+            near_beam += d > 35 && d < 60;
+            far += d > 82;
+            covered += x == 260;
+        }
+    }
+    CHECK(near_beam > 1000);
+    CHECK(far == 0 && covered == 0);
+    beams.advance(RailBeams::kHelixLife);
+    CHECK(!beams.active());
+}
+
 }  // namespace
 
 // Port addition: the impact marks (damage_marks.hpp).
@@ -2301,6 +2340,7 @@ void test_casings() {
 }
 
 int main() {
+    test_rail_distortion();
     test_impact_marks();
     test_blood_marks();
     test_casings();

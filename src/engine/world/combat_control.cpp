@@ -10,6 +10,7 @@
 #include "engine/world/attack.hpp"
 #include "engine/world/auto_firer.hpp"
 #include "engine/world/minigun.hpp"
+#include "engine/world/railgun.hpp"
 #include "engine/world/player_commands.hpp"
 
 namespace crusader {
@@ -71,7 +72,7 @@ int CombatControl::rounds(const World& world, ObjId npc) {
     const Item* weapon = world.get(world.active_weapon(npc));
     if (!weapon) return 0;
     if (dtable::ammo_shape(weapon->shape) == 0) {
-        const int cost = dtable::weapon(weapon->shape).energy_per_shot();
+        const int cost = dtable::energy_per_shot(weapon->shape);
         return cost ? world.npc_mana(npc) / cost : 1;
     }
     return weapon->quality;
@@ -83,7 +84,7 @@ void CombatControl::use_round(ObjId npc) {
     if (!weapon) return;
     if (dtable::ammo_shape(weapon->shape) == 0) {
         // NPC_10f0_379a: energy - cost, not below 0.
-        const int cost = dtable::weapon(weapon->shape).energy_per_shot();
+        const int cost = dtable::energy_per_shot(weapon->shape);
         const int energy = std::max(0, static_cast<int>(world_.npc_mana(npc)) - cost);
         auto r = world_.npc_record(npc);
         if (!r.empty()) {
@@ -181,6 +182,13 @@ bool CombatControl::fire(bool explicit_call) {
 
     bool fired = false;
     const Item* weapon = world_.get(weapon_id);
+    // Port addition (railgun.hpp): the rail gun charges while the key is held
+    // and fires by itself; without the energy of a shot, it clicks (below).
+    if (npc == 1 && weapon && weapon->shape == railgun::kWeapon && rounds(world_, npc) != 0) {
+        if (explicit_call && world_.hooks().charge_railgun) world_.hooks().charge_railgun();
+        wanted_ = explicit_call;
+        return false;
+    }
     if (wanted_ && (explicit_call || !shot_since_press_) && weapon) {
         if (npc == 1 && rounds(world_, npc) == 0) {
             if (find_equipped(world_, dtable::ammo_shape(weapon->shape))) {

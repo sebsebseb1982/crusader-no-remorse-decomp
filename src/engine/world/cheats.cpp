@@ -6,6 +6,7 @@
 #include "engine/world/chargers.hpp"
 #include "engine/world/inventory.hpp"
 #include "engine/world/minigun.hpp"
+#include "engine/world/railgun.hpp"
 
 #include <array>
 #include <cstdio>
@@ -87,17 +88,17 @@ void give_ammo(World& world, std::uint16_t shape) {
     }
 }
 
-// Port addition (minigun.hpp): with the MINIGUN option, the minigun first
-// (so that it has a slot), loaded...
-// @orig none: port addition (the minigun)
-void give_minigun(World& world) {
-    if (carried(world, minigun::kWeapon) == 0) {
+// Port addition (minigun.hpp, railgun.hpp): with their options, the minigun
+// and the rail gun first (so that they have a slot), loaded...
+// @orig none: port addition (the minigun, the rail gun)
+void give_gun(World& world, std::uint16_t shape) {
+    if (carried(world, shape) == 0) {
         if (const int slot = free_equip_slot(world, 1, 5)) {
-            if (const ObjId id = world.create(minigun::kWeapon, 0)) {
+            if (const ObjId id = world.create(shape, 0)) {
                 const World::Point at = player_feet(world);
                 world.pop_to_coords(at.x, at.y, at.z);
                 set_equip(world, kPlayer, slot, id);
-                world.get(id)->quality = dtable::clip_size(minigun::kWeapon);
+                world.get(id)->quality = dtable::clip_size(shape);
                 if (world.active_weapon(kPlayer) == 0) world.set_npc_word(kPlayer, 0x15, static_cast<std::uint16_t>(slot));
             }
         }
@@ -130,7 +131,8 @@ void give_everything(World& world, std::uint16_t flags) {
     give(world, 0x530);
     // NPC_10f0_34ca(npc, 0): the energy full.
     world.set_npc_word(kPlayer, 0x57, static_cast<std::uint16_t>(max_energy(world, kPlayer)));
-    if (world.minigun()) give_minigun(world);
+    if (world.minigun()) give_gun(world, minigun::kWeapon);
+    if (world.railgun()) give_gun(world, railgun::kWeapon);
     const std::uint16_t* table = (flags & kCtrl) ? kCtrlWeapons.data() : (flags & kAlt) ? kAltWeapons.data() : kWeapons.data();
     for (int i = 0; table[i] != kEndOfTable; ++i) {
         const int slot = free_equip_slot(world, 1, 5);  // NPC_10f0_2b03

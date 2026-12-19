@@ -208,6 +208,9 @@ public:
     // Port addition, written only when off: "minigun", the MG-6 minigun and
     // its belts (minigun.hpp) are sold by Weasel and given by the F10 cheat.
     bool minigun = true;
+    // Port addition, written only when off: "railgun", the RG-1 rail gun
+    // (railgun.hpp) is sold by Weasel and given by the F10 cheat.
+    bool railgun = true;
     // Port addition, written when not 0: "newsread", the old way to tell the
     // news read, the date of the newest one (UTC seconds); the ones before it
     // are read. Not written any more by the game: it hid a second news of the

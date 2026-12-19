@@ -56,7 +56,7 @@ constexpr std::string_view kEnhancementKeys[] = {
     "drawonaim", "preciseaim", "advancedai", "togglerun", "impactmarks", "bloodmarks", "goremode", "casings",
     "barrelleaks", "debris", "glassdebris", "scenerydebris", "lasersight", "lasercolor", "remainsloot", "language",
     "fixoriginalbugs", "vibration", "vibrationintensity", "frontroll", "crouchedsteps", "lightingquality", "christmas",
-    "voxelsilencer", "analoguemovement", "minigun", "framelimit"
+    "voxelsilencer", "analoguemovement", "minigun", "railgun", "framelimit"
 };
 
 // "lightingquality": low, medium, high (GameConfig::lighting_quality).
@@ -169,6 +169,7 @@ GameConfig GameConfig::parse(std::string_view text) {
         else if (key == "language") c.language = value;
         else if (key == "christmas") c.christmas = value != "false";
         else if (key == "minigun") c.minigun = value != "false";
+        else if (key == "railgun") c.railgun = value != "false";
         else if (key == "checkupdates") c.check_updates = value == "false" ? 0 : value == "true" ? 1 : -1;
         else if (key == "checknews") {
             c.check_news = value == "false" ? 0 : value == "true" ? 1 : -1;
@@ -283,7 +284,7 @@ GameConfig GameConfig::without_enhancements() const {
     out.fix_original_bugs = false;
     out.lighting = false;
     out.christmas = false;
-    out.minigun = false;
+    out.minigun = out.railgun = false;
     return out;
 }
 
@@ -363,6 +364,8 @@ std::string GameConfig::text() const {
     else out.erase("christmas");
     if (!minigun) out.set("minigun", "false");
     else out.erase("minigun");
+    if (!railgun) out.set("railgun", "false");
+    else out.erase("railgun");
     if (news_read > 0) out.set("newsread", std::to_string(news_read));
     else out.erase("newsread");
     if (!news_seen.empty()) {

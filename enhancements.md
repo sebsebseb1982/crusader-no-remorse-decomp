@@ -39,6 +39,7 @@ The changes fall into four groups:
 10. [Keypad navigation with arrows or gamepad](#10-keypad-navigation-with-arrows-or-gamepad)
    - [10b. Loot from remains (cheat)](#10b-loot-from-remains-cheat)
    - [10c. MG-6 minigun](#10c-mg-6-minigun)
+   - [10d. RG-1 rail gun](#10d-rg-1-rail-gun)
 11. [Window, fullscreen, mouse and picture](#11-window-fullscreen-mouse-and-picture)
 12. [Version lines on the main menu](#12-version-lines-on-the-main-menu)
    - [12b. Christmas hat and Christmas rockets](#12b-christmas-hat-and-christmas-rockets)
@@ -133,6 +134,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | Row (EN / FR) | Effect | CFG key |
 |---|---|---|
 | MINIGUN / MINIGUN | The MG-6 minigun, sold by Weasel and given by F10 (section 10c); on by default | `minigun` |
+| RAIL GUN / RAIL GUN | The RG-1 rail gun, sold by Weasel and given by F10 (section 10d); on by default | `railgun` |
 | CHRISTMAS MODE / MODE NOEL | Shown only from 24 to 31 December (or with `--christmas`): the menu's Christmas hat, the rockets as baubles bursting into fireworks, the energy shots as candy canes, little Christmas trees on the desks, snow falling and settling on the levels, "Silent Night" by Necros as the missions' music (section 12b); OFF: those days are like any other | `christmas` |
 
 | LOOT FROM REMAINS / BUTIN DES CENDRES | An enemy burnt, blown apart or vaporised drops its loot beside its remains (section 10b) | `remainsloot` |
@@ -234,7 +236,7 @@ Each controller input is **translated into a key, or a key combination, of the o
 
 ### 2.6 Thresholds and stick response
 - **Digital directions** (sticks and triggers): on above **16000** / 32767, off below **10000** (hysteresis against bouncing).
-- **Fire on a trigger, with the MG-6 minigun** (section 10c): past that threshold the barrels turn; pressed to the end (above **30000**, let up below **26000**) it fires.
+- **Fire on a trigger, with the MG-6 minigun** (section 10c): past that threshold the barrels turn; pressed to the end (above **30000**, let up below **26000**) it fires. With the **RG-1 rail gun** (section 10d), it charges and keeps its charge until then.
 - **Right stick as mouse**:
   - dead zone, 5 levels: 3000, 5000, 7000, 10000, 13000 (default: level 2 = 7000);
   - speed, 5 levels: 300, 450, 700, 950, 1250 px/s at full tilt (default: level 3 = 700);
@@ -974,10 +976,46 @@ The original has no such weapon. The port adds one: the **MG-6 MINIGUN**. Its ba
 
 ---
 
+## 10d. RG-1 rail gun
+
+**Option:** RAIL GUN / RAIL GUN, on the BONUS / BONUS page (`railgun`, on by default; written in `CRUSADER.CFG` only when off)
+**Files:** `src/engine/world/railgun.*` (the weapon, its charge, its shot, its sounds), `src/engine/world/rail_beam.*` (the beam), `src/engine/world/gun_model.*` and `held_gun.*` (shared with the minigun), `src/core/dtable.*`, `src/engine/world/combat_control.cpp`, `src/game/game.cpp`; tests `test_railgun_*` in `e2e/game_tests.cpp` (`game_tests data --railgun`, which writes pictures and the sounds in the folder `RAILGUN_SHOTS` names; `game_tests data --railgun-poses <folder>`)
+
+The original has no such weapon. The port adds one: the **RG-1 RAIL GUN**. It fires the energy of the Silencer's shield, after a charge, and its shot goes through everything up to a wall.
+
+**The weapon**
+- Shape `0x5F2`, a number that `SHAPES.FLX` leaves empty in every version, weapon record 15. Drawn by the port as the minigun is: two long sand-coloured rails one over the other with a gap between, a dark breech, a sand-coloured receiver, a dark stock with a thumb hole. Held as the minigun, in one steady carry per direction.
+- **No ammunition**: a shot takes **500** of the energy that the shield and the energy weapons use (a full battery holds 2500, 5000 or 10000). Below 500, it clicks and does not charge.
+
+**Firing**
+- The fire key held in the combat stance **charges** it for **2 s**: capacitors whine higher and higher, the rails turn blue, a glow grows at the muzzle and draws sparks in. Charged, it fires by itself. With the key still held, it charges again 0.7 s later.
+- Released before the end, the charge is lost: the whine falls back, nothing is fired and no energy is spent. Changing weapons, dying, leaving the combat stance, a menu or a window end it too.
+- **On a controller's trigger** (section 2.6): pressed part of the way, it charges and keeps its charge; pressed to the end, it fires.
+- The shot is aimed as the game aims any other (the target in the direction faced, else the crosshair), without spread. It travels level when that hits the target, so that what stands behind is in line too.
+
+**The shot**
+- At once, in a straight line from the muzzle to a wall or out of the screen.
+- **Every NPC in line dies**, whatever its hit points. Fire type `0xF`, the EM-4's: humans turn white and fall to dust (the original's death shape `0x59C`) and leave no body and no blood. Their loot is lost, unless LOOT FROM REMAINS (section 10b) is on.
+- **Every item in line** takes 250 damage of the grenade launcher's fire type (4): barrels explode, glass, consoles and doors that can break do, and the shot goes on. What cannot break is gone through when it is not fixed (crates) or lower than 48 units. A wall, a pillar or an armoured door stops it, with an impact and a scorch.
+- It is the player's own shot: hostages and scientists in line die as well.
+
+**The beam** is drawn in true colour over the scene, under the status bar, as the laser sight is: a white-hot core in a blue glow for a third of a second, and round it two strands of energy in a helix, in the world's proportions. They unwind from the muzzle, turn, widen and come apart in 1.35 s. A flash shows at the muzzle, at whatever the shot went through, and on the wall. With the 3D lighting, the beam and the charge light the scene in blue.
+
+**The picture bends round it** (`RailBeams::kDistortionLife`, 1 s; `kDistortionReach`, 80 pixels from the beam): a shock wave leaves the beam and pushes the scene outwards as it passes, the hot air shimmers along the beam, and before the shot the charge draws in what is round the muzzle, in a swirl. The status bar, the windows and the cursor do not move.
+
+**Sounds**: made by the port at start-up (`RailgunSounds`), no sample: the charge, the hum of a charge kept, the shot, the discharge.
+
+**Getting it**
+- **Weasel** sells it from level 10 of `STUFF.DAT`, for 8000 credits.
+- **F10** (cheats) gives it after the minigun, before the weapons of its table.
+- Off (or in F3's original game), the shop does not sell it and F10 does not give it. A rail gun already carried stays, and still fires.
+
+---
+
 ## 11. Window, fullscreen, mouse and picture
 
 - **Alt+Enter**, at any time: switches between window and desktop fullscreen. The key is not passed to the game.
-- **F3**, at any time: switches between the original game and the enhanced one, a before / after. The original game plays with every enhancement of the Enhancements screen off, whatever their settings: the controls (directional move and aim, draw on aim, precise aim, toggle run, the Silencer's free movement), the view (640 x 480 instead of the native resolution, no zoom, no widescreen, sharp pixels), the camera (no follow), the effects (no 3D lighting, no laser sight: the crosshair and the target marker are back, no impact and blood marks, casings, glass and scenery debris, the explosive barrels as the original's), the game (no autosave, the original's bugs as they are), the cheats (no loot from remains), the MG-6 minigun (neither sold nor given), No Regret's moves and the Christmas mode. The settings are not changed (the Enhancements screen shows and edits them, `CRUSADER.CFG` keeps them): F3 again plays with them. The picture's enhancements keep running unseen (lighting, marks, casings, debris, the voxel Silencer): F3 again shows the marks and casings left meanwhile; the leaking barrels' pools and fires are gone. What the original has too (volumes, subtitles...) and what is not part of the game (bindings, controller, language, window, news) stay as they are, and so do the always-on changes of sections 11 to 17. "ORIGINAL GAME" / "JEU ORIGINAL" or "ENHANCED GAME" / "JEU AMELIORE" shows 2 s in the top left corner. Not saved: the game always starts enhanced (`--original` starts with the original game). The key is not passed to the game. It can be moved on the keyboard and mouse screen (section 2b): like every binding, the new input works in play only, and F3 keeps switching unless given to another action. It was F12 at first, Steam's screenshot key (GitHub issue #51); it only switched the picture's enhancements until December 2026.
+- **F3**, at any time: switches between the original game and the enhanced one, a before / after. The original game plays with every enhancement of the Enhancements screen off, whatever their settings: the controls (directional move and aim, draw on aim, precise aim, toggle run, the Silencer's free movement), the view (640 x 480 instead of the native resolution, no zoom, no widescreen, sharp pixels), the camera (no follow), the effects (no 3D lighting, no laser sight: the crosshair and the target marker are back, no impact and blood marks, casings, glass and scenery debris, the explosive barrels as the original's), the game (no autosave, the original's bugs as they are), the cheats (no loot from remains), the MG-6 minigun and the RG-1 rail gun (neither sold nor given), No Regret's moves and the Christmas mode. The settings are not changed (the Enhancements screen shows and edits them, `CRUSADER.CFG` keeps them): F3 again plays with them. The picture's enhancements keep running unseen (lighting, marks, casings, debris, the voxel Silencer): F3 again shows the marks and casings left meanwhile; the leaking barrels' pools and fires are gone. What the original has too (volumes, subtitles...) and what is not part of the game (bindings, controller, language, window, news) stay as they are, and so do the always-on changes of sections 11 to 17. "ORIGINAL GAME" / "JEU ORIGINAL" or "ENHANCED GAME" / "JEU AMELIORE" shows 2 s in the top left corner. Not saved: the game always starts enhanced (`--original` starts with the original game). The key is not passed to the game. It can be moved on the keyboard and mouse screen (section 2b): like every binding, the new input works in play only, and F3 keeps switching unless given to another action. It was F12 at first, Steam's screenshot key (GitHub issue #51); it only switched the picture's enhancements until December 2026.
 - The choice is remembered: Alt+Enter writes `fullscreen=true` in `CRUSADER.CFG` (and removes it when back in a window), and the next start opens the same way.
 - `--fullscreen` starts in fullscreen, without changing the remembered choice.
 - The window is resizable. Title: "Crusader: No Remorse — DECOMP". The game has its own icon (`src/game/res/crusader.ico`, a Windows resource).

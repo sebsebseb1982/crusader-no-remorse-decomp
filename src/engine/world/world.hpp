@@ -160,12 +160,15 @@ struct GameState {
     bool minigun_firing = false;
     // The fire key comes from a controller's trigger pressed only part of the
     // way (Gamepad::fire_partial, set every frame by Game::set_fire_partial):
-    // the minigun's barrels turn, it fires once the trigger is pressed to the end.
+    // the minigun's barrels turn, it fires once the trigger is pressed to the
+    // end; the rail gun charges and keeps its charge until then.
     bool fire_partial = false;
     // Its barrels' heat (0 .. minigun::kMaxHeat) at the kernel's tick
     // minigun_heat_at; it cools from there (minigun::heat_at).
     int minigun_heat = 0;
     std::uint32_t minigun_heat_at = 0;
+    // Port addition (railgun.hpp): the RailCharger, while the rail gun charges.
+    Pid railgun = 0;
     // The large shield's sprite (0x52B), which follows the player (FR DS:2875,
     // US g_281d; cleared at its end through the avatar mover, event 1), and its item.
     Pid shield_sprite = 0;
@@ -406,6 +409,9 @@ struct WorldHooks {
     // (0..15). Must not change the world.
     std::function<void(ObjId shooter, std::int32_t x, std::int32_t y, std::int32_t z, int dir, int fire_type)>
         shot_fired;
+    // Port addition (railgun.hpp): the fire key is held with the player's rail
+    // gun: it charges (RailCharger), if it does not already.
+    std::function<void()> charge_railgun;
     // Port addition (blood marks): an NPC lost hit points to a shot or a
     // blast (report_wound). Must not change the world.
     std::function<void(const Wound& wound)> npc_wounded;
@@ -752,6 +758,9 @@ public:
     // Port addition (GameConfig::minigun, minigun.hpp): F10 gives the minigun.
     void set_minigun(bool on) { minigun_ = on; }
     bool minigun() const { return minigun_; }
+    // Port addition (GameConfig::railgun, railgun.hpp): F10 gives the rail gun.
+    void set_railgun(bool on) { railgun_ = on; }
+    bool railgun() const { return railgun_; }
     // The NPCs dead without a body whose loot has yet to drop, with the shape
     // each had alive (death_loot.hpp). Not saved.
     std::map<ObjId, std::uint16_t>& death_loot() { return death_loot_; }
@@ -961,6 +970,7 @@ private:
     std::optional<float> player_voxel_heading_;
     bool remains_loot_ = false;
     bool minigun_ = false;
+    bool railgun_ = false;
     std::map<ObjId, std::uint16_t> death_loot_;
     bool fix_original_bugs_ = false;
     bool front_roll_ = false;

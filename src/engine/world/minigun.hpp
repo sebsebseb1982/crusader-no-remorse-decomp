@@ -27,7 +27,7 @@
 // but fire nothing: pressed to the end, it fires. Its sounds are an M134's (MinigunSounds,
 // assets/sounds/minigun/SOURCE.txt).
 //
-// In the Silencer's hands (MinigunArt::install_carry, carry_at, carry_frame):
+// In the Silencer's hands (held_gun.hpp, MinigunArt::carry_frame):
 // one steady carry, the same for every action and frame (a heavy gun is
 // carried, not waved: it does not move with the firing). Its barrels point
 // the way he faces -- the world's direction (kDirectionDx/Dy), a little down
@@ -35,7 +35,7 @@
 // along the line the shots take. It is carried under the arm: his hand on its
 // carrying handle, the gun hanging under the forearm at his hip, not held out
 // by its grip as a pistol. The hand's place, per direction, is that of the big
-// guns' overlay frames (kBigGunOverlay, WPNOVLAY.DAT class 3) in the combat
+// guns' overlay frames (0x36E, WPNOVLAY.DAT class 3) in the combat
 // stance: a little ahead of the big gun's rear end (which is all those frames
 // show of it on his far side, at his hip); kneeling, of the kneeling stances
 // and shots. Under the voxel Silencer the yaw
@@ -63,6 +63,7 @@
 #include "core/typeflags.hpp"
 #include "core/weapon_overlay.hpp"
 #include "engine/process.hpp"
+#include "engine/world/held_gun.hpp"
 #include "engine/world/render.hpp"
 #include "engine/world/world.hpp"
 
@@ -82,7 +83,6 @@ namespace minigun {
 
 constexpr std::uint16_t kWeapon = 0x5F0;
 constexpr std::uint16_t kBelt = 0x5F1;
-constexpr std::uint16_t kBigGunOverlay = 0x36E;  // overlay class 3's shape, which the carry follows
 constexpr std::uint16_t kWeaponTemplate = 0x38B;  // AC-88: the typeflags of a big gun
 constexpr std::uint16_t kBeltTemplate = 0x33F;    // RP-22 clip
 constexpr int kFireType = 1;
@@ -140,10 +140,7 @@ class MinigunArt {
 public:
     enum Picture { kWeaponItem, kWeaponIcon, kBeltItem, kBeltIcon, kPictures };
 
-    struct Image {
-        int width = 0, height = 0, xoff = 0, yoff = 0;
-        std::vector<int> pixels;  // palette indices, -1 transparent
-    };
+    using Image = gun_model::Image;
     static Image picture(Picture which, const Palette& palette);
 
     // Adds the two shapes (if SHAPES.FLX has none there), their typeflags
@@ -153,27 +150,14 @@ public:
     bool install(ShapeCache& shapes, ShapeCache& gumps, std::vector<ShapeInfo>& typeflags, const Palette& palette);
     bool installed() const { return installed_; }
 
-    // Studies the big guns' overlay frames (with those added by No Regret's
-    // moves: after them) to find where the Silencer's hand holds the gun in
-    // each of the eight directions (`overlay`, `anims`). False without that
-    // shape.
+    // Where the Silencer's hand holds it, from the big guns' overlay frames
+    // (HeldGun::install).
     bool install_carry(ShapeCache& shapes, const WeaponOverlay& overlay, const AnimDat& anims,
                        const Palette& palette);
-    bool carry_ready() const { return !carry_.empty(); }
-
-    // The carry for a facing (0..16, the Silencer's heading, as the rendering
-    // uses it), standing or `kneeling`: the yaw to draw at (steps of 2.5
-    // degrees), the grip's place from the actor's anchor, and whether his
-    // body hides the gun (he faces away from the viewer).
-    struct Carry {
-        int yaw = 0;
-        int x = 0, y = 0;
-        bool behind = false;
-        double ax = 1, ay = 0;  // the barrels' direction on the screen (unit)
-    };
-    Carry carry_at(float facing, bool kneeling = false) const;
-    // The yaws the carry is drawn at: a full turn in steps of 2.5 degrees.
-    static constexpr int kYawSteps = 144;
+    bool carry_ready() const { return held_.ready(); }
+    using Carry = HeldGun::Carry;
+    Carry carry_at(float facing, bool kneeling = false) const { return held_.carry_at(facing, kneeling); }
+    static constexpr int kYawSteps = HeldGun::kYawSteps;
     // The minigun carried at that yaw, its barrels glowing at `glow`
     // (minigun::glow_level) and turned to `roll` (0..minigun::kRollPhases - 1),
     // drawn the first time it is asked for (about a millisecond); the grip at
@@ -186,15 +170,9 @@ private:
         ShapeFrame frame;
         std::vector<std::uint8_t> data;
     };
-    // The hand's place per direction (0..15), from the actor's anchor.
-    struct CarryDir {
-        double x = 0, y = 0;
-        int votes = 0;
-    };
     std::array<std::vector<std::uint8_t>, kPictures> data_;
     bool installed_ = false;
-    std::vector<CarryDir> carry_;
-    std::vector<CarryDir> kneel_;  // kneeling
+    HeldGun held_;
     // The renders, by roll, glow level and yaw (0..kYawSteps - 1).
     std::vector<Drawn> carry_drawn_;
     double held_scale_ = 1;

@@ -298,25 +298,30 @@ void test_enhancements_pages() {
     CHECK(config.check_updates == 0 && config.check_news == 0);
     choose(screen, Entry::Back);
     CHECK(screen.page() == Page::Main && screen.focus() == screen.row_of(Entry::Game));
-    // Bonus: the minigun (on by default), "butin des cendres" (off by
+    // Bonus: the minigun, the rail gun (on by default), "butin des cendres" (off by
     // default).
     choose(screen, Entry::Bonus);
-    CHECK(screen.page() == Page::Bonus && screen.entries().size() == 3);
+    CHECK(screen.page() == Page::Bonus && screen.entries().size() == 4);
     CHECK(config.minigun);
     choose(screen, Entry::Minigun);
     CHECK(!config.minigun);
     choose(screen, Entry::Minigun);
     CHECK(config.minigun);
+    CHECK(config.railgun);
+    choose(screen, Entry::Railgun);
+    CHECK(!config.railgun && config.minigun);
+    choose(screen, Entry::Railgun);
+    CHECK(config.railgun);
     CHECK(!config.remains_loot);
     choose(screen, Entry::RemainsLoot);
     CHECK(config.remains_loot);
     choose(screen, Entry::RemainsLoot);
     CHECK(!config.remains_loot);
     // The Christmas mode: offered only from 24 to 31 December; then on by
-    // default, after the minigun.
+    // default, after the guns.
     CHECK(screen.row_of(Entry::Christmas) < 0);
     EnhancementsScreen::set_christmas_option(true);
-    CHECK(config.christmas && screen.row_of(Entry::Christmas) == 1 && screen.entries().size() == 4);
+    CHECK(config.christmas && screen.row_of(Entry::Christmas) == 2 && screen.entries().size() == 5);
     choose(screen, Entry::Christmas);
     CHECK(!config.christmas);
     choose(screen, Entry::Christmas);

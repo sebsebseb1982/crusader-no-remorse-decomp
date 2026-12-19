@@ -31,7 +31,10 @@ std::array<WeaponRecord, 21> kWeapons = {{
     // 10 ticks between shot actions, the belts (ammo type 6), icon set by
     // set_minigun_icons, the reload sound of the rifles (0x2B), fire type 1.
     {{0xF0, 0x05, 0x00, 0x00, 0x0A, 0x00, 0x06, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2B, 0x01, 0x00}},
-    {{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}},
+    // Port addition (railgun.hpp): the RG-1 rail gun. Shape 0x5F2, no sound
+    // of its own (it plays the port's), no ammunition (its energy:
+    // energy_per_shot), icon set by set_railgun_icon, the EM-4's fire type.
+    {{0xF2, 0x05, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x01, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0F, 0x00}},
     {{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}},
     {{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}},
     {{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}},
@@ -73,10 +76,11 @@ std::array<std::uint16_t, 7> kAmmoIcons = {0, 8, 10, 9, 11, 12, 0};
 // DS:22EE .. DS:2391 of the US one, which also names family-12 records 2..4
 // ("INVALID" in the French one). The weapon names are the same in both; the
 // others are the US ones, the French ones are in languages/fr/port.txt.
-constexpr std::array<const char*, 15> kWeaponNames = {
+constexpr std::array<const char*, 16> kWeaponNames = {
     "INVALID", "BA-40", "BA-41", "PA-21", "EM-4", "SG-A1", "RP-22",
     "RP-32",   "AR-7",  "GL-303", "PA-31", "PL-1", "AC-88", "UV-9",
     "MG-6 MINIGUN",  // port addition (minigun.hpp)
+    "RG-1 RAIL GUN",  // port addition (railgun.hpp)
 };
 constexpr std::array<const char*, 12> kItemNames = {
     "INVALID",         "MEDICAL KIT",      "DATA LINK",          "INHIBITOR",
@@ -97,10 +101,12 @@ struct Overlay {
     std::uint16_t weapon;
     std::uint8_t cls;
 };
-// Port addition: the minigun (0x5F0) is drawn as the big guns (class 3).
-constexpr std::array<Overlay, 14> kOverlays = {{
+// Port addition: the minigun (0x5F0) and the rail gun (0x5F2) are drawn as
+// the big guns (class 3).
+constexpr std::array<Overlay, 15> kOverlays = {{
     {0x32E, 0}, {0x32F, 0}, {0x330, 1}, {0x38C, 2}, {0x332, 4}, {0x333, 2}, {0x334, 2},
     {0x38E, 3}, {0x388, 3}, {0x38A, 2}, {0x38D, 3}, {0x38B, 3}, {0x386, 3}, {0x5F0, 3},
+    {0x5F2, 3},
 }};
 constexpr std::array<std::uint16_t, 5> kOverlayShapes = {0x1A1, 0x36D, 0x36F, 0x36E, 0x33B};
 
@@ -159,6 +165,19 @@ void set_minigun_icons(std::uint16_t weapon_icon, std::uint16_t belt_icon) {
     kAmmoIcons[kMinigunAmmoType] = belt_icon;
 }
 
+// @orig none: port addition (railgun.hpp)
+void set_railgun_icon(std::uint16_t weapon_icon) {
+    WeaponRecord& railgun = kWeapons[kRailgunRecord];
+    railgun.raw[0xD] = static_cast<std::uint8_t>(weapon_icon);
+    railgun.raw[0xE] = static_cast<std::uint8_t>(weapon_icon >> 8);
+}
+
+// @orig 1120:01AD
+int energy_per_shot(std::uint16_t shape) {
+    const int index = weapon_index(shape);
+    return index == kRailgunRecord ? kRailgunEnergy : kWeapons[index].energy_per_shot();
+}
+
 // @orig 1058:02F1 13D0:2975 13D0:29B3
 void set_difficulty(int difficulty) {
     WeaponRecord& ba40 = kWeapons[1];
@@ -195,7 +214,8 @@ int family12_index(std::uint16_t shape) {
 }
 
 // The weapon table has 21 records but only 14 names: the records past 13 have
-// shape 0 and are never found by a shape (but the port's minigun, record 14).
+// shape 0 and are never found by a shape (but the port's minigun and rail
+// gun, records 14 and 15).
 // @orig 1120:032E
 const char* weapon_name(std::uint16_t shape) {
     const int i = weapon_index(shape);

@@ -125,7 +125,11 @@ add_library(crusader_engine
   src/engine/world/christmas_rockets.cpp
   src/engine/world/christmas_trees.cpp
   src/engine/world/christmas_snow.cpp
+  src/engine/world/gun_model.cpp
+  src/engine/world/held_gun.cpp
   src/engine/world/minigun.cpp
+  src/engine/world/railgun.cpp
+  src/engine/world/rail_beam.cpp
   src/engine/world/laser_sight.cpp
   src/engine/world/lighting.cpp
   src/engine/world/no_regret_moves.cpp

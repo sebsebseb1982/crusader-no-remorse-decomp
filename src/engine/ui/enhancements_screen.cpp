@@ -95,9 +95,10 @@ constexpr Entry kEffectsEntries[] = {Entry::Impact,     Entry::Blood,      Entry
                                      Entry::LaserColour, Entry::Back};
 constexpr Entry kGameEntries[] = {Entry::Autosave, Entry::AdvancedAi,    Entry::FixBugs,       Entry::Language,
                                   Entry::Updates,  Entry::News,          Entry::VoxelSilencer, Entry::Back};
-constexpr Entry kBonusEntries[] = {Entry::Minigun, Entry::RemainsLoot, Entry::Back};
+constexpr Entry kBonusEntries[] = {Entry::Minigun, Entry::Railgun, Entry::RemainsLoot, Entry::Back};
 // From 24 to 31 December (EnhancementsScreen::set_christmas_option).
-constexpr Entry kBonusEntriesChristmas[] = {Entry::Minigun, Entry::Christmas, Entry::RemainsLoot, Entry::Back};
+constexpr Entry kBonusEntriesChristmas[] = {Entry::Minigun, Entry::Railgun, Entry::Christmas, Entry::RemainsLoot,
+                                            Entry::Back};
 constexpr Entry kNoRegretEntries[] = {Entry::FrontRoll, Entry::CrouchedSteps, Entry::Back};
 
 // The name of a row that opens something (a page, the controller screen,
@@ -188,6 +189,7 @@ std::string EnhancementsScreen::option_name(Entry entry) {
     case Entry::News: return tr("NEWS");
     case Entry::Christmas: return tr("CHRISTMAS MODE");
     case Entry::Minigun: return tr("MINIGUN");
+    case Entry::Railgun: return tr("RAIL GUN");
     case Entry::RemainsLoot: return tr("LOOT FROM REMAINS");
     case Entry::FrontRoll: return tr("FRONT ROLL");
     case Entry::CrouchedSteps: return tr("CROUCHED STEPS");
@@ -398,6 +400,9 @@ void EnhancementsScreen::draw(Surface8& screen) const {
         case Entry::Minigun:
             on = config_->minigun;
             break;
+        case Entry::Railgun:
+            on = config_->railgun;
+            break;
         case Entry::RemainsLoot:
             on = config_->remains_loot;
             break;
@@ -576,6 +581,7 @@ void EnhancementsScreen::activate(int row) {
     case Entry::News: config_->check_news = config_->check_news == 1 ? 0 : 1; break;
     case Entry::Christmas: config_->christmas = !config_->christmas; break;
     case Entry::Minigun: config_->minigun = !config_->minigun; break;
+    case Entry::Railgun: config_->railgun = !config_->railgun; break;
     case Entry::Back: back(); break;
     }
 }

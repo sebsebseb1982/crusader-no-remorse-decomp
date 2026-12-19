@@ -32,7 +32,8 @@
 //     else a new one equipped in a free ammunition slot (Item::I_setQuality
 //     only works for family 1, so it stays empty: as in the original).
 //   Port addition (minigun.hpp): with the MINIGUN option, the minigun first,
-//   loaded (so that it gets a slot), and 20 of its belts.
+//   loaded (so that it gets a slot), and 20 of its belts. With the RAIL GUN
+//   option (railgun.hpp), the rail gun next.
 //
 // Keys of the game view (World_on_key, 13E8:14B4), out of the item selection:
 //   ~       (cheats enabled) cheats on / off: "CHEATS ON" / "CHEATS OFF";

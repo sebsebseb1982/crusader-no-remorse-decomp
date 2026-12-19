@@ -853,8 +853,7 @@ int main(int argc, char** argv) {
             }
             std::vector<std::uint32_t> lit;
             const bool lit_frame = game.render_lit(screen, lit);
-            bool argb_frame = game.render_laser(screen, lit, lit_frame) || lit_frame;
-            argb_frame = game.render_christmas(screen, lit, argb_frame) || argb_frame;
+            const bool argb_frame = game.frame_overlays(screen, lit_frame).draw(lit, lit_frame);
             if (argb_frame) {
                 std::vector<std::uint8_t> rgb(lit.size() * 3);
                 for (std::size_t i = 0; i < lit.size(); ++i) {

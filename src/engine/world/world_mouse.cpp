@@ -7,6 +7,7 @@
 #include "engine/world/gravity.hpp"
 #include "engine/world/item_selection.hpp"
 #include "engine/world/minigun.hpp"
+#include "engine/world/railgun.hpp"
 
 #include <cstdlib>
 
@@ -274,8 +275,9 @@ void WorldMouse::send_fire(bool pressed) {
     // Port addition (minigun.hpp): the minigun's barrels turn while the fire
     // key is held (GameState::fire_held), and the Silencer is in his shot
     // action nearly all the time they fire: its release, dropped here, would
-    // leave them firing for good.
-    if (actor_busy(kernel_, npc) && (pressed || !holds_minigun(world_, npc))) return;
+    // leave them firing for good. The rail gun's charge (railgun.hpp) goes by
+    // the same flag.
+    if (actor_busy(kernel_, npc) && (pressed || !(holds_minigun(world_, npc) || holds_railgun(world_, npc)))) return;
     GameKeyEvent k;
     k.ascii = ' ';
     k.scancode = kKeySpace;

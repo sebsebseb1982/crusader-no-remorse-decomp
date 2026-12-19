@@ -91,7 +91,7 @@
 //   - STUFF.DAT is read whole once, rather than at each change of level; a
 //     level with no item gives an empty gump instead of an endless loop;
 //   - the screen repaints of NEWGUMP (the port draws everything each frame).
-// Port addition: Hooks::extra_items, the minigun and its belts.
+// Port addition: Hooks::extra_items, the minigun and its belts, the rail gun.
 
 #include "core/font.hpp"
 #include "core/surface.hpp"
