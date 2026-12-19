@@ -1642,14 +1642,6 @@ void Game::update(std::uint32_t elapsed_us) {
     }
     autosave_icon_us_ -= std::min(autosave_icon_us_, elapsed_us);
     view_label_us_ -= std::min(view_label_us_, elapsed_us);
-    // Port addition: the laser sight follows the aim, in the game only.
-    {
-        std::optional<LaserAim> laser;
-        if (config_.laser_sight && !original_view_ && world_ && !modal() && !movie_ && !sprites_suspended_)
-            laser = laser_aim(*world_, anims_);
-        laser_sight_.set_colour(laser_colour(config_.laser_colour));
-        laser_sight_.update(laser, elapsed_us / 1e6);
-    }
     // Port addition: the rail gun's shots fade.
     if (modal() || movie_) rail_beams_.clear();
     else rail_beams_.advance(elapsed_us / 1e6);
@@ -1675,6 +1667,7 @@ void Game::update(std::uint32_t elapsed_us) {
     if (movie_) {
         // The game is frozen while the movie plays (the original plays it
         // inside the intrinsic).
+        update_laser(elapsed_us);
         update_movie(elapsed_us);
         mix_elapsed(elapsed_us);
         return;
@@ -1696,6 +1689,9 @@ void Game::update(std::uint32_t elapsed_us) {
         left -= step;
         if (!more || movie_ || kernel_->slice_interrupted()) break;
     }
+    // Port addition: after the pass, so that the beam turns in the same frame
+    // as the gun.
+    update_laser(elapsed_us);
     // Port addition (advanced AI): the idle enemies look out for the player.
     if (const std::uint32_t now = kernel_->ticks();
         world_->advanced_ai() && !modal() && !movie_ && (now < spotted_tick_ || now >= spotted_tick_ + kSpotTicks)) {
@@ -1758,6 +1754,30 @@ void Game::update(std::uint32_t elapsed_us) {
         else if (const Palette* p = screen_->palette()) world_->state.screen_palette = *p;
     }
     apply_status_bar_mouse_range();
+}
+
+// The laser sight follows the aim, in the game only.
+// @orig none: port addition (laser sight)
+void Game::update_laser(std::uint32_t elapsed_us) {
+    std::optional<LaserAim> laser;
+    if (config_.laser_sight && !original_view_ && world_ && !modal() && !movie_ && !sprites_suspended_)
+        // Under the voxel Silencer the gun turns smoothly, with his heading.
+        laser = laser_aim(*world_, anims_,
+                          voxel_was_visible_ && player_heading_valid_ && world_->state.controlled_npc == 1
+                              ? std::optional<float>(player_heading_)
+                              : std::nullopt);
+    laser_sight_.set_colour(laser_colour(config_.laser_colour));
+    laser_sight_.update(laser, elapsed_us / 1e6);
+}
+
+// Whether the beam is drawn: not while the player draws his gun (7, 0xC for
+// the big ones: the aiming mode is on from the start) and it does not show yet.
+// @orig none: port addition (laser sight)
+bool Game::laser_shown() const {
+    if (!laser_sight_.visible()) return false;
+    if (gun_tip_ || world_->state.controlled_npc != 1) return true;
+    const std::uint16_t action = world_->npc_word(1, npc::kLastAnim);
+    return action != 7 && action != 0xC;
 }
 
 // @orig 1038:01B1
@@ -3399,7 +3419,7 @@ bool Game::render_lit(const Surface8& screen, std::vector<std::uint32_t>& argb, 
     // Port addition: lamps under the rooms' ceilings (GameConfig::ceiling_lights).
     if (config_.ceiling_lights) add_ceiling_lights(ceiling_lights(world_->current_map()), options.ambient, extra);
     // Port addition: the laser sight's dot lights what is round it.
-    if (config_.laser_sight) {
+    if (config_.laser_sight && laser_shown()) {
         if (const auto dot = laser_sight_.dot()) {
             PointLight l;
             l.pos = {static_cast<float>(dot->x * 2), static_cast<float>(dot->y * 2),
@@ -3428,7 +3448,7 @@ FrameOverlays Game::frame_overlays(const Surface8& screen, bool lit) const {
     o.view_left = s.view_left;
     o.view_top = s.view_top;
     o.world_layer = laser_world_layer_.data();
-    if (config_.laser_sight && !original_view_ && laser_sight_.visible()) {
+    if (config_.laser_sight && !original_view_ && laser_shown()) {
         o.laser = laser_sight_;
         // The volumetric smoke the lighting just showed, where the beam
         // crosses it (WorldLighting::smoke_over's density).
@@ -3701,6 +3721,8 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     };
     draw_display_list(screen, list, &xform_, after);
     rail_beams_.set_charge(rail_charge());
+    // Port addition: the laser sight leaves the gun's tip as just drawn.
+    if (gun_tip_ && world_->state.controlled_npc == 1) laser_sight_.leave_from(gun_tip_->at);
     if (snow && !keep_view) christmas_snow_.fall(list, screen);
     if (leaks) barrel_leaks_.draw_last(screen);  // the burning drops in flight, the pools' mirror
     // Port addition: what the lighting needs of the world just drawn; what

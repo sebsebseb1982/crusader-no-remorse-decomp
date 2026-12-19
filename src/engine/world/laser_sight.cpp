@@ -160,7 +160,7 @@ void beam(const Canvas& c, double ax, double ay, double bx, double by, double ti
 }  // namespace
 
 // @orig none: port addition (laser sight)
-std::optional<LaserAim> laser_aim(const World& world, const AnimDat& anims) {
+std::optional<LaserAim> laser_aim(const World& world, const AnimDat& anims, std::optional<float> heading) {
     const ObjId id = world.state.controlled_npc;
     if (!world.state.aim.active || id == 0 || world.is_dead(id)) return std::nullopt;
     const Item* npc = world.get(id);
@@ -179,16 +179,28 @@ std::optional<LaserAim> laser_aim(const World& world, const AnimDat& anims) {
         record.empty() ? 0 : static_cast<std::uint16_t>(record[npc::kLastAnim] | record[npc::kLastAnim + 1] << 8);
     const AnimAction* action = anims.action(npc->shape, last);
     out.target = find_target(world, id, dir, action && action->sixteen_directions(), &anims);
+    // Where the gun points (heading 0 is -y, clockwise), and whether `p`, from
+    // the NPC's centre, is that way.
+    const double gun = (heading.value_or(static_cast<float>(dir)) * 22.5 - 90.0) * kPi / 180.0;
+    const ShapeInfo* info = world.shape_info(npc->shape);
+    const std::int32_t mid_x = at.x - (info ? info->footpad_x : 0) * 8, mid_y = at.y - (info ? info->footpad_y : 0) * 8;
+    const auto ahead = [&](const World::Point& p) {
+        const double px = static_cast<std::int16_t>(p.x - mid_x), py = static_cast<std::int16_t>(p.y - mid_y);
+        const double off = std::remainder(std::atan2(py, px) - gun, 2 * kPi);
+        return std::hypot(px, py) < 1 || std::abs(off) <= kOffGun * kPi / 8;
+    };
     if (out.target != 0) {
         out.to = aim_point(world, id, out.target);
-        return out;
+        if (ahead(out.to)) return out;
+        out.target = 0;
     }
     // None: towards the crosshair at the muzzle's height, as the shot flies,
-    // up to what stops it.
+    // up to what stops it; straight on when the gun does not point there.
     const auto cross = crosshair_aim(world, out.from.z);
     if (!cross) return std::nullopt;
-    const double dx = static_cast<std::int16_t>(cross->x - out.from.x);
-    const double dy = static_cast<std::int16_t>(cross->y - out.from.y);
+    double dx = static_cast<std::int16_t>(cross->x - out.from.x);
+    double dy = static_cast<std::int16_t>(cross->y - out.from.y);
+    if (!ahead(*cross)) dx = kReach * std::cos(gun), dy = kReach * std::sin(gun);
     const double len = std::hypot(dx, dy);
     if (len < 1) return std::nullopt;
     const World::Point end{out.from.x + static_cast<std::int32_t>(std::lround(dx / len * kReach)),
@@ -243,6 +255,21 @@ void LaserSight::update(const std::optional<LaserAim>& aim, double dt) {
         step(to_.y, to_vel_.y, to.y);
         step(to_.z, to_vel_.z, to.z);
     }
+    // The gun turned at once by more than a direction or so (a sprite has no
+    // turn between): so does the beam, instead of lagging behind the barrel or
+    // sweeping through him.
+    const double gx = to.x - from.x, gy = to.y - from.y, bx = to_.x - from.x, by = to_.y - from.y;
+    const double goal = std::hypot(gx, gy), now = std::hypot(bx, by);
+    if (goal > 1 && now > 1 && gx * bx + gy * by < 0.87 * goal * now) {
+        to_ = to;
+        to_vel_ = {};
+    }
+}
+
+// @orig none: port addition (laser sight)
+void LaserSight::leave_from(const World::Point& tip) {
+    const V3 p{static_cast<double>(tip.x), static_cast<double>(tip.y), static_cast<double>(tip.z)};
+    if ((to_.x - p.x) * (to_.x - from_.x) + (to_.y - p.y) * (to_.y - from_.y) > 0) from_ = p;
 }
 
 // @orig none: port addition (laser sight)

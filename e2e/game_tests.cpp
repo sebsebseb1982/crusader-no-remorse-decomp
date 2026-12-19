@@ -6168,6 +6168,112 @@ void test_aim_stick_flick_while_busy(const std::filesystem::path& data) {
     CHECK(game.machine().faults().empty());
 }
 
+// The laser sight follows the gun as it is drawn: the beam starts at the tip
+// of its barrel and stays in front of it, also while the right stick points
+// elsewhere before he has turned (a side step under way: the crosshair is
+// there at once, he turns at the step's end). It started at the shot's muzzle,
+// rounded to 16 units, some 10 pixels off the barrel, and went out of his back
+// for up to half a second. With the sprites and the voxel Silencer, aiming all
+// round then strafing. LASER_SHOTS=<folder> writes the pictures.
+void test_laser_follows_gun(const std::filesystem::path& data, bool voxel) {
+    Game game(data, test_saves(data));
+    if (voxel) {
+        if (!std::filesystem::exists(data / "voxels" / "Silencer.svx")) return;
+        game.load_voxel_silencer(data / "voxels" / "Silencer.svx");
+    }
+    GameConfig config = game.config();
+    config.directional_aim = config.draw_on_aim = config.precise_aim = true;
+    config.laser_sight = true;
+    config.lighting = false;
+    config.view_zoom_pct = 0;
+    config.voxel_silencer = voxel;
+    config.analogue_movement = false;
+    game.set_config(config);
+    game.load_save(13);
+    settle(game);
+    World& w = game.world();
+    Surface8 screen(640, 480);
+    constexpr int kW = 220, kH = 130, kZoom = 2, kCols = 6, kRows = 8;
+    std::vector<std::uint8_t> sheet(static_cast<std::size_t>(kW * kH * kZoom * kZoom * kCols * kRows) * 3);
+    int cell = 0, shown = 0, off_tip = 0, off_gun = 0;
+    double worst = 0;
+    const auto frame = [&](bool picture) {
+        game.update(kFrameUs);
+        game.render(screen);
+        const FrameOverlays over = game.frame_overlays(screen, false);
+        const auto& tip = game.gun_tip();
+        if (over.laser && tip) {
+            ++shown;
+            const LaserSight::V3 &a = over.laser->from(), &b = over.laser->to();
+            const double sx = (a.x - a.y) / 2 - over.view_left, sy = (a.x + a.y) / 4 - a.z - over.view_top;
+            off_tip += std::hypot(sx - tip->sx, sy - tip->sy) > 1.5;
+            // The sprite's gun points where he faces, at once.
+            const double gun = ((w.npc_direction(1) & 15) * 22.5 - 90) * 3.14159265358979 / 180;
+            const double off = std::abs(std::remainder(std::atan2(b.y - a.y, b.x - a.x) - gun, 2 * 3.14159265358979));
+            if (!voxel && std::hypot(b.x - a.x, b.y - a.y) > 64) {
+                worst = std::max(worst, off * 180 / 3.14159265358979);
+                off_gun += off > 50 * 3.14159265358979 / 180;
+            }
+        }
+        if (!picture || cell >= kCols * kRows) return;
+        std::vector<std::uint32_t> argb;
+        if (!game.render_laser(screen, argb, false)) {
+            argb.resize(screen.pixels.size());
+            for (std::size_t i = 0; i < argb.size(); ++i) {
+                const Rgb& c = game.palette().colors[screen.pixels[i]];
+                argb[i] = std::uint32_t(c.r) << 16 | std::uint32_t(c.g) << 8 | c.b;
+            }
+        }
+        const int ox = (cell % kCols) * kW * kZoom, oy = (cell / kCols) * kH * kZoom;
+        ++cell;
+        for (int y = 0; y < kH * kZoom; ++y) {
+            for (int x = 0; x < kW * kZoom; ++x) {
+                const std::uint32_t c = argb[static_cast<std::size_t>((225 - kH / 2 + y / kZoom) * 640 + 320 - kW / 2 + x / kZoom)];
+                std::uint8_t* p = &sheet[static_cast<std::size_t>((oy + y) * kCols * kW * kZoom + ox + x) * 3];
+                p[0] = static_cast<std::uint8_t>(c >> 16), p[1] = static_cast<std::uint8_t>(c >> 8), p[2] = static_cast<std::uint8_t>(c);
+            }
+        }
+    };
+    for (int i = 0; i < 16; ++i) {
+        game.set_aim_stick(true, i * 22.5);
+        for (int k = 0; k < 40; ++k) frame(k == 39);
+    }
+    // Strafing, the stick turned the other way and back in the steps.
+    game.key(kScAlt, false, true, 0);
+    game.key(0x48, true, true, kLeftAlt | kAlt);
+    for (int i = 0; i < 4; ++i) {
+        game.set_aim_stick(true, i % 2 ? 190 : 10);
+        for (int k = 0; k < 40; ++k) frame(k % 5 == 2);
+    }
+    game.key(0x48, true, false, kLeftAlt | kAlt);
+    game.key(kScAlt, false, false, 0);
+    std::printf("laser follows the gun (%s): %d frames, %d not from its tip, %d not ahead of it (at most %.0f degrees)\n",
+                voxel ? "voxel" : "sprites", shown, off_tip, off_gun, worst);
+    // Drawing the gun: no beam before it shows.
+    game.set_aim_stick(false, 0);
+    settle(game);
+    do_anim(game.kernel(), w, game.animations(), 1, 0xB, kDirCurrent);
+    for (int i = 0; i < 60; ++i) game.update(kFrameUs);
+    CHECK(!w.state.aim.active);
+    game.set_aim_stick(true, 0);
+    int bare = 0, drawn = 0;
+    for (int i = 0; i < 60; ++i) {
+        game.update(kFrameUs);
+        game.render(screen);
+        const bool beam = game.frame_overlays(screen, false).laser.has_value();
+        bare += beam && !game.gun_tip();
+        drawn += beam && game.gun_tip();
+    }
+    std::printf("laser while drawing the gun: %d frames without the gun, %d with it\n", bare, drawn);
+    CHECK(bare == 0 && drawn > 20);
+    if (const char* shots = std::getenv("LASER_SHOTS"))
+        write_png_rgb(std::filesystem::path(shots) / (voxel ? "laser-voxel.png" : "laser-sprites.png"), kCols * kW * kZoom,
+                      kRows * kH * kZoom, sheet.data());
+    CHECK(shown > 400);
+    CHECK(off_tip == 0);
+    CHECK(off_gun == 0);
+}
+
 // A shot towards the crosshair flies level with the muzzle, upstairs too:
 // Item::I_fireWeapon passes the shooter's z + the muzzle offset to
 // SPRITE_1140_0e88 (docs/bugs.md: "tirer sur les caisses", the shot went
@@ -12133,6 +12239,7 @@ int run_tests(int argc, char** argv) {
     if (argc > 2 && std::string(argv[2]) == "--laser") {
         test_laser_after_advance(data);
         test_aim_stick_flick_while_busy(data);
+        for (bool voxel : {false, true}) test_laser_follows_gun(data, voxel);
         return failures ? 1 : 0;
     }
     if (argc > 2 && std::string(argv[2]) == "--player-turret") {
@@ -12652,6 +12759,7 @@ int run_tests(int argc, char** argv) {
     test_stick_aim_floor_below(data);
     test_laser_after_advance(data);
     test_aim_stick_flick_while_busy(data);
+    for (bool voxel : {false, true}) test_laser_follows_gun(data, voxel);
     test_crosshair_shot_height(data);
     test_player_combat_flag(data);
     test_run_stop_stays_armed(data);

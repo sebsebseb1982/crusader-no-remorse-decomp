@@ -611,6 +611,8 @@ private:
     void draw_window(Surface8& screen, int x0, int y0, Draw&& draw);
     Surface8 window_;  // 640 x 480 scratch for draw_window
     int ui_x_ = 0, ui_y_ = 0;
+    void update_laser(std::uint32_t elapsed_us);  // port addition (laser_sight)
+    bool laser_shown() const;
     void update_movie(std::uint32_t elapsed_us);
     void end_movie();
     void save_config();

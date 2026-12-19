@@ -12,6 +12,10 @@
 //    shot flies, up to the first thing in the way (a sweep with the shot's
 //    shape), where a dot shows; nothing in the way within 0x400: the
 //    beam fades out.
+// It follows the gun as it is drawn: it leaves the tip of its barrel
+// (leave_from), and while the aim is elsewhere than where the gun points (the
+// stick turned at once, the NPC only at the end of his step; a smooth turn
+// still under way) it goes straight on from the gun, not out of his back.
 // As a real one, the beam shows by what it lights in the air: in clear air
 // only a faint line of its colour, as through a little haze; where it crosses
 // the volumetric smoke (3D lighting) it shines in it, as bright as the smoke is
@@ -47,8 +51,11 @@ struct LaserAim {
 };
 
 // What the beam of the controlled NPC shows now; none out of the aiming
-// mode, for a dead NPC, or one without a firing frame.
-std::optional<LaserAim> laser_aim(const World& world, const AnimDat& anims);
+// mode, for a dead NPC, or one without a firing frame. `heading` (0..16): where
+// the gun points as drawn, the NPC's direction without it; an aim more than
+// kOffGun directions away from it is not shown, the beam goes straight on.
+constexpr double kOffGun = 2;
+std::optional<LaserAim> laser_aim(const World& world, const AnimDat& anims, std::optional<float> heading = {});
 
 class LaserSight {
 public:
@@ -61,6 +68,9 @@ public:
 
     // `dt` in seconds. Without `aim` the beam fades out.
     void update(const std::optional<LaserAim>& aim, double dt);
+    // The beam leaves this point (the tip of the gun as just drawn), until the
+    // next update. Not when what it lights is nearer than that.
+    void leave_from(const World::Point& tip);
     bool visible() const { return alpha_ > 0.0; }
     void set_colour(LaserColour colour) { colour_ = colour; }
     LaserColour colour() const { return colour_; }

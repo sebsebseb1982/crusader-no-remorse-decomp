@@ -687,6 +687,7 @@ The original shows only the crosshair and, with target designation, a marker. Wi
 - In the aiming mode only, for the controlled NPC (a robot taken over too), from the muzzle of its shot (the first firing frame of its shot action in its direction, as `Item::I_fireDistance` takes it).
 - On the target the shot would take (`find_target` in the NPC's direction, 16 directions when its last action has them, as `Item::I_fireWeapon`; with **PRECISE AIM**, only one it can reach), at the point the shot aims at on it (`aim_point`).
 - Without a target, towards the crosshair at the muzzle's height, as the shot then flies, up to the first thing in the way within 0x400 (a sweep with the shot's shape); a dot shows there. Nothing in the way: the beam fades out.
+- It follows the gun as it is drawn (`LaserSight::leave_from`, `laser_aim`'s heading): it leaves the tip of the barrel (the shot's own muzzle is rounded to 16 units, some 10 pixels off), turns in the same frame as the gun, and does not show while he draws it. While the aim is more than two directions away from where the gun points (the stick turned during a step: the crosshair is there at once, he turns at the step's end), it goes straight on from the gun; it used to go out of his back for up to half a second.
 
 **Look**
 - Its end follows a spring: turning, it slides; when a target comes into the shot's direction it swings onto it with a little overshoot (the lock) and a flash along the beam, its dot on the target. No ring round the target: it read as a second crosshair. All of it is kept faint.
