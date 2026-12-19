@@ -3,6 +3,20 @@
   "news": [
     {
       "date": "2026-12-19",
+      "min_version": "1.125.0",
+      "title": {
+        "en": "The RG-1 rail gun",
+        "fr": "Le rail gun RG-1",
+        "de": "Die Railgun RG-1"
+      },
+      "body": {
+        "en": "A second new weapon, after the minigun: the RG-1 RAIL GUN, sold by Weasel from level 10 (8000 credits) and given by F10. It has no ammunition: each shot takes 500 of your shield's energy. Hold the fire key: it charges for 2 s, then a blue beam in a helix of energy goes through everything up to the next wall, breaks what can be broken and turns enemies to dust. Let go before the end and nothing is spent. On by default; the RAIL GUN option (bonus page) turns it off, and F3 plays the original without it.",
+        "fr": "Une deuxième nouvelle arme, après la minigun : le RAIL GUN RG-1, vendu par Weasel dès le niveau 10 (8000 crédits) et donné par F10. Il n'a pas de munitions : chaque tir prend 500 d'énergie à votre bouclier. Tenez la touche de tir : il charge pendant 2 s, puis un rayon bleu entouré d'une hélice d'énergie traverse tout jusqu'au prochain mur, casse ce qui peut l'être et réduit les ennemis en poussière. Relâchez avant la fin et rien n'est dépensé. Activé par défaut ; l'option RAIL GUN (page bonus) le désactive, et F3 rejoue l'original sans lui.",
+        "de": "Eine zweite neue Waffe nach dem Minigun: die RAILGUN RG-1, verkauft von Weasel ab Stufe 10 (8000 Credits) und von F10 gegeben. Sie braucht keine Munition: Jeder Schuss nimmt 500 Energie von eurem Schild. Haltet die Feuertaste: Sie lädt 2 s lang, dann durchschlägt ein blauer Strahl in einer Energiespirale alles bis zur nächsten Wand, zerstört, was zerstörbar ist, und lässt Gegner zu Staub zerfallen. Lasst ihr vorher los, wird nichts verbraucht. Standardmäßig an; die Option RAILGUN (Seite Bonus) schaltet sie ab, und F3 spielt das Original ohne sie."
+      }
+    },
+    {
+      "date": "2026-12-19",
       "min_version": "1.124.0",
       "title": {
         "en": "Smarter enemies",
