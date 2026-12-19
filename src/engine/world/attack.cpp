@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <utility>
 
 namespace crusader {
 
@@ -405,13 +406,28 @@ bool AttackProcess::hunts() const {
 }
 
 // @orig none: port addition (advanced AI)
-void AttackProcess::hear(std::uint32_t now) {
-    const Item* target = world_.get(world_.state.controlled_npc);
-    if (!target || !hunt_.started) return;
-    hunt_.learn(world_.location(*target), now);
-    if (hunt_.stage >= Hunt::Stage::Cover) return;  // it knows, and stays under cover
-    hunt_.stage = Hunt::Stage::Chase;
-    hunt_.blocked = 0;
+void AttackProcess::hear(std::uint32_t now, const World::Point& from) {
+    const Item* self = world_.get(owner());
+    if (!self || !hunts()) return;
+    Hunt& h = hunt_;
+    const bool idle = !h.started || h.stage == Hunt::Stage::Search || h.stage == Hunt::Stage::Return ||
+                      h.stage == Hunt::Stage::Watch;
+    if (!h.started) {
+        // It did not see anybody: it only knows where the noise came from.
+        h.started = true;
+        h.home = world_.location(*self);
+    }
+    h.learn(from, now);
+    if (!idle) return;  // it fights or chases already, or stays under cover
+    h.stage = Hunt::Stage::Chase;
+    h.blocked = 0;
+    h.went = false;
+    h.startled = h.fresh = true;
+    // The walk of its search or its way back is dropped.
+    if (h.walking) {
+        h.walking = false;
+        kernel().fail_processes(owner(), PathfinderProcess::kType, 1);
+    }
 }
 
 // @orig none: port addition (advanced AI)
@@ -422,7 +438,7 @@ void AttackProcess::note_way(std::vector<World::Point> way) {
 
 // With the target in sight for a while, it tells the others where it is, and
 // calls the armed NPCs around that do not fight yet, as a shot of the player
-// would (wake_npcs_on_screen): those that would not fight are left alone.
+// would (rouse): those that would not fight are left alone.
 // @orig none: port addition (advanced AI)
 void AttackProcess::shout(std::uint32_t now, const World::Point& here) {
     Hunt& h = hunt_;
@@ -436,23 +452,12 @@ void AttackProcess::shout(std::uint32_t now, const World::Point& here) {
         const int away = chebyshev(here, world_.location(*other));
         if (away > Hunt::kShoutRadius) continue;
         if (auto* attack = dynamic_cast<AttackProcess*>(k.find_process(id, AttackProcess::kType))) {
-            if (attack->hunts()) attack->hear(now);
+            attack->hear(now, hunt_.known);
             continue;
         }
-        const auto r = world_.npc_record(id);
-        if (away > Hunt::kCallRadius || r.empty() || in_combat(world_, id) || (r[npc::kStance] & 0x01) ||
-            world_.active_weapon(id) == 0 || !world_.is_partly_in_combat_zone(*other) ||
-            std::abs((here.z & 0xFF) - (other->z & 0xFF)) > 0x40)
-            continue;
-        const std::uint16_t activity = word_at(r, npc::kActivity), alarmed = word_at(r, npc::kDefaultActivity + 4);
-        if (activity == 8) {
-            set_activity(k, world_, anims_, id, 5);
-        } else if (activity != alarmed && (alarmed == 5 || (alarmed >= 9 && alarmed <= 12))) {
-            set_activity(k, world_, anims_, id, 0x72);
-        } else {
-            continue;
-        }
-        if (in_combat(world_, id)) set_target(k, world_, anims_, id, world_.state.controlled_npc);
+        if (away <= Hunt::kCallRadius && world_.is_partly_in_combat_zone(*other) &&
+            std::abs((here.z & 0xFF) - (other->z & 0xFF)) <= 0x40)
+            rouse(k, world_, anims_, id, true);
     }
 }
 
@@ -502,22 +507,33 @@ void AttackProcess::chase(const World::Point& here) {
     walk_hunting({HuntWalk::Aim::Reach, hunt_.known, Hunt::kChaseSteps, {}, 0, 0});
 }
 
-// After each burst and each hit it took, whether it goes under cover.
+// After each burst and each hit it took, whether it goes under cover. Far from
+// the target it does as soon as it sees him, then after two bursts or more.
 // @orig none: port addition (advanced AI)
-bool AttackProcess::wants_cover(std::uint32_t now) {
+bool AttackProcess::wants_cover(std::uint32_t now, const World::Point& here) {
     Hunt& h = hunt_;
     const ObjId id = owner();
     const Item* self = world_.get(id);
     if (!self || !takes_full_bullet_damage(self->shape)) return false;  // a robot
     const std::uint32_t hit = last_hit(world_, id);
     const bool hurt = hit > h.decided_at, fired = last_shot_ > h.decided_at;
-    if (!hurt && !fired) return false;
+    const bool fresh = std::exchange(h.fresh, false);
+    if (last_shot_ > h.burst_seen) ++h.bursts;
+    h.burst_seen = last_shot_;
+    if (!hurt && !fired && !fresh) return false;
     if (!h.fell_back && world_.npc_hp(id) * 3 <= h.full_hp) {
         h.decided_at = now;
         return true;
     }
+    const bool far = chebyshev(here, h.known) > Hunt::kFarAway && now >= h.no_cover_until &&
+                     (fresh || h.bursts >= Hunt::kFarBursts);
+    if (far && fresh) {
+        h.decided_at = now;
+        return true;
+    }
+    if (!hurt && !fired) return false;
     // Not before it fired since the last time: it is there to fight.
-    if (now < h.next_cover || last_shot_ <= h.next_cover) return false;
+    if (!(far && fired) && (now < h.next_cover || last_shot_ <= h.next_cover)) return false;
     h.decided_at = now;
     // One of the group fights when the others hide.
     int hiding = 0, fighting = 0;
@@ -526,7 +542,8 @@ bool AttackProcess::wants_cover(std::uint32_t now) {
         fighting += other->hunting().pins(now);
     }
     if (hiding > 0 && hiding >= fighting) return false;
-    const int chance = 10 + 10 * std::clamp<int>(world_.state.difficulty, 1, 4) + (hurt ? 35 : 0);
+    const int chance = std::max(far ? Hunt::kFarCoverChance : 0,
+                                10 + 10 * std::clamp<int>(world_.state.difficulty, 1, 4) + (hurt ? 35 : 0));
     return rnd(world_, 100) < chance;
 }
 
@@ -545,6 +562,7 @@ bool AttackProcess::cover_round(std::uint32_t now, const World::Point& here, boo
     const auto over = [&](std::uint32_t wait) {
         h.stage = Hunt::Stage::Chase;
         h.blocked = 0;
+        h.bursts = 0;
         h.next_cover = now + wait;
         h.decided_at = now;
         return false;
@@ -557,7 +575,10 @@ bool AttackProcess::cover_round(std::uint32_t now, const World::Point& here, boo
             return true;
         }
         // Nowhere to hide around here: not again for a while.
-        if (!woke || result != HuntWalk::kArrived) return over(600);
+        if (!woke || result != HuntWalk::kArrived) {
+            h.no_cover_until = now + 600;
+            return over(600);
+        }
         ++h.covers;
         h.stage = Hunt::Stage::Hide;
         h.hidden_at = now;
@@ -632,8 +653,12 @@ bool AttackProcess::hunt(std::uint32_t now, const Item& self, const Item& target
         if (cover_round(now, here, woke, result, sees)) return true;
     }
     if (sees || recently_hit(world_, id, now)) {
-        if (h.stage != Hunt::Stage::Chase) enter(Hunt::Stage::Chase);
+        if (h.stage != Hunt::Stage::Chase) {
+            enter(Hunt::Stage::Chase);
+            h.fresh = true;
+        }
         h.learn(at, now);
+        h.startled = false;
         if (sees) {
             h.seen_at = now;
             shout(now, here);
@@ -643,7 +668,7 @@ bool AttackProcess::hunt(std::uint32_t now, const Item& self, const Item& target
                 walk_hunting({HuntWalk::Aim::Flank, h.known, 0, {}, 0, 0, false});
                 return true;
             }
-            if (wants_cover(now)) {
+            if (wants_cover(now, here)) {
                 h.retreating = !h.fell_back && world_.npc_hp(id) * 3 <= h.full_hp;
                 h.fell_back = h.fell_back || h.retreating;
                 h.cover_tries = 0;
@@ -654,11 +679,19 @@ bool AttackProcess::hunt(std::uint32_t now, const Item& self, const Item& target
             if (woke && result == HuntWalk::kSaw) force_sight();
             return false;
         }
-    } else if (h.stage == Hunt::Stage::Chase && now < h.seen_at + Hunt::kScentTicks) {
+    } else if (h.stage == Hunt::Stage::Chase && h.seen_at != 0 && now < h.seen_at + Hunt::kScentTicks) {
         h.learn(at, now);
     }
+    // On the alert: it turns to the noise and listens, then goes and looks.
+    if (std::exchange(h.startled, false)) {
+        const int dir = direction_8(here.x, here.y, h.known.x, h.known.y);
+        const Pid turned = turn_to(k, world_, anims_, id, dir, true, !weapon_drawn(world_, id));
+        if (turned != 0) wait_for(turned);
+        sleep(Hunt::kListenTicks + rnd(world_, Hunt::kListenMore));
+        return true;
+    }
     // Just lost: the original's round (it may go on firing for a while).
-    if (h.stage == Hunt::Stage::Chase && now < h.seen_at + Hunt::kReactionTicks) return false;
+    if (h.stage == Hunt::Stage::Chase && h.seen_at != 0 && now < h.seen_at + Hunt::kReactionTicks) return false;
 
     if (h.stage == Hunt::Stage::Chase) {
         const bool there = chebyshev(here, h.known) <= 0x50 || (h.went && chebyshev(h.goal, h.known) <= 0x40);
@@ -704,9 +737,9 @@ bool AttackProcess::hunt(std::uint32_t now, const Item& self, const Item& target
         }
         enter(Hunt::Stage::Watch);
     }
-    if (rnd(world_, 5) == 0)
+    if (rnd(world_, 15) == 0)
         turn_to(k, world_, anims_, id, rnd(world_, 8) * 2, true, !weapon_drawn(world_, id));
-    sleep(30);
+    sleep(10);
     return true;
 }
 

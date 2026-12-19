@@ -698,7 +698,7 @@ public:
     void set_precise_aim(bool on) { precise_aim_ = on; }
     bool precise_aim() const { return precise_aim_; }
     // Port addition ("IA avancee" in the enhancements window): the enemies
-    // find their way and hunt what they saw (hunt.hpp).
+    // find their way and hunt what they saw (hunt.hpp), in the whole view.
     void set_advanced_ai(bool on) { advanced_ai_ = on; }
     bool advanced_ai() const { return advanced_ai_; }
     // @orig none: analogue movement option
@@ -770,7 +770,13 @@ public:
     // player in it, and the player's shots only pick their target in it. The
     // whole view when the combat zone is not kept (set_original_combat_zone)
     // or the view is not larger.
+    // With the advanced AI (hunt.hpp), the whole view too: the enemies see the
+    // player as soon as they are drawn, and he may shoot back.
     ScreenRect combat_rect() const;
+    // The original screen only, also with the advanced AI: where the security
+    // cameras and the wall guns see from.
+    ScreenRect original_rect() const;
+    bool is_partly_in_original_zone(const Item& item) const { return is_partly_in(item, original_rect()); }
     void set_original_combat_zone(bool on) { original_combat_zone_ = on; }
     bool original_combat_zone() const { return original_combat_zone_; }
 

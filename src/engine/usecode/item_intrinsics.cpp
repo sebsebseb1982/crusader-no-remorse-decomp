@@ -606,7 +606,7 @@ std::vector<std::uint16_t> register_item_intrinsics(UCMachine& m, World& w) {
     bind_raw(0x044, [&w](UCMachine& machine, UCProcess& process, Args a) -> std::uint32_t {
         const Item* item = item_arg(machine, w, a);
         if (!item) return 0;
-        if (!w.is_partly_in_combat_zone(*item)) {
+        if (!w.is_partly_in_original_zone(*item)) {
             const std::string cls = machine.usecode().class_name(process.class_id());
             if (cls == "CAMERACO" || cls == "CAMERANS" || cls == "CAMERAEW") return 0;
         }

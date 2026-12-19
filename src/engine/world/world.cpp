@@ -1145,7 +1145,10 @@ void World::update_follow_camera(std::uint32_t elapsed_us) {
 }
 
 // @orig none: port-only native resolution, the original screen in a larger view
-World::ScreenRect World::combat_rect() const {
+World::ScreenRect World::combat_rect() const { return advanced_ai_ ? view_rect() : original_rect(); }
+
+// @orig none: port-only native resolution, the original screen in a larger view
+World::ScreenRect World::original_rect() const {
     const ScreenRect view = view_rect();
     if (!original_combat_zone_) return view;
     const int x0 = original_left_ - state.view_left, y0 = original_top_ - state.view_top;

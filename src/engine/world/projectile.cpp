@@ -3,6 +3,7 @@
 #include "core/dtable.hpp"
 #include "engine/audio/audio.hpp"
 #include "engine/usecode/world_intrinsics.hpp"
+#include "engine/world/activity.hpp"
 #include "engine/world/actor_anim.hpp"
 #include "engine/world/aim_mode.hpp"
 #include "engine/world/attack.hpp"
@@ -242,6 +243,8 @@ Pid fire_weapon(Kernel& kernel, World& world, const AnimDat& anims, ObjId shoote
     origin.z += dz;
     dir &= 0xF;
     if (world.hooks().shot_fired) world.hooks().shot_fired(shooter, origin.x, origin.y, origin.z, dir, fire_type);
+    // Port addition (advanced AI): every shot of the player is heard.
+    if (world.advanced_ai() && shooter == world.state.controlled_npc) hear_shot(kernel, world, anims);
 
     const auto random_damage = [&world](int type) {  // FireType::getRandomDamage
         const dtable::FireType* t = dtable::fire_type(type);

@@ -121,7 +121,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | Row (EN / FR) | Effect | CFG key |
 |---|---|---|
 | AUTOSAVE / SAUVEGARDE AUTO | Toggles the autosave | `autosave` |
-| ADVANCED AI / IA AVANCEE | Enemies find their way to the player, hunt him where they last saw him, take cover, fall back when wounded and work as a group (section 9c); off by default | `advancedai` |
+| ADVANCED AI / IA AVANCEE | Enemies spot the player at once, look for where a shot came from, find their way to him, hunt him where they last saw him, take cover, fall back when wounded and work as a group (section 9c); off by default | `advancedai` |
 | ORIGINAL BUG FIXES / CORRECTIFS BUGS | Corrects bugs of the original game that can block a mission | `fixoriginalbugs` |
 | LANGUAGE / LANGUE | Cycles the language: AUTO → each folder of `languages` → AUTO; a language's game files need a restart (section 8b) | `language` |
 | UPDATES / MISES A JOUR | The main menu's notice of a newer version of the port (section 12c) | `checkupdates` |
@@ -431,6 +431,7 @@ The search above works on the ground, in 16-way directions. A target on another 
 - The camera keeps its place relative to the centre: origin at `w/2` from the left and `300 + (h − 480)/2` from the top. The extra pixels are spread around the scene.
 - The fast area grows with the view. This is the area where the "glob" scenery is unfolded, monster eggs create their NPCs and items run. The original sets it to ±5 cells in `s = cx + cy` and ±3 in `d = cx − cy` around the camera cell, which goes beyond the 640×480 screen. The port adds one cell of `d` per 256 extra pixels on each side, and one of `s` per 128 extra pixels above and below. The world is always complete in the view, and everything still wakes up out of sight. At 640×480 the area is the original one.
 - **The combat zone stays the original's**: the 640×480 screen the original would show (`World::combat_rect`). It is centred on the camera like the original screen when the camera is placed. Then it scrolls by the original rules as the Silencer moves: when he gets within 100 pixels of its left or right edge, 140 of its top or 70 of its bottom, it jumps to put him back (`track_camera_target`). This happens whether the larger view scrolls on its own edges or follows him, and the zone always stays whole inside the view. So the Silencer never leaves it, even when he walks far from the centre of a wide view.
+  - With the advanced AI (section 9c), the combat zone of the NPCs and of the player's shots is the whole view.
   - An NPC only spots the player, keeps him as a target, fires or is woken by a shot inside this zone. The player's shots only pick their target there.
   - An enemy in the side bands is visible, patrols and comes closer, but behaves like an off-screen enemy in the original.
   - Security cameras (CAMERACO, CAMERANS, CAMERAEW) and wall guns (WALLGUN) sweep as soon as they are in the view (`Item::I_isPartlyOnScreen`, 0x007, tests the whole view). They only spot the player from the combat zone: `Item::I_getRangeIfVisible` (0x044) for the cameras, `Item::I_fireDistance` (0x116) for the guns. A camera in a band therefore sweeps over the Silencer without raising the alarm, as the original never let it see that far.
@@ -867,7 +868,13 @@ Some bugs are in the original game itself, in its scripts (usecode) or its level
 
 **Original**: an enemy in combat always knows where the player is, even out of sight. It walks straight at him, follows the walls it meets (`pathfind.hpp`) and often gets stuck behind them.
 
-**With the option** (off by default, also on a fresh install), the pursuit:
+An idle enemy looks for the player once a second at most, some only wait for a shot, and all of them only see from the 640×480 combat zone (section 6). A shot of the player tells those in the zone exactly where he is, and nobody else hears it.
+
+**With the option** (off by default, also on a fresh install), before the fight:
+- **It spots the player at once.** Every tenth of a second, each idle armed enemy of the view looks in front of it (45 degrees on each side, as the original, and aside when it turns its head). The player in its line of fire is attacked. One with its back turned sees nothing, and nobody attacks at the rebel base. This goes for the whole view in native resolution: the combat zone is then the view (`World::combat_rect`), for the player's shots too. Security cameras and wall guns still see from the original screen only.
+- **It looks for where a shot came from.** Each shot of the player puts on the alert the armed enemies of the view, and those within 768 units out of it (`hear_shot`). They turn to the noise, listen for a third of a second to a second, go to the place he fired from, and search around if he is gone. A new shot gives them a new place.
+
+The pursuit:
 - **It finds its way.** The route is searched (A*) with the engine's own test walks, half a stride at a time, so it takes the stairs and gaps a real walk can take. When something comes to stand in the way, it searches again. The search is spread over several frames.
 - **It avoids the base's dangers.** Deadly pools, pits and electric floors are never walked on; shock traps, laser barriers, mines, flames and steam only when there is no other way.
 - **It only knows what it saw.** Out of sight, it still guesses the player's place for 2.5 seconds, then goes where it last saw him, or where a hit or a shot told it he was.
@@ -876,6 +883,7 @@ Some bugs are in the original game itself, in its scripts (usecode) or its level
 
 The fight, for humans only (robots press on):
 - **It takes cover.** After a burst or a hit, it may run to a near place the player has no line of fire to, wait there for about a second and come out where it can shoot, not always at the same place. The chance grows with the difficulty (20 to 50 % after a burst, 35 % more after a hit). It always fires between two covers, and fights where it stands when there is nowhere to hide. Being hit on the way does not make it give up.
+- **Far from the player, it fights from cover.** Farther than 320 units, it goes under cover as soon as it sees him, before firing, then comes out to fire at least two bursts and hides again (60 % after each burst from the second one).
 - **It falls back when wounded.** Once, at a third of its hit points, it goes to a cover farther away and waits 3 to 5 seconds for whoever follows.
 - The original's data holds 13 unused tactics (`COMBAT.DAT`: "StepOutShootNE", "EggHopper1"...). They are not played: they step in fixed compass directions or run between markers (shape `0x6AC`) that no level has.
 
@@ -883,10 +891,10 @@ Several enemies after the player fight as a group:
 - **They raise the alarm.** An enemy that has had the player in sight for two thirds of a second tells the others nearby where he is, and calls the idle armed guards around, even if the player never fired. Killing it before then keeps the others quiet. Guards held by the level's script stay where they are.
 - **They come from several sides.** Each looks for a way off those the others take, when the detour is worth it.
 - **They go round the player.** While one fires at him, another standing on the same side may go to a place at 70 degrees or more from it, one at a time (35 to 65 % after a burst, by difficulty; humans only).
-- **They never all hide.** One goes under cover only when enough others fight on.
+- **They never all hide**, once the fight is on. One goes under cover only when enough others fight on.
 - **They share the search.** Each looks where the others did not.
 
-Unchanged: how enemies see (a line of fire, from the combat zone) and shoot, the guards told to stay put (activities 9 and 11), the timed fights (12), the turrets, and everything when the option is off. Like the original's, the hunt stays in the active area around the view.
+Unchanged: the line of fire an enemy needs to see the player, how it shoots, the guards told to stay put (activities 9 and 11), the timed fights (12), the turrets, and everything when the option is off. Like the original's, the hunt stays in the active area around the view.
 
 ---
 

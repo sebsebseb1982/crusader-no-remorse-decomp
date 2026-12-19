@@ -17,7 +17,15 @@
 //   - then searches kSearchPoints places around, the first ones the way the
 //     target was going, and at last goes back where the fight found it and
 //     keeps watch there, until it sees, hears or feels the target again.
+// Before the fight (activity.hpp):
+//   - an idle armed NPC attacks as soon as the target, in the view, is in its
+//     line of fire in front of it (spot_on_screen);
+//   - a shot of the target puts the armed NPCs in the view or near on the
+//     alert (hear_shot): each turns to where it came from, listens, then goes
+//     there and searches around.
 // In sight of its target (humans only, the robots press on):
+//   - farther than kFarAway, it goes under cover at once, and often again after
+//     two bursts;
 //   - after a burst, or a hit, it may go to the nearest place the target has no
 //     line of fire to, wait there, then come out where it can shoot, not always
 //     the same place: the more often the higher the difficulty;
@@ -30,12 +38,14 @@
 //     several sides, and searches where the others did not;
 //   - while one holds the target under fire, another from the same side may go
 //     round it (Flank), one at a time;
-//   - they never all hide: one goes under cover when another fights.
+//   - once the fight is on, they never all hide: one goes under cover when
+//     another fights.
 // The original's data has tactics of the kind (COMBAT.DAT, "StepOutShootNE",
 // "EggHopper1"...), never used: they step in fixed directions or run between
 // markers (shape 0x6AC) that no level has, so they are not played here.
-// Seeing is the original's test: a line of fire, from the combat zone. Firing
-// is the original's too (AttackProcess::run).
+// Seeing is the original's test: a line of fire, from the combat zone, which is
+// then the whole view (World::combat_rect). Firing is the original's too
+// (AttackProcess::run).
 
 #include "core/anim_dat.hpp"
 #include "engine/kernel.hpp"
@@ -203,6 +213,11 @@ struct Hunt {
     static constexpr int kCallRadius = 0x200;            // and by those that do not
     static constexpr std::uint32_t kPinTicks = 90;       // it fires at the target: seen that lately
     static constexpr std::uint32_t kFlankAgain = 480;
+    static constexpr int kFarAway = 0x140;               // it fights from cover beyond
+    static constexpr int kFarCoverChance = 60;           // there, after a burst,
+    static constexpr int kFarBursts = 2;                 // from this one on
+    static constexpr std::uint32_t kListenTicks = 20;    // on the alert, before it goes and looks
+    static constexpr int kListenMore = 40;
     static constexpr std::uint32_t kWayTicks = 240;      // how long its way counts for the others
 
     enum class Stage : std::uint8_t { Chase, Search, Return, Watch, Cover, Hide, Peek, Flank };
@@ -211,7 +226,9 @@ struct Hunt {
     Stage stage = Stage::Chase;
     World::Point home{};              // where the fight found it
     World::Point known{};             // where it thinks the target is
-    std::uint32_t seen_at = 0;        // when it last saw it
+    std::uint32_t seen_at = 0;        // when it last saw it, 0: never, it only heard it
+    bool startled = false;            // a noise it has not turned to yet
+    bool fresh = true;                // the target was not in sight in this fight yet
     World::Point sample{};            // an earlier place of the target,
     std::uint32_t sample_at = 0;      // at least half a second older
     int heading_x = 0, heading_y = 0; // the way it was going
@@ -224,6 +241,9 @@ struct Hunt {
     bool fell_back = false;           // it only does once
     std::uint32_t decided_at = 0;     // when it last thought of taking cover
     std::uint32_t next_cover = 0;     // not before
+    std::uint32_t burst_seen = 0;     // the last burst counted
+    int bursts = 0;                   // fired since it last took cover
+    std::uint32_t no_cover_until = 0; // there was nowhere to hide
     std::uint32_t hidden_at = 0, hide_until = 0;
     bool retreating = false;          // the cover it goes to is the fall back's
     int cover_tries = 0;              // walks to it that a hit cut short

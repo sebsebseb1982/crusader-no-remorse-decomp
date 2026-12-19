@@ -112,9 +112,9 @@ public:
     void set_cautious() { cautious_ = true; }            // +0x7C, activities 10 and 11
     void set_from_activity_8() { from_activity_8_ = true; }  // +0x97
     void force_sight() { forced_sight_ = true; }             // ATTACK_1110_252d
-    // Port addition (advanced AI, hunt.hpp): a shot or the like tells it where
-    // the controlled NPC is.
-    void hear(std::uint32_t now);
+    // Port addition (advanced AI, hunt.hpp): a shot fired from `from`, or
+    // another enemy, tells it where the controlled NPC is.
+    void hear(std::uint32_t now, const World::Point& from);
     const Hunt& hunting() const { return hunt_; }
     // True when it hunts (advanced AI) rather than fights as the original.
     bool hunts() const;
@@ -137,7 +137,7 @@ private:
     // target being out of sight; else the original's round goes on.
     bool hunt(std::uint32_t now, const Item& self, const Item& target);
     void chase(const World::Point& here);
-    bool wants_cover(std::uint32_t now);
+    bool wants_cover(std::uint32_t now, const World::Point& here);
     bool wants_flank(std::uint32_t now, const World::Point& here);
     void shout(std::uint32_t now, const World::Point& here);
     void go_under_cover();

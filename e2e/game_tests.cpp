@@ -2580,8 +2580,14 @@ Pack pack_hunt(const std::filesystem::path& data, const std::string& save, bool 
     out.ran = true;
     out.hunters = static_cast<int>(pack.size());
     const int shots = game.shots_fired();
+    std::vector<std::uint16_t> fit;
+    for (const ObjId id : pack) fit.push_back(w.npc_hp(id));
     for (int f = 0; f < 40 * 60; ++f) {
         if (auto r = w.npc_record(1); !r.empty()) r[0] = 0xFF, r[1] = 0;
+        // They hit each other, in the original too: nobody left, no group.
+        for (std::size_t i = 0; i < pack.size(); ++i)
+            if (auto r = w.npc_record(pack[i]); !w.is_dead(pack[i]))
+                r[0] = static_cast<std::uint8_t>(fit[i]), r[1] = static_cast<std::uint8_t>(fit[i] >> 8);
         const auto t0 = std::chrono::steady_clock::now();
         game.update(kFrameUs);
         out.worst_ms = std::max(out.worst_ms, std::chrono::duration<double, std::milli>(
@@ -2677,6 +2683,118 @@ int alarm(const std::filesystem::path& data, const std::string& save, bool advan
     return -1;
 }
 
+// The beginning of a fight, in a 1200 x 720 view. An idle guard, the only NPC
+// around, stands where `place` asks: in sight of the player and more than
+// Hunt::kFarAway from him, beside the original screen (Band) or not (Far); or
+// out of his sight (Hidden).
+enum class Post { Band, Far, Hidden };
+struct Sentry {
+    bool ran = false;
+    int spotted = -1;         // ticks before it fights, -1: not in 5 s
+    int covered = -1;         // before it is under cover, -1: not in 20 s
+    int shots_before = 0;     // it fired until then
+    int shots = 0;            // in 20 s
+    // The shot (`shoot`):
+    bool guessed = false;     // it knew more than where the shot came from
+    int nearest = 0xFFFF;     // to that place, the player being gone
+    bool searched = false;    // it looked around then
+};
+
+Sentry sentry(const std::filesystem::path& data, const std::string& save, bool advanced, Post post, bool facing,
+              bool shoot) {
+    Sentry out;
+    Game game(data, test_saves(data));
+    game.config().advanced_ai = advanced;
+    if (save.size() <= 2) game.load_save(std::stoi(save));
+    else game.load_save_file(test_saves(data) / save);
+    settle(game);
+    World& w = game.world();
+    w.set_view_size(1200, 720);
+    const AnimDat& anims = game.animations();
+    const World::Point player = w.location(*w.get(1));
+    w.set_camera(player.x, player.y, player.z & 0xFF);
+    game.update(kFrameUs);
+    ObjId guard = 0;
+    for (ObjId id = 2; id < 0x100; ++id) {
+        const Item* i = w.get(id);
+        if (!i || w.is_dead(id)) continue;
+        const std::uint16_t s = i->shape;
+        const bool fighter = s == 0x2FD || s == 0x384 || s == 0x371 || s == 0x1B4 || s == 0x2DF || s == 0x4D1;
+        if (guard == 0 && fighter && w.active_weapon(id) != 0) guard = id;
+        w.move_item(id, i->x, i->y, 0xFE);
+    }
+    if (guard == 0) return out;
+    RouteSearch flood(w, anims, 1, 1, {}, -1, 2500);
+    flood.advance(2500);
+    bool placed = false;
+    for (const auto& p : flood.places()) {
+        const int away = std::max(std::abs(p.at.x - player.x), std::abs(p.at.y - player.y));
+        if (p.cost < 300 || (post != Post::Hidden && away <= Hunt::kFarAway)) continue;
+        w.move_item(guard, p.at.x, p.at.y, p.at.z);
+        const Item& i = *w.get(guard);
+        if (!w.is_mostly_on_screen(i) || w.is_partly_in_original_zone(i) == (post == Post::Band)) continue;
+        // As the engine sees, the view being the combat zone or not.
+        const int d = closest_direction_in_range(i.x, i.y, player.x, player.y, 16, 0, 15);
+        const bool sees = fire_distance(w, anims, guard, 1, d) != 0 &&
+                          fire_distance(w, anims, guard, 1, direction_8(i.x, i.y, player.x, player.y)) != 0;
+        if (sees != (post != Post::Hidden)) continue;
+        if (post == Post::Hidden && (range_if_visible(w, guard, 1) != 0 || away > 0x280)) continue;
+        placed = true;
+        break;
+    }
+    if (!placed) return out;
+    // A patrol that the original's only sends to fight once it hears a shot.
+    clear_in_combat(game.kernel(), w, anims, guard);
+    auto r = w.npc_record(guard);
+    r[npc::kStance] &= static_cast<std::uint8_t>(~0x01);
+    r[npc::kDefaultActivity + 2] = 1, r[npc::kDefaultActivity + 3] = 0;
+    r[npc::kDefaultActivity + 4] = 5, r[npc::kDefaultActivity + 5] = 0;
+    r[npc::kActivity] = 0;
+    set_activity(game.kernel(), w, anims, guard, 1);
+    const World::Point at = w.location(*w.get(guard));
+    const int towards = direction_8(at.x, at.y, player.x, player.y);
+    do_anim(game.kernel(), w, anims, guard, 0, facing ? towards : (towards + 8) & 0xF, 10000, false);
+    for (int f = 0; f < 3; ++f) game.kernel().run_slice();
+    const auto unharmed = [&] {
+        if (auto p = w.npc_record(1); !p.empty()) p[0] = 0xFF, p[1] = 0;
+    };
+    out.ran = !in_combat(w, guard);
+    const auto attack = [&] {
+        return dynamic_cast<AttackProcess*>(game.kernel().find_process(guard, AttackProcess::kType));
+    };
+    if (shoot) {
+        fire_weapon(game.kernel(), w, anims, 1, 0, 0, 32, 0, 1, false);
+        // Then the player is gone, high above the level (lose_player).
+        w.get(1)->z = 0xFC;
+    }
+    const int shots = game.shots_fired();
+    for (int f = 0; f < 20 * 60; ++f) {
+        unharmed();
+        if (shoot) w.get(1)->z = 0xFC;
+        game.update(kFrameUs);
+        if (!w.get(guard) || w.is_dead(guard)) break;
+        if (out.spotted < 0 && in_combat(w, guard)) out.spotted = f;
+        if (out.spotted < 0 && f > 5 * 60) break;
+        const auto* a = attack();
+        if (!a) continue;
+        const Hunt& h = a->hunting();
+        if (out.covered < 0 && h.covers > 0) out.covered = f, out.shots_before = game.shots_fired() - shots;
+        if (!shoot) continue;
+        out.guessed = out.guessed || h.seen_at != 0;
+        const Item& i = *w.get(guard);
+        if (h.stage == Hunt::Stage::Chase)
+            out.nearest = std::min(out.nearest, std::max(std::abs(i.x - player.x), std::abs(i.y - player.y)));
+        out.searched = out.searched || (h.stage == Hunt::Stage::Search && h.searched.size() > 2);
+    }
+    out.shots = game.shots_fired() - shots;
+    static const char* const kPosts[] = {"band", "far", "hidden"};
+    std::printf("sentry %s, %s, advanced %d, facing %d, shot %d: ran %d, fights after %d, under cover after %d (%d shots "
+                "before, %d in all); to the noise: guessed %d, nearest %d, searched %d\n",
+                save.c_str(), kPosts[static_cast<int>(post)], advanced, facing, shoot, out.ran, out.spotted,
+                out.covered, out.shots_before, out.shots, out.guessed, out.nearest, out.searched);
+    return out;
+}
+
 struct Crowd {
     int hunters = 0, shots = 0;
     double mean_ms = 0;
@@ -2726,6 +2844,30 @@ void test_advanced_ai(const std::filesystem::path& data) {
         const Crowd crowd = crowd_hunt(data, save, true);
         CHECK(crowd.hunters >= 3 && crowd.shots > 0);
         CHECK(crowd.faults == 0);
+    }
+    // An idle guard fights as soon as the player is in its line of fire in the
+    // view, beside the original screen too, where the original's never does;
+    // not with its back to him, nor at the rebel base (save 5). Far from him,
+    // it goes under cover before it fires.
+    for (const char* save : {"3", "6", "7"}) {
+        const Sentry old = sentry(data, save, false, Post::Band, true, false),
+                     now = sentry(data, save, true, Post::Band, true, false),
+                     back = sentry(data, save, true, Post::Band, false, false),
+                     far = sentry(data, save, true, Post::Far, true, false);
+        CHECK(old.ran && old.spotted == -1);
+        CHECK(now.ran && now.spotted >= 0 && now.spotted <= 12);
+        CHECK(back.ran && back.spotted == -1);
+        CHECK(far.ran && far.covered >= 0 && far.shots_before == 0 && far.shots > 0);
+    }
+    const Sentry rebel = sentry(data, "5", true, Post::Band, true, false);
+    CHECK(rebel.ran && rebel.spotted == -1);
+    // Out of his sight, it hears him fire: it goes where he fired from, not
+    // where he is (gone), and searches around.
+    for (const char* save : {"3", "4"}) {
+        CHECK(sentry(data, save, true, Post::Hidden, false, false).spotted == -1);
+        const Sentry shot = sentry(data, save, true, Post::Hidden, false, true);
+        CHECK(shot.ran && shot.spotted >= 0 && shot.spotted <= 12);
+        CHECK(!shot.guessed && shot.nearest <= 0x50 && shot.searched);
     }
     // In sight of the player: it still fights, hides between two bursts, and
     // falls back once badly wounded. The original stands in front of him.
@@ -2780,6 +2922,7 @@ void test_advanced_ai(const std::filesystem::path& data) {
 // is drawn but stays out of the fight until it comes into the combat zone.
 void test_combat_zone(const std::filesystem::path& data) {
     Game game(data, test_saves(data));
+    game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
     game.load_save(13);
     World& w = game.world();
     w.set_view_size(1720, 720);
@@ -4923,13 +5066,15 @@ void test_security_camera(const std::filesystem::path& data) {
     // player in front of it is not spotted.
     {
         Game game(data, test_saves(data));
+        // The cameras see from the original screen with the advanced AI too.
+        game.config().advanced_ai = true;
         game.load_save(2);
         World& w = game.world();
         const Item* cam = w.get(kCamera);
         w.move_item(1, cam->x + 256, cam->y + 256, 0);
         w.set_view_size(1720, 720);
         w.set_camera(cam->x - 450, cam->y + 450, cam->z & 0xFF);
-        const bool drawn = w.is_partly_on_screen(*cam), fights = w.is_partly_in_combat_zone(*cam);
+        const bool drawn = w.is_partly_on_screen(*cam), fights = w.is_partly_in_original_zone(*cam);
         std::set<int> frames;
         bool beep = false;
         for (int f = 0; f < 600; ++f) {
@@ -4964,7 +5109,7 @@ void test_camera_in_wide_view(const std::filesystem::path& data) {
         game.update(kFrameUs);
         frames.insert(cam->frame);
     }
-    const bool drawn = w.is_partly_on_screen(*cam), fights = w.is_partly_in_combat_zone(*cam);
+    const bool drawn = w.is_partly_on_screen(*cam), fights = w.is_partly_in_original_zone(*cam);
     std::printf("camera in a wide view: drawn %d, in zone %d, frames %zu, status %04X, alarm %d\n", drawn, fights,
                 frames.size(), cam->flags & 0x1000, w.state.alert_active);
     CHECK(drawn && !fights && frames.size() >= 5 && !(cam->flags & 0x1000));
@@ -7889,7 +8034,7 @@ void test_turrets(const std::filesystem::path& data) {
         w.move_item(1, gun->x, gun->y - 200, gun->z);
         w.set_view_size(1720, 720);
         w.set_camera(gun->x - 450, gun->y + 450, gun->z & 0xFF);
-        const bool drawn = w.is_partly_on_screen(*gun), fights = w.is_partly_in_combat_zone(*gun);
+        const bool drawn = w.is_partly_on_screen(*gun), fights = w.is_partly_in_original_zone(*gun);
         const int shots = count_shots(game, 600);
         std::set<int> frames;
         for (int f = 0; f < 300; ++f) {
@@ -11564,6 +11709,16 @@ int run_tests(int argc, char** argv) {
         const int old = alarm(data, argv[3], false, -1), now = alarm(data, argv[3], true, -1);
         std::printf("alarm %s: original %d, advanced %d, killed first %d\n", argv[3], old, now,
                     alarm(data, argv[3], true, 20));
+        return 0;
+    }
+    if (argc > 3 && std::string(argv[2]) == "--sentry") {
+        for (const Post post : {Post::Band, Post::Far}) {
+            sentry(data, argv[3], false, post, true, false);
+            sentry(data, argv[3], true, post, true, false);
+            sentry(data, argv[3], true, post, false, false);
+        }
+        sentry(data, argv[3], true, Post::Hidden, false, false);
+        sentry(data, argv[3], true, Post::Hidden, false, true);
         return 0;
     }
     if (argc > 3 && std::string(argv[2]) == "--pack") {

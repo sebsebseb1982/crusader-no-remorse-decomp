@@ -7,6 +7,7 @@
 #include "engine/usecode/world_intrinsics.hpp"
 #include "engine/usecode/npc_intrinsics.hpp"
 #include "engine/usecode/uc_process.hpp"
+#include "engine/world/activity.hpp"
 #include "engine/world/actor_create.hpp"
 #include "engine/world/aim_mode.hpp"
 #include "engine/world/attack.hpp"
@@ -1636,6 +1637,12 @@ void Game::update(std::uint32_t elapsed_us) {
         kernel_->run_slice();
         left -= step;
         if (!more || movie_ || kernel_->slice_interrupted()) break;
+    }
+    // Port addition (advanced AI): the idle enemies look out for the player.
+    if (const std::uint32_t now = kernel_->ticks();
+        world_->advanced_ai() && !modal() && !movie_ && (now < spotted_tick_ || now >= spotted_tick_ + kSpotTicks)) {
+        spotted_tick_ = now;
+        spot_on_screen(*kernel_, *world_, anims_);
     }
     // The drawing of the view: one animation pass at most, whatever the
     // frame rate (issue #42).

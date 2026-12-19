@@ -307,9 +307,65 @@ int range_if_visible(const World& world, ObjId item_id, ObjId other_id) {
     return distance < 0x31 ? distance : 0;
 }
 
+// @orig none: port addition (advanced AI)
+bool rouse(Kernel& kernel, World& world, const AnimDat& anims, ObjId npc, bool heard) {
+    const Item* self = world.get(npc);
+    const auto r = world.npc_record(npc);
+    if (!self || r.empty() || !(self->flags & kItemFastArea) || (self->z & 0xFF) == 0xFE || world.is_dead(npc) ||
+        npc == world.state.controlled_npc || in_combat(world, npc) || (r[npc::kStance] & 0x01) ||
+        world.active_weapon(npc) == 0)
+        return false;
+    const std::uint16_t activity = word_at(r, npc::kActivity);
+    const auto fights = [&](int which) {
+        const std::uint16_t a = word_at(r, npc::kDefaultActivity + 2 * static_cast<std::size_t>(which));
+        return a != activity && (a == 5 || (a >= 9 && a <= 12));
+    };
+    const int first = heard ? 2 : 1, second = 3 - first;
+    if (activity == 8) set_activity(kernel, world, anims, npc, 5);
+    else if (fights(first)) set_activity(kernel, world, anims, npc, static_cast<std::uint16_t>(0x70 + first));
+    else if (fights(second)) set_activity(kernel, world, anims, npc, static_cast<std::uint16_t>(0x70 + second));
+    if (!in_combat(world, npc)) return false;
+    set_target(kernel, world, anims, npc, world.state.controlled_npc);
+    return true;
+}
+
+// @orig none: port addition (advanced AI)
+void spot_on_screen(Kernel& kernel, World& world, const AnimDat& anims) {
+    const Item* controlled = world.get(world.state.controlled_npc);
+    // Not in a scene of the game, nor at the rebel base, where nobody fights.
+    if (!controlled || world.state.avatar_in_stasis || controlled->map_number == 40 ||
+        world.is_dead(world.state.controlled_npc))
+        return;
+    for (ObjId id = 2; id < 0x100; ++id) {
+        const Item* self = world.get(id);
+        if (!self || in_combat(world, id) || world.is_dead(id) || world.active_weapon(id) == 0) continue;
+        if (sees_controlled(world, anims, id, true)) rouse(kernel, world, anims, id, false);
+    }
+}
+
+// @orig none: port addition (advanced AI)
+void hear_shot(Kernel& kernel, World& world, const AnimDat& anims) {
+    const Item* shooter = world.get(world.state.controlled_npc);
+    if (!shooter) return;
+    const World::Point from = world.location(*shooter);
+    for (ObjId id = 2; id < 0x100; ++id) {
+        const Item* self = world.get(id);
+        if (!self || (self->z & 0xFF) == 0xFE || id == world.state.controlled_npc || world.is_dead(id)) continue;
+        const World::Point at = world.location(*self);
+        if (std::max(std::abs(at.x - from.x), std::abs(at.y - from.y)) > kEarshot && !world.is_partly_in_combat_zone(*self))
+            continue;
+        if (!in_combat(world, id) && !rouse(kernel, world, anims, id, true)) continue;
+        if (auto* attack = dynamic_cast<AttackProcess*>(kernel.find_process(id, AttackProcess::kType)))
+            attack->hear(kernel.ticks(), from);
+    }
+}
+
 // @orig 1138:2DAF
 void wake_npcs_on_screen(Kernel& kernel, World& world, const AnimDat& anims) {
     const ObjId controlled = world.state.controlled_npc;
+    // Port addition (advanced AI): the fighters go and look where the shot
+    // came from; the others react as the original's.
+    if (world.advanced_ai()) hear_shot(kernel, world, anims);
     for (ObjId id = 2; id < 0x100; ++id) {
         const Item* self = world.get(id);
         if (!self || (self->z & 0xFF) == 0xFE || id == controlled || !world.is_partly_in_combat_zone(*self))
@@ -323,12 +379,6 @@ void wake_npcs_on_screen(Kernel& kernel, World& world, const AnimDat& anims) {
             const bool guard = activity == 8;
             if (guard) set_activity(kernel, world, anims, id, 5);
             if (guard || in_combat(world, id)) set_target(kernel, world, anims, id, controlled);
-            // Port addition (advanced AI): an enemy that lost the player hears
-            // where he fires from.
-            if (world.advanced_ai()) {
-                if (auto* attack = dynamic_cast<AttackProcess*>(kernel.find_process(id, AttackProcess::kType)))
-                    attack->hear(kernel.ticks());
-            }
             continue;
         }
         const std::uint16_t s = self->shape;

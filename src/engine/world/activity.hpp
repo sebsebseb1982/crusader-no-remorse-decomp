@@ -50,6 +50,24 @@ int range_if_visible(const World& world, ObjId item, ObjId other);
 // (CRUSADER_1138_2d72).
 void wake_npcs_on_screen(Kernel& kernel, World& world, const AnimDat& anims);
 
+// Port additions (advanced AI, hunt.hpp).
+// Puts an armed NPC that does not fight yet in a fight with the controlled
+// NPC, as the original would once alarmed: a guard (8) attacks (5), the others
+// take the default activity they have for a player they see (1) or a shot they
+// hear (2), `heard` telling which is tried first, when it is a fight. False
+// for an NPC locked by the level's script (+0x5A bit 0), unarmed, out of the
+// fast area, or that never fights.
+bool rouse(Kernel& kernel, World& world, const AnimDat& anims, ObjId npc, bool heard);
+// Every idle armed NPC of the view looks in front of it (sees_controlled) and
+// attacks the controlled NPC as soon as it has him in its line of fire. The
+// original's look once a second or less, and some never do. Called every few
+// ticks by the game.
+void spot_on_screen(Kernel& kernel, World& world, const AnimDat& anims);
+// The controlled NPC fired from where it stands: the NPCs in the view, or
+// within kEarshot, go and look there (AttackProcess::hear).
+void hear_shot(Kernel& kernel, World& world, const AnimDat& anims);
+constexpr int kEarshot = 0x300;  // in x and y, out of the view
+
 // TYPE_1108_0913: a fidget (action 0x1E or 0x1F, then 0) when not busy.
 void fidget(Kernel& kernel, World& world, const AnimDat& anims, ObjId npc);
 

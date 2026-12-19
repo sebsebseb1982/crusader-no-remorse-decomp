@@ -634,6 +634,8 @@ private:
     ChristmasRockets christmas_rockets_;  // port addition (christmas_on)
     ChristmasTrees christmas_trees_;      // port addition (christmas_on)
     ChristmasSnow christmas_snow_;        // port addition (christmas_on)
+    static constexpr std::uint32_t kSpotTicks = 6;
+    std::uint32_t spotted_tick_ = 0;      // the kernel's tick of the last spot_on_screen
     std::uint32_t christmas_tick_ = 0;    // the kernel's tick christmas_rockets_ last advanced to
     // The view's picture before the status bar, windows and cursor, while the
     // laser sight shows: the beam goes under them.
