@@ -9,6 +9,7 @@
 #include "engine/world/auto_firer.hpp"
 #include "engine/world/christmas_rockets.hpp"
 #include "engine/world/combat_control.hpp"
+#include "engine/world/moving_fire.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -320,7 +321,7 @@ void MinigunFirer::tick() {
     }
     // A controller's trigger pressed part of the way only turns the barrels.
     firing_ = held && !world_.state.fire_partial && speed_ >= kFullSpeed && CombatControl::rounds(world_, npc) > 0 &&
-              in_combat_stance(world_, npc);
+              in_combat_stance(world_, npc) && !running_armed(world_);
     if (!firing_) {
         wait_ = 0;
     } else if (wait_ > 0) {

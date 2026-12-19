@@ -47,6 +47,9 @@ public:
     // 7 started him again: a run broke off at each turn to a diagonal.
     void set_keypad_diagonals_held(bool on) { keypad_diagonals_held_ = on; }
 
+    // A movement key is down (what a release looks at before he stands).
+    bool moving_key_down() const;
+
 private:
     std::uint16_t last_anim() const;
     bool kneeling() const;

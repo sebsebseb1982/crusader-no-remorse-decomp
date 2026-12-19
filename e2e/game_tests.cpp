@@ -33,6 +33,7 @@
 #include "engine/world/item_selection.hpp"
 #include "engine/world/laser_sight.hpp"
 #include "engine/world/minigun.hpp"
+#include "engine/world/moving_fire.hpp"
 #include "engine/world/rail_beam.hpp"
 #include "engine/world/railgun.hpp"
 #include "engine/audio/minigun_sounds.hpp"
@@ -6165,6 +6166,279 @@ void test_aim_stick_flick_while_busy(const std::filesystem::path& data) {
                 cross, aim.active);
     CHECK(aim.active && cross >= 0);
     CHECK(std::abs(((cross - after + 24) & 15) - 8) <= 1);  // within a direction of each other
+    CHECK(game.machine().faults().empty());
+}
+
+// FIRE ON THE MOVE (moving_fire.hpp): each move, with the fire key held, off
+// then on. On, shots at the rate he has standing while he covers the same
+// ground; running, none. With the keys, the mouse (its right
+// button walks, its left one fires) and the analogue movement's stick.
+// MOVING_FIRE_DUMP=1 prints each shot, MOVING_FIRE_SHOTS=<folder> writes pictures.
+void test_fire_on_move(const std::filesystem::path& data, int only = -1) {
+    struct Move {
+        const char* name;
+        std::uint8_t key;
+        std::uint16_t flags;
+        bool held_first;  // the move under way before the fire key
+        enum { kKeys, kMouse, kStick } with = kKeys;
+    };
+    static constexpr Move kMoves[] = {
+        {"standing", 0, 0, false},           {"walk", 0x48, 0, true},
+        {"walk, firing first", 0x48, 0, false}, {"run", 0x48, kLeftShift, true},
+        {"advance", 0x48, kLeftAlt, true},   {"retreat", 0x50, kLeftAlt, true},
+        {"step left", 0x4B, kLeftAlt, true}, {"step right", 0x4D, kLeftAlt, true},
+        {"mouse walk", 0x48, 0, true, Move::kMouse},   {"mouse, firing first", 0x48, 0, false, Move::kMouse},
+        {"mouse run", 0x48, kLeftShift, true, Move::kMouse},
+        {"stick walk", 0x48, 0, true, Move::kStick},   {"stick, firing first", 0x48, 0, false, Move::kStick},
+        {"stick run", 0x48, kLeftShift, true, Move::kStick},
+    };
+    constexpr int kFrames = 150;
+    struct Result {
+        int shots = 0, distance = 0, gap = 9999;
+        bool gun = false;  // out at the end
+        std::uint16_t action = 0, after = 0;
+    };
+    const auto play = [&](const Move& move, bool option, std::uint16_t weapon) {
+        Game game(data, test_saves(data));
+        if (move.with == Move::kStick) game.load_voxel_silencer(data / "voxels" / "Silencer.svx");
+        GameConfig config = game.config();
+        config.fire_on_move = option;
+        config.advanced_ai = config.directional_aim = config.toggle_run = config.lighting = false;
+        config.analogue_movement = move.with == Move::kStick;
+        config.voxel_silencer = move.with == Move::kStick;
+        config.front_roll = config.crouched_steps = false;
+        game.set_config(config);
+        game.load_save(1);
+        settle(game);
+        World& w = game.world();
+        const ObjId gun = w.active_weapon(1);
+        if (Item* item = w.get(gun)) {
+            if (weapon) item->shape = weapon;
+            item->quality = 200;
+        }
+        // The middle of the longest free way: somewhere he can walk both ways.
+        const Item* p = w.get(1);
+        const World::Point start{p->x, p->y, p->z};
+        int dir = 0, best = -1;
+        for (int d = 0; d < 16; d += 2) {
+            int reach = 9999;
+            for (const std::uint16_t action : {std::uint16_t{1}, std::uint16_t{2}, std::uint16_t{0x1C}, std::uint16_t{0x1D}}) {
+                World::Point at = start;
+                int n = 0;
+                while (n < 12) {
+                    const ActionTest t = test_action(w, game.animations(), 1, action, d, at);
+                    if (!t.ok) break;
+                    at = t.end;
+                    ++n;
+                }
+                const bool wanted = action == (move.key == 0x50   ? 2
+                                               : move.key == 0x4B ? 0x1C
+                                               : move.key == 0x4D ? 0x1D
+                                                                  : 1);
+                if (wanted) reach = n;
+            }
+            if (reach > best) best = reach, dir = d;
+        }
+        w.npc_record(1)[npc::kDirection] = static_cast<std::uint8_t>(dir);
+        set_pose(w, game.animations(), 1, move.key ? 0 : 4);
+        Result r;
+        static constexpr std::uint8_t kPad[8] = {0x49, 0x4D, 0x51, 0x50, 0x4F, 0x4B, 0x47, 0x48};  // by direction / 2
+        const auto press = [&](bool down) {
+            if (!move.key) return;
+            if (move.flags & kLeftShift) game.key(0x2A, false, down, down ? move.flags : 0);
+            if (move.with == Move::kMouse) {
+                game.mouse_button(2, down, 320, 240);
+            } else if (move.with == Move::kStick) {
+                const std::uint8_t pad = kPad[dir / 2];
+                game.set_move_stick(down, (2 - dir) * 22.5, pad);
+                game.key(pad, false, down, move.flags, 0);
+            } else {
+                game.key(move.key, true, down, move.flags, 0);
+            }
+        };
+        const auto fire = [&](bool down) {
+            if (move.with == Move::kMouse) game.mouse_button(1, down, 320, 240);
+            else game.key(0x39, false, down, move.flags, ' ');
+        };
+        Surface8 screen(640, 480);
+        constexpr int kW = 160, kH = 130, kZoom = 2, kCols = 8, kRows = 3;
+        std::vector<std::uint8_t> sheet;
+        int cell = 0;
+        const char* folder = option ? std::getenv("MOVING_FIRE_SHOTS") : nullptr;
+        const auto picture = [&] {
+            if (!folder || cell >= kCols * kRows) return;
+            sheet.resize(static_cast<std::size_t>(kW * kH * kZoom * kZoom * kCols * kRows) * 3);
+            game.render(screen);
+            const int ox = (cell % kCols) * kW * kZoom, oy = (cell / kCols) * kH * kZoom;
+            ++cell;
+            for (int y = 0; y < kH * kZoom; ++y)
+                for (int x = 0; x < kW * kZoom; ++x) {
+                    const Rgb& c = game.palette().colors[screen.pixels[static_cast<std::size_t>(
+                        (225 - kH / 2 + y / kZoom) * 640 + 320 - kW / 2 + x / kZoom)]];
+                    std::uint8_t* out = &sheet[static_cast<std::size_t>((oy + y) * kCols * kW * kZoom + ox + x) * 3];
+                    out[0] = c.r, out[1] = c.g, out[2] = c.b;
+                }
+        };
+        if (move.held_first) {
+            press(true);
+            for (int i = 0; i < 20; ++i) game.update(kFrameUs);
+            fire(true);
+        } else {
+            set_pose(w, game.animations(), 1, 4);
+            fire(true);
+            for (int i = 0; i < 20; ++i) game.update(kFrameUs);
+            press(true);
+        }
+        int before = game.shots_fired(), last = -1;
+        World::Point at{p->x, p->y, p->z};
+        for (int i = 0; i < kFrames; ++i) {
+            game.update(kFrameUs);
+            if (i % 5 == 0) picture();
+            p = w.get(1);
+            if (std::getenv("MOVING_FIRE_DUMP") && i % 10 == 0)
+                std::printf("    %s frame %d: action %X, direction %d, at %d %d, covered %d\n", option ? "on" : "off", i,
+                            w.npc_word(1, npc::kLastAnim), w.npc_direction(1), p->x, p->y, r.distance);
+            r.distance += std::max(std::abs(p->x - at.x), std::abs(p->y - at.y));
+            at = {p->x, p->y, p->z};
+            if (game.shots_fired() != before) {
+                r.shots += game.shots_fired() - before;
+                before = game.shots_fired();
+                if (last >= 0) r.gap = std::min(r.gap, i - last);
+                last = i;
+                r.action = w.npc_word(1, npc::kLastAnim);
+                if (std::getenv("MOVING_FIRE_DUMP"))
+                    std::printf("    frame %d: shot, action %X, direction %d\n", i, r.action, w.npc_direction(1));
+            }
+        }
+        r.gun = in_combat(w, 1);
+        if (folder) {
+            std::string file = std::string("fire-") + std::to_string(weapon) + "-" + move.name + ".png";
+            std::replace(file.begin(), file.end(), ' ', '-');
+            write_png_rgb(std::filesystem::path(folder) / file, kCols * kW * kZoom, kRows * kH * kZoom, sheet.data());
+        }
+        fire(false);
+        press(false);
+        for (int i = 0; i < 90; ++i) game.update(kFrameUs);
+        r.after = static_cast<std::uint16_t>(game.shots_fired() - before);
+        CHECK(game.machine().faults().empty());
+        return r;
+    };
+    // BA-40, the shotgun (pumped), RP-32 (a big gun's actions), 909 (AutoFirer),
+    // the minigun.
+    static constexpr std::uint16_t kWeapons[] = {0, 0x332, 0x334, 0x38D, minigun::kWeapon};
+    for (int i = 0; i < 5; ++i) {
+        if (only >= 0 && only != i) continue;
+        const std::uint16_t weapon = kWeapons[i];
+        Result standing;
+        for (const Move& move : kMoves) {
+            // The stick's moves load the voxel Silencer, slowly: one weapon.
+            if (move.with == Move::kStick && i != 0) continue;
+            if (move.with == Move::kStick && !std::filesystem::exists(data / "voxels" / "Silencer.svx")) continue;
+            // Every move with the first gun, the main ones with the others.
+            const bool runs = move.flags & kLeftShift;
+            if (i != 0 && (move.with != Move::kKeys || move.key == 0x50 || move.key == 0x4D || move.flags == kLeftAlt) &&
+                move.key != 0x4B)
+                continue;
+            // With the option off only where the game must stay as it was.
+            const bool compare = !move.key || runs;
+            const Result off = compare ? play(move, false, weapon) : Result{}, on = play(move, true, weapon);
+            std::printf("fire on the move, weapon %X, %-19s off: %2d shots, %4d covered; on: %2d shots (%d frames apart "
+                        "at least, action %X), %4d covered, %d after\n",
+                        weapon, move.name, off.shots, off.distance, on.shots, on.gap, on.action, on.distance, on.after);
+            if (!move.key) {
+                standing = on;
+                CHECK(on.shots == off.shots && on.gap == off.gap && on.shots > 0);
+                continue;
+            }
+            if (runs) {
+                CHECK(on.shots == 0 && on.distance * 10 >= off.distance * 9);
+                continue;
+            }
+            // Nearly as many as standing, the minigun's barrels winding up meanwhile.
+            CHECK(on.shots + (weapon == minigun::kWeapon ? 8 : 1) >= standing.shots * 9 / 10);
+            CHECK(on.gap + 2 >= standing.gap);  // no faster (the keys repeat at 45 Hz, the mouse every frame),
+            CHECK(on.distance > 200);           // without stopping (the armed advance is slower than the walk)
+            CHECK(on.gun);
+            CHECK(on.after <= std::max<int>(1, standing.after));  // the key let go, it stops (the burst ends)
+        }
+    }
+}
+
+// FIRE ON THE MOVE: No Regret's crouched steps fire (with its data), and the
+// rail gun fires as he walks, not as he runs.
+void test_fire_on_move_others(const std::filesystem::path& data) {
+    const std::filesystem::path root = std::filesystem::path(CRUSADER_LANGUAGES_DIR).parent_path();
+    set_no_regret_dirs({root / "noregret", root / "isos"});
+    Game game(data, test_saves(data));
+    set_no_regret_dirs({});
+    GameConfig config = game.config();
+    config.fire_on_move = config.crouched_steps = true;
+    config.advanced_ai = config.analogue_movement = config.directional_aim = config.toggle_run = false;
+    game.set_config(config);
+    game.load_save(1);
+    settle(game);
+    World& w = game.world();
+    Item* gun = w.get(w.active_weapon(1));
+    CHECK(gun != nullptr);
+    if (!gun) return;
+    const Item* p = w.get(1);
+    const World::Point start{p->x, p->y, p->z};
+    // `key` held with the fire key: the shots, and those in another action than `wanted`.
+    const auto hold = [&](std::uint8_t key, std::uint16_t flags, std::uint16_t wanted, int frames) {
+        int shots = 0, others = 0;
+        game.key(key, true, true, flags);
+        for (int i = 0; i < 20; ++i) game.update(kFrameUs);
+        game.key(0x39, false, true, flags, ' ');
+        for (int i = 0; i < frames; ++i) {
+            const int before = game.shots_fired();
+            game.update(kFrameUs);
+            if (game.shots_fired() == before) continue;
+            shots += game.shots_fired() - before;
+            others += last_action(game) != wanted;
+        }
+        game.key(0x39, false, false, flags, ' ');
+        game.key(key, true, false, 0);
+        settle(game);
+        w.move_item(1, start.x, start.y, start.z);
+        return std::pair<int, int>{shots, others};
+    };
+    w.npc_record(1)[npc::kDirection] = 4;
+    if (no_regret_available()) {
+        gun->quality = 200;
+        do_anim(game.kernel(), w, game.animations(), 1, 0x28, kDirCurrent);
+        settle(game);
+        // The way he steps furthest.
+        int best = -1, way = 0;
+        for (int d = 0; d < 16; d += 2) {
+            World::Point at = start;
+            int n = 0;
+            for (; n < 12; ++n) {
+                const ActionTest t = test_action(w, game.animations(), 1, NoRegretMoves::kStepLeft, d, at);
+                if (!t.ok) break;
+                at = t.end;
+            }
+            if (n > best) best = n, way = d;
+        }
+        w.npc_record(1)[npc::kDirection] = static_cast<std::uint8_t>(way);
+        const auto [shots, others] = hold(0x4B, kLeftAlt | kAlt, NoRegretMoves::kStepLeft, 120);
+        std::printf("fire on the move, crouched steps: %d shots, %d outside the steps\n", shots, others);
+        CHECK(shots >= 4 && others == 0);
+        do_anim(game.kernel(), w, game.animations(), 1, 0x29, kDirCurrent);
+        settle(game);
+    }
+    gun->shape = railgun::kWeapon;
+    const std::uint16_t advance = remap_action(w, 1, 0x24);
+    w.npc_record(1)[npc::kDirection] = 4;
+    w.set_npc_word(1, 0x57, 5000);
+    const auto walking = hold(0x48, kLeftAlt | kAlt, advance, 150);
+    w.set_npc_word(1, 0x57, 5000);
+    w.npc_record(1)[npc::kDirection] = 4;
+    game.key(0x2A, false, true, kLeftShift);
+    const auto running = hold(0x48, kLeftShift, 0, 150);
+    game.key(0x2A, false, false, 0);
+    std::printf("fire on the move, rail gun: %d shots walking (%d outside the advance), %d running\n", walking.first,
+                walking.second, running.first);
+    CHECK(walking.first >= 1 && walking.second == 0 && running.first == 0);
     CHECK(game.machine().faults().empty());
 }
 
@@ -12522,6 +12796,11 @@ int run_tests(int argc, char** argv) {
         test_jump_down_ends_standing(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--fire-on-move") {
+        test_fire_on_move(data, argc > 3 ? std::atoi(argv[3]) : -1);
+        if (argc <= 3 || std::atoi(argv[3]) == 0) test_fire_on_move_others(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--precise-aim") {
         test_aiming(data);
         test_precise_aim(data);
@@ -12759,6 +13038,8 @@ int run_tests(int argc, char** argv) {
     test_stick_aim_floor_below(data);
     test_laser_after_advance(data);
     test_aim_stick_flick_while_busy(data);
+    test_fire_on_move(data);
+    test_fire_on_move_others(data);
     for (bool voxel : {false, true}) test_laser_follows_gun(data, voxel);
     test_crosshair_shot_height(data);
     test_player_combat_flag(data);

@@ -11,6 +11,7 @@
 #include "engine/world/gravity.hpp"
 #include "engine/world/item_damage.hpp"
 #include "engine/world/item_selection.hpp"
+#include "engine/world/moving_fire.hpp"
 #include "engine/world/no_regret_moves.hpp"
 #include "engine/world/render.hpp"
 #include "engine/usecode/item_intrinsics.hpp"
@@ -131,7 +132,7 @@ std::uint16_t fit_start(Kernel& kernel, World& world, const AnimDat& anims, ObjI
     if (!a) return action;
     // Analogue strides sweep the requested path frame by frame. The native
     // eight-way pretest would otherwise shunt the player sideways from it.
-    if (actor == 1 && world.state.controlled_npc == 1 && world.player_steering() && forward_locomotion(action))
+    if (actor == 1 && world.state.controlled_npc == 1 && world.player_steering() && steers(world, action))
         return action;
     const World::Point start{item->x, item->y, item->z};
     const auto offset = [&](int d, int distance) {
@@ -457,7 +458,7 @@ bool ActorAnimProcess::step(bool skip_frames, bool& skipped_frames) {
     else if (delta_z < -128) delta_z += 256;
     const int d = distance * 2;
     int dx = kDirectionDx[move_dir] * d, dy = kDirectionDy[move_dir] * d;
-    const bool live_walk = owner() == 1 && world_.state.controlled_npc == 1 && forward_locomotion(action_) &&
+    const bool live_walk = owner() == 1 && world_.state.controlled_npc == 1 && steers(world_, action_) &&
                            world_.player_steering().has_value();
     auto* steer = in_place_ ? nullptr : steering_ ? &*steering_ : live_walk ? &*world_.player_steering() : nullptr;
     float requested_x = 0, requested_y = 0;

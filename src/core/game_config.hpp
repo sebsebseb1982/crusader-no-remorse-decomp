@@ -89,6 +89,10 @@ public:
     // aside between two bursts, and fall back when wounded
     // (engine/world/hunt.hpp, enemy_moves.hpp).
     bool advanced_ai = false;
+    // Port addition, written only when set: "fireonmove", the player fires
+    // while he walks or steps aside, not running, instead of only standing
+    // or kneeling still (engine/world/moving_fire.hpp).
+    bool fire_on_move = false;
     // Port addition, written when switched off: "nativeresolution", the view
     // takes the whole screen (more scenery around the camera) instead of the
     // original 640 x 480.

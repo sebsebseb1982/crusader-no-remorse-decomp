@@ -55,6 +55,9 @@
 // (aim_mode.hpp). Actions of the controlled NPC that leave the aiming mode
 // also reset the fire state (reset_fire, 1138:2F9F).
 //
+// Port addition: with FIRE ON THE MOVE, the shots also go off during his moves
+// (moving_fire.hpp).
+//
 // Not reproduced: whether the controller's sleep also delays its timer
 // messages (assumed: no timer message while asleep). The AutoFirer that
 // 2F9F ends is in auto_firer.hpp.
@@ -99,7 +102,9 @@ private:
     bool keypad_command(const GameKeyEvent& e);
     bool fire(bool explicit_call);
     void use_round(ObjId npc);
-    void reload(ObjId npc);
+    // `moving` (port addition): without its action, he goes on walking.
+    void reload(ObjId npc, bool moving);
+    bool shot_action_under_way() const;  // port addition (moving_fire.hpp)
     // A sound restarted on the NPC's voice (I_playSFXCru 0x045); 0: none.
     void play_at(ObjId npc, int sfx);
     void sleep_ticks(std::uint32_t ticks);
@@ -123,6 +128,9 @@ private:
     bool woke_ = false;
     std::uint32_t last_wake_ = 0;
     bool asleep_ = false;
+    // Port addition (moving_fire.hpp): the next shot's earliest tick, as long
+    // after the last as the shot action plays.
+    std::uint32_t next_shot_at_ = 0;
 };
 
 }  // namespace crusader

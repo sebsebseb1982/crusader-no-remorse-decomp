@@ -7,6 +7,7 @@
 #include "engine/world/gravity.hpp"
 #include "engine/world/item_selection.hpp"
 #include "engine/world/minigun.hpp"
+#include "engine/world/moving_fire.hpp"
 #include "engine/world/railgun.hpp"
 
 #include <cstdlib>
@@ -225,9 +226,11 @@ void WorldMouse::right(const MouseInput& e) {
     if (player_held()) return;
     if (e.type == MouseInput::kPress) {
         walking_ = true;
-        if (stance_not_moving(world_, npc) && (e.buttons & 3) != 0) {
+        // Port addition (moving_fire.hpp): firing, he walks with his gun out.
+        const bool armed = walks_armed(kernel_, world_);
+        if (stance_not_moving(world_, npc) && (e.buttons & 3) != 0 && !(armed && !kneeling(world_, npc))) {
             if (kneeling(world_, npc)) do_anim(kernel_, world_, anims_, npc, kActionStandUp, kDirCurrent, 0);
-            do_anim(kernel_, world_, anims_, npc, kActionHolster, kDirCurrent, 1);
+            if (!armed) do_anim(kernel_, world_, anims_, npc, kActionHolster, kDirCurrent, 1);
         }
         // The original then compares the NPC's direction with itself and
         // turns it when they differ: never.
@@ -252,7 +255,10 @@ void WorldMouse::idle() {
     const ObjId npc = world_.state.controlled_npc;
     if (walking_ && !actor_busy(kernel_, npc) &&
         turn_to(kernel_, world_, anims_, npc, world_.npc_direction(npc), false, false) == 0) {
-        send_arrow(kKeyUp, true, stance_not_moving(world_, npc) ? kLeftAlt : keyboard_.flags());
+        // Port addition (moving_fire.hpp): advancing with his gun out since he
+        // fired, he goes back to a walk by himself, and may run.
+        const bool advancing = world_.fire_on_move() && npc == 1 && armed_advance(world_.npc_word(npc, npc::kLastAnim));
+        send_arrow(kKeyUp, true, stance_not_moving(world_, npc) && !advancing ? kLeftAlt : keyboard_.flags());
     }
     if (firing_) send_fire(true);
 }
@@ -277,7 +283,13 @@ void WorldMouse::send_fire(bool pressed) {
     // action nearly all the time they fire: its release, dropped here, would
     // leave them firing for good. The rail gun's charge (railgun.hpp) goes by
     // the same flag.
-    if (actor_busy(kernel_, npc) && (pressed || !(holds_minigun(world_, npc) || holds_railgun(world_, npc)))) return;
+    // With FIRE ON THE MOVE (moving_fire.hpp), the moves fire too, and a release
+    // always counts.
+    const ActorAnimProcess* anim = world_.fire_on_move() && npc == 1 ? current_anim(kernel_, npc) : nullptr;
+    const bool moving = anim && (!pressed || fires_moving(kernel_, world_) || armed_move(anim->action()) != 0);
+    if (actor_busy(kernel_, npc) && !moving &&
+        (pressed || !(holds_minigun(world_, npc) || holds_railgun(world_, npc))))
+        return;
     GameKeyEvent k;
     k.ascii = ' ';
     k.scancode = kKeySpace;

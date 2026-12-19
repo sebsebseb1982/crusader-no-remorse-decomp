@@ -128,6 +128,7 @@ add_library(crusader_engine
   src/engine/world/gun_model.cpp
   src/engine/world/held_gun.cpp
   src/engine/world/minigun.cpp
+  src/engine/world/moving_fire.cpp
   src/engine/world/railgun.cpp
   src/engine/world/rail_beam.cpp
   src/engine/world/laser_sight.cpp

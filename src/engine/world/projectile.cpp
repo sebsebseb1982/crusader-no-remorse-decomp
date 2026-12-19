@@ -8,6 +8,7 @@
 #include "engine/world/aim_mode.hpp"
 #include "engine/world/attack.hpp"
 #include "engine/world/item_damage.hpp"
+#include "engine/world/moving_fire.hpp"
 #include "engine/world/sprite_process.hpp"
 #include "engine/world/pathfind.hpp"
 #include "engine/world/collision.hpp"
@@ -301,10 +302,16 @@ Pid fire_weapon(Kernel& kernel, World& world, const AnimDat& anims, ObjId shoote
     // A shot of the controlled NPC enters the aiming mode; without a target,
     // it then flies towards the crosshair (SPRITE_1140_0e88), with spread, at
     // the muzzle's height (param_4 already holds the shooter's z + dz).
-    if (shooter == world.state.controlled_npc && !world.state.aim.active) enter_aim_mode(kernel, world, anims);
-    const auto crosshair = target_item == 0 && shooter == world.state.controlled_npc && world.state.aim.active
-                               ? crosshair_aim(world, origin.z)
-                               : std::nullopt;
+    // Port addition (moving_fire.hpp): not stepping aside, which keeps it off.
+    const bool no_aiming = fires_without_aiming(world, shooter);
+    if (shooter == world.state.controlled_npc && !world.state.aim.active && !no_aiming)
+        enter_aim_mode(kernel, world, anims);
+    auto crosshair = target_item == 0 && shooter == world.state.controlled_npc && world.state.aim.active
+                         ? crosshair_aim(world, origin.z)
+                         : std::nullopt;
+    // Port addition: without a target, where the right stick aims during that
+    // step, when he faces about that way.
+    if (no_aiming && target_item == 0 && !crosshair) crosshair = moving_aim(world, origin, dir);
     // A target is aimed with spread (SPRITE_1140_09c9 with 1), a shot
     // straight ahead when aiming is asked (SPRITE_1140_0e01): both need `aim`.
     const bool spread_shot = (aim || crosshair) && !ft->no_spread();

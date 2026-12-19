@@ -274,6 +274,11 @@ void test_enhancements_pages() {
     CHECK(config.advanced_ai);
     choose(screen, Entry::AdvancedAi);
     CHECK(!config.advanced_ai);
+    CHECK(!config.fire_on_move);
+    choose(screen, Entry::FireOnMove);
+    CHECK(config.fire_on_move && !config.advanced_ai);
+    choose(screen, Entry::FireOnMove);
+    CHECK(!config.fire_on_move);
     // Without its library the option still switches on: the game then
     // generates the library (game/voxel_generator.hpp).
     choose(screen, Entry::VoxelSilencer);

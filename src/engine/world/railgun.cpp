@@ -13,6 +13,7 @@
 #include "engine/world/combat_control.hpp"
 #include "engine/world/projectile.hpp"
 #include "engine/world/sprite_process.hpp"
+#include "engine/world/moving_fire.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -348,7 +349,8 @@ RailShot fire_railgun(Kernel& kernel, World& world, const AnimDat& anims, ObjId 
     const AnimAction* action = anims.action(self->shape, shot_action(world, shooter));
     const ObjId target =
         controlled ? find_target(world, shooter, dir, action && action->sixteen_directions(), &anims) : ObjId{0};
-    if (controlled && !world.state.aim.active) enter_aim_mode(kernel, world, anims);
+    const bool no_aiming = fires_without_aiming(world, shooter);  // port addition (moving_fire.hpp)
+    if (controlled && !world.state.aim.active && !no_aiming) enter_aim_mode(kernel, world, anims);
     World::Point to{from.x + kDirectionDx[dir] * 0x100, from.y + kDirectionDy[dir] * 0x100, from.z};
     if (const Item* aimed = target ? world.get(target) : nullptr) {
         to = aim_point(world, shooter, target);
@@ -357,6 +359,8 @@ RailShot fire_railgun(Kernel& kernel, World& world, const AnimDat& anims, ObjId 
         if (from.z >= low + 4 && from.z <= high - 4) to.z = from.z;
     } else if (controlled && world.state.aim.active) {
         if (const auto cross = crosshair_aim(world, from.z)) to = {cross->x, cross->y, from.z};
+    } else if (no_aiming) {
+        if (const auto there = moving_aim(world, from, dir)) to = *there;
     }
     double vx = to.x - from.x, vy = to.y - from.y, vz = to.z - from.z;
     if (std::max(std::abs(vx), std::abs(vy)) < 8) vx = kDirectionDx[dir], vy = kDirectionDy[dir], vz = 0;
@@ -451,8 +455,8 @@ void RailCharger::tick() {
         audio->voices.set_volume(voice_, SoundSources::volume_for(world_, 1));
     if (charge_ < railgun::kChargeTicks) return;
     // Charged: a controller's trigger part of the way holds the shot, and so
-    // does a move under way.
-    if (!world_.state.fire_partial && !actor_busy(kernel(), npc)) {
+    // does a move under way, but one he fires during (moving_fire.hpp).
+    if (!world_.state.fire_partial && !running_armed(world_) && (!actor_busy(kernel(), npc) || fires_moving(kernel(), world_))) {
         shoot(npc);
     } else if (!humming_ && sounds_) {
         voice(sounds_->hum(), true);
@@ -478,7 +482,7 @@ void RailCharger::shoot(ObjId npc) {
     // The recoil: his shot action, whose own firing frame fires nothing
     // (Game::fire_frame).
     const bool kneeling = (world_.npc_record(npc)[npc::kFlags13] & 0x04) != 0;
-    do_anim(kernel(), world_, anims_, npc, kneeling ? 0x2A : 8, kDirCurrent);
+    if (!actor_busy(kernel(), npc)) do_anim(kernel(), world_, anims_, npc, kneeling ? 0x2A : 8, kDirCurrent);
     fire_(npc, frame->muzzle_a, frame->muzzle_b, frame->muzzle_z);
     wake_npcs_on_screen(kernel(), world_, anims_);
 }

@@ -36,6 +36,7 @@ The changes fall into four groups:
 9. [Toggle run](#9-toggle-run)
    - [9b. Original game bug fixes](#9b-original-game-bug-fixes)
    - [9c. Advanced AI](#9c-advanced-ai)
+   - [9d. Fire on the move](#9d-fire-on-the-move)
 10. [Keypad navigation with arrows or gamepad](#10-keypad-navigation-with-arrows-or-gamepad)
    - [10b. Loot from remains (cheat)](#10b-loot-from-remains-cheat)
    - [10c. MG-6 minigun](#10c-mg-6-minigun)
@@ -123,6 +124,7 @@ The original has nothing like it. This screen gathers every option the port adds
 |---|---|---|
 | AUTOSAVE / SAUVEGARDE AUTO | Toggles the autosave | `autosave` |
 | ADVANCED AI / IA AVANCEE | Enemies spot the player at once, look for where a shot came from, find their way to him, hunt him where they last saw him, take cover, step aside and kneel between two bursts, fall back when wounded and work as a group (section 9c); off by default | `advancedai` |
+| FIRE ON THE MOVE / TIR EN MOUVEMENT | The Silencer fires while he walks: advancing, retreating, stepping aside; not running (section 9d); off by default | `fireonmove` |
 | ORIGINAL BUG FIXES / CORRECTIFS BUGS | Corrects bugs of the original game that can block a mission | `fixoriginalbugs` |
 | LANGUAGE / LANGUE | Cycles the language: AUTO → each folder of `languages` → AUTO; a language's game files need a restart (section 8b) | `language` |
 | UPDATES / MISES A JOUR | The main menu's notice of a newer version of the port (section 12c) | `checkupdates` |
@@ -907,6 +909,22 @@ Several enemies after the player fight as a group:
 - The actions are numbered `0xE0` to `0xE6`, which no shape of `ANIM.DAT` uses, and the pictures come after the last frame of each shape: nothing of the original plays them. A save shows an enemy caught in one of these moves in its combat stance, so that it still opens in the original.
 
 Unchanged: the line of fire an enemy needs to see the player, how it shoots, the guards told to stay put (activities 9 and 11), the timed fights (12), the turrets, and everything when the option is off. Like the original's, the hunt stays in the active area around the view.
+
+---
+
+## 9d. Fire on the move
+
+**Option:** FIRE ON THE MOVE (`fireonmove`, off by default)
+**Files:** `src/engine/world/moving_fire.*`, `src/engine/world/combat_control.cpp`, `src/engine/world/avatar_mover.cpp`, `src/engine/world/world_mouse.cpp`
+
+In the original a shot is an animation of its own: the Silencer fires standing or kneeling still, and the fire key does nothing while he moves. Held during a walk, it even breaks the walk up (he draws, walks, draws...). With this option the shot goes off without that animation, and his stride goes on.
+
+- **He fires** during the armed advance, the retreat, the side steps and the crouched steps of No Regret. With the keyboard, the mouse and the controller, every weapon, the minigun and the rail gun included.
+- **Walking with the gun put away**, the fire key takes it out at once: the walk becomes the game's armed advance (action `0x24`), which is about half as fast. A second after the key was last down, he puts the gun away and walks on.
+- **Standing and firing**, a move starts as soon as the shot has gone, instead of at the end of its animation.
+- **Running, he does not fire**, nor rolling, jumping or falling. The minigun and the rail gun, which fire by themselves once started, wait too until he stops running.
+- The rate of fire, the bursts, the rounds, the accuracy, the shotgun's pump and the reloads are those he has standing: the shot's, pump's or reload's animation does not play, but its time goes by.
+- The target is chosen as for any shot. During a side step, which keeps the aiming mode off as in the original, a shot without a target goes where the right stick aims, or straight on.
 
 ---
 

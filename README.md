@@ -39,6 +39,7 @@ This repository contains **no game files**: you need your own copy of the origin
   - Voxel Silencer (Game page) renders the Silencer as a 3D voxel model that turns smoothly. The game builds the model from your copy of the game the first time you switch the option on, in under a minute, with a progress bar. See [Voxel Silencer](docs/VOXEL_SILENCER.md).
   - Analogue Movement (Controls page) lets the Silencer move and aim at any angle. Use it with Voxel Silencer for continuous movement and turning. See [why analogue movement also needs wall sliding and spider-bomb input handling](docs/VOXEL_SILENCER.md#why-analogue-movement-changes-collision-and-spider-bomb-input).
   - Advanced AI (Game page, off by default): enemies spot you as soon as you are in their line of fire on screen, go and look where a shot came from, find their way to you, hunt you where they last saw you, take cover (at once when you are far), step aside and kneel behind crates between two bursts, fall back when wounded, and work as a group: they raise the alarm and come at you from several sides (`advancedai=true` in `CRUSADER.CFG`). See [enhancements.md](enhancements.md#9c-advanced-ai)
+  - Fire on the move (Game page, off by default): the Silencer fires while he walks, forwards, backwards or sideways, with every weapon, instead of only standing still. He does not fire running.
 - Fullscreen toggle: press **Alt+Enter** at any time to switch between windowed and fullscreen. The game starts the next time in the mode you left it in.
 
 ## No Regret moves (front roll, crouched steps)

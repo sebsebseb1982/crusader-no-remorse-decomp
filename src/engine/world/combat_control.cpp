@@ -10,6 +10,7 @@
 #include "engine/world/attack.hpp"
 #include "engine/world/auto_firer.hpp"
 #include "engine/world/minigun.hpp"
+#include "engine/world/moving_fire.hpp"
 #include "engine/world/railgun.hpp"
 #include "engine/world/player_commands.hpp"
 
@@ -102,7 +103,7 @@ void CombatControl::play_at(ObjId npc, int sfx) {
 }
 
 // @orig 10F0:3BA3
-void CombatControl::reload(ObjId npc) {
+void CombatControl::reload(ObjId npc, bool moving) {
     if (rounds(world_, npc) != 0) return;
     Item* weapon = world_.get(world_.active_weapon(npc));
     if (!weapon) return;
@@ -114,7 +115,7 @@ void CombatControl::reload(ObjId npc) {
     clip->quality = static_cast<std::uint16_t>(clip->quality - 1);
     if (clip->quality == 0) world_.destroy(clip->id);
     play_at(npc, dtable::weapon(weapon->shape).reload_sfx());
-    if (npc == 1 && !kneeling(world_, npc)) do_anim(kernel(), world_, anims_, npc, kActionReload, kDirCurrent, 10000, true);
+    if (npc == 1 && !moving && !kneeling(world_, npc)) do_anim(kernel(), world_, anims_, npc, kActionReload, kDirCurrent, 10000, true);
 }
 
 void CombatControl::sleep_ticks(std::uint32_t ticks) {
@@ -131,14 +132,27 @@ void CombatControl::handle_key(const GameKeyEvent& e) {
     const ObjId npc = world_.state.controlled_npc;
     if (npc == 0 || world_.is_dead(npc)) return;
     if (npc == 1 && world_.state.avatar_in_stasis) return;  // DS:7E10
+    // Port addition (moving_fire.hpp): firing, he walks with his gun out.
+    if (is_fire_key(e) && e.pressed && !on_map_40(world_, npc)) arm_walk(kernel(), world_);
     if (firing_ && is_fire_key(e) && e.pressed) return;
     const bool used = mover_.handle_key(e);
     if (!used && e.pressed) {
         if (keypad_command(e)) return;
         if (!is_fire_key(e) || on_map_40(world_, npc)) return;
         if (e.count == 1) shot_since_press_ = false;
-        if (actor_busy(kernel(), npc)) return;
-        if (in_combat_stance(world_, npc)) fire(true);
+        // Port addition (moving_fire.hpp): a walk with the gun put away goes
+        // on with it out, then the moves fire.
+        if (walks_armed(kernel(), world_)) {
+            const ActorAnimProcess* anim = current_anim(kernel(), npc);
+            if (const std::uint16_t armed = anim ? armed_move(anim->action()) : 0) {
+                do_anim(kernel(), world_, anims_, npc, armed, kDirCurrent, 10000, true);
+                wanted_ = world_.state.fire_held = true;
+                return;
+            }
+        }
+        const bool moving = fires_moving(kernel(), world_, mover_.moving_key_down());
+        if (actor_busy(kernel(), npc) && !moving) return;
+        if (moving || in_combat_stance(world_, npc)) fire(true);
         else do_anim(kernel(), world_, anims_, npc, kActionRaise, kDirCurrent);
         return;
     }
@@ -178,7 +192,14 @@ bool CombatControl::fire(bool explicit_call) {
     const ObjId weapon_id = world_.active_weapon(npc);
     world_.state.fire_held = explicit_call;  // DS:28CD, read by the firing frame (AutoFirer)
     if (burst_left_ != 0 && !single_) return false;
-    if (actor_busy(kernel(), npc) && explicit_call) return false;
+    // Port addition (moving_fire.hpp): a shot in the middle of a move, at the
+    // rate he fires standing.
+    const bool moving = fires_moving(kernel(), world_, mover_.moving_key_down());
+    const bool too_soon = world_.fire_on_move() && npc == 1 && kernel().ticks() < next_shot_at_;
+    if (too_soon && explicit_call) return false;
+    if (world_.fire_on_move() && npc == 1 && !explicit_call && !shot_action_under_way())
+        stop_auto_firer(kernel(), world_);  // no firing frame would end it
+    if (actor_busy(kernel(), npc) && explicit_call && !moving) return false;
 
     bool fired = false;
     const Item* weapon = world_.get(weapon_id);
@@ -189,7 +210,7 @@ bool CombatControl::fire(bool explicit_call) {
         wanted_ = explicit_call;
         return false;
     }
-    if (wanted_ && (explicit_call || !shot_since_press_) && weapon) {
+    if (wanted_ && (explicit_call || !shot_since_press_) && weapon && !too_soon) {
         if (npc == 1 && rounds(world_, npc) == 0) {
             if (find_equipped(world_, dtable::ammo_shape(weapon->shape))) {
                 wanted_ = firing_ = false;  // CRUSADER_1138_2fd4
@@ -197,7 +218,8 @@ bool CombatControl::fire(bool explicit_call) {
                 burst_left_ = 0;
                 timer_on_ = false;
                 if (weapon->shape == kShotgun) cocked_ = true;
-                reload(npc);
+                reload(npc, moving);
+                if (moving) next_shot_at_ = kernel().ticks() + action_ticks(world_, anims_, npc, kActionReload);
                 firing_ = true;
                 sleep_ticks(kReloadWait);
             } else {
@@ -208,17 +230,23 @@ bool CombatControl::fire(bool explicit_call) {
             }
         } else if (npc == 1 && !kneeling(world_, npc) && weapon->shape == kShotgun && !cocked_) {
             play_at(npc, dtable::weapon(weapon->shape).reload_sfx());
-            do_anim(kernel(), world_, anims_, npc, kActionReload, kDirCurrent, 10000, true);
+            if (moving) next_shot_at_ = kernel().ticks() + action_ticks(world_, anims_, npc, kActionReload);
+            else do_anim(kernel(), world_, anims_, npc, kActionReload, kDirCurrent, 10000, true);
             cocked_ = true;
         } else {
             if (weapon->shape == kShotgun) cocked_ = false;
             shot_since_press_ = true;
             const auto& rec = dtable::weapon(weapon->shape);
             const std::uint16_t action = kneeling(world_, npc) ? kActionKneelShoot : kActionShoot;
-            if (do_anim(kernel(), world_, anims_, npc, action, kDirCurrent) != 0) {
+            const AnimFrame* muzzle = moving ? firing_frame(world_, anims_) : nullptr;
+            if (moving ? muzzle != nullptr : do_anim(kernel(), world_, anims_, npc, action, kDirCurrent) != 0) {
+                if (world_.fire_on_move()) next_shot_at_ = kernel().ticks() + action_ticks(world_, anims_, npc, action);
                 // Port addition: the minigun's rounds go with its bullets
                 // (MinigunFirer), not with the shot actions.
                 if (npc == 1 && weapon->shape != minigun::kWeapon) use_round(npc);
+                if (muzzle && world_.hooks().fire_weapon)
+                    world_.hooks().fire_weapon(npc, muzzle->muzzle_a, muzzle->muzzle_b, muzzle->muzzle_z,
+                                               world_.npc_direction(npc));
                 // CRUSADER_1138_2d72 / 2daf: the NPCs on screen wake up, at
                 // most once every 240 ticks.
                 if (!woke_ || kernel().ticks() - last_wake_ >= 240) {
@@ -247,6 +275,14 @@ bool CombatControl::fire(bool explicit_call) {
         wanted_ = explicit_call;
     }
     return fired;
+}
+
+// @orig none: port addition (fire on the move)
+bool CombatControl::shot_action_under_way() const {
+    const ObjId npc = world_.state.controlled_npc;
+    const ActorAnimProcess* anim = current_anim(kernel(), npc);
+    return anim && (anim->action() == remap_action(world_, npc, kActionShoot) ||
+                    anim->action() == remap_action(world_, npc, kActionKneelShoot));
 }
 
 // @orig 1138:2F9F

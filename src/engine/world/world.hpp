@@ -163,6 +163,9 @@ struct GameState {
     // the minigun's barrels turn, it fires once the trigger is pressed to the
     // end; the rail gun charges and keeps its charge until then.
     bool fire_partial = false;
+    // Port addition (moving_fire.hpp): until this kernel tick the player walks
+    // with his gun out (walks_armed), the fire key pressed a moment ago.
+    std::uint32_t armed_walk_until = 0;
     // Its barrels' heat (0 .. minigun::kMaxHeat) at the kernel's tick
     // minigun_heat_at; it cools from there (minigun::heat_at).
     int minigun_heat = 0;
@@ -725,6 +728,10 @@ public:
     // find their way and hunt what they saw (hunt.hpp), in the whole view.
     void set_advanced_ai(bool on) { advanced_ai_ = on; }
     bool advanced_ai() const { return advanced_ai_; }
+    // Port addition ("tir en mouvement" in the enhancements window): the
+    // player fires while he walks or steps aside (moving_fire.hpp).
+    void set_fire_on_move(bool on) { fire_on_move_ = on; }
+    bool fire_on_move() const { return fire_on_move_; }
     // @orig none: analogue movement option
     void set_free_player_movement(bool enabled) { free_player_movement_ = enabled; }
     // @orig none: analogue movement option
@@ -964,6 +971,7 @@ private:
     bool follow_player_ = false;
     bool precise_aim_ = false;
     bool advanced_ai_ = false;
+    bool fire_on_move_ = false;
     bool free_player_movement_ = false;
     std::optional<PlayerSteering> player_steering_;
     std::optional<float> player_action_heading_;

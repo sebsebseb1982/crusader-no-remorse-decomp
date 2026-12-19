@@ -15,6 +15,7 @@
 #include "engine/world/cheats.hpp"
 #include "engine/world/auto_firer.hpp"
 #include "engine/world/minigun.hpp"
+#include "engine/world/moving_fire.hpp"
 #include "engine/world/gravity.hpp"
 #include "core/data_info.hpp"
 #include "core/dtable.hpp"
@@ -917,15 +918,20 @@ bool Game::prepare_player_locomotion(const GameKeyEvent& event) {
     if (!event.pressed) return false;
 
     const bool armed = world_->get(world_->active_weapon(1));
+    // Port addition (moving_fire.hpp): firing, he walks with his gun out; a
+    // second later he puts it away as he walks, without stopping.
+    const bool shift = event.flags & (kLeftShift | kRightShift);
+    const bool runs = (event.flags & kCapsLock) ? !shift : shift;
+    const bool keeps_gun = (!runs && walks_armed(*kernel_, *world_)) || (world_->fire_on_move() && armed_advance(action));
     if (world_->npc_record(1)[npc::kFlags13] & 0x04) {
         if (anim) return true;
         if (!do_anim(*kernel_, *world_, anims_, 1, rise, kDirCurrent)) return false;
         // The last rise frame is an upright firing pose. Use the correct
         // holster from that pose before the held movement key repeats.
-        if (armed) do_anim(*kernel_, *world_, anims_, 1, holster, kDirCurrent, 1);
+        if (armed && !keeps_gun) do_anim(*kernel_, *world_, anims_, 1, holster, kDirCurrent, 1);
         return true;
     }
-    if (armed && (aim_action(action) || turn_action(action)) &&
+    if (armed && !keeps_gun && (aim_action(action) || turn_action(action)) &&
         (in_combat(*world_, 1) || weapon_drawn(*world_, 1))) {
         return anim || do_anim(*kernel_, *world_, anims_, 1, holster, kDirCurrent) != 0;
     }
@@ -1589,6 +1595,7 @@ void Game::update(std::uint32_t elapsed_us) {
         world_->set_follow_player(played.follow_player);
         world_->set_precise_aim(played.precise_aim);
         world_->set_advanced_ai(played.advanced_ai);
+        world_->set_fire_on_move(played.fire_on_move);
         world_->set_remains_loot(played.remains_loot);
         world_->set_minigun(played.minigun);
         // The minigun's barrels stop for a menu or a window (their sounds
@@ -1651,6 +1658,14 @@ void Game::update(std::uint32_t elapsed_us) {
     if (aim_heading || (world_->npc_direction(1) & 15) != relative_direction_) relative_heading_.reset();
     const auto steering = move_stick_heading_ ? move_stick_heading_ : relative_heading_;
     world_->set_player_steering(can_steer ? steering : std::nullopt);
+    // Port addition (moving_fire.hpp): he advances with his gun out the way the
+    // stick pushes, and aims there.
+    if (auto& aim = world_->state.aim; can_steer && steering && aim.active && world_->fire_on_move() &&
+                                       armed_advance(world_->npc_word(1, npc::kLastAnim))) {
+        const double turns = *steering / 16.0 - 0.25;
+        aim.angle = static_cast<int>(std::lround((turns - std::floor(turns)) * 360)) % 360;
+        aim.crosshair_dirty = true;
+    }
     std::optional<float> action_heading;
     if (can_steer) {
         const auto* anim = current_anim(*kernel_, 1);
