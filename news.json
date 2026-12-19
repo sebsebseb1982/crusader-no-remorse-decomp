@@ -2,6 +2,20 @@
   "format": 1,
   "news": [
     {
+      "date": "2026-12-19",
+      "min_version": "1.124.0",
+      "title": {
+        "en": "Smarter enemies",
+        "fr": "Des ennemis plus malins",
+        "de": "Klügere Gegner"
+      },
+      "body": {
+        "en": "New option, off by default: ADVANCED AI (game page). Enemies attack as soon as you are in their line of fire on screen, and come looking where your shots were fired from. Lose them and they search for you, instead of always knowing where you are. Human guards take cover, step aside, kneel behind crates between two bursts and fall back when badly wounded. In a group they raise the alarm, and one goes round you while another fires. Tell me what you think of it: too easy, too hard, anything odd.",
+        "fr": "Nouvelle option, désactivée par défaut : IA AVANCÉE (page jeu). Les ennemis attaquent dès que vous êtes dans leur ligne de mire à l'écran, et viennent voir d'où partent vos tirs. Semez-les et ils vous cherchent, au lieu de toujours savoir où vous êtes. Les gardes humains se mettent à couvert, font des pas de côté, s'agenouillent derrière les caisses entre deux rafales et se replient une fois gravement blessés. En groupe, ils donnent l'alerte, et l'un vous contourne pendant qu'un autre tire. Dites-moi ce que vous en pensez : trop facile, trop dur, un comportement bizarre.",
+        "de": "Neue Option, standardmäßig aus: ERWEITERTE KI (Seite Spiel). Gegner greifen an, sobald ihr auf dem Bildschirm in ihrer Schusslinie steht, und sehen nach, woher eure Schüsse kamen. Hängt ihr sie ab, suchen sie euch, statt immer zu wissen, wo ihr seid. Menschliche Wachen gehen in Deckung, weichen seitlich aus, knien sich zwischen zwei Salven hinter Kisten und ziehen sich schwer verwundet zurück. In der Gruppe schlagen sie Alarm, und einer umgeht euch, während ein anderer schießt. Sagt mir, was ihr davon haltet: zu leicht, zu schwer, seltsames Verhalten."
+      }
+    },
+    {
       "id": "christmas-2026",
       "date": "2026-12-15",
       "expires": "2027-01-01",
