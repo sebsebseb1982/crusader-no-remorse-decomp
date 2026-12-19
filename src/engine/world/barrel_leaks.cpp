@@ -31,6 +31,10 @@ constexpr int kMirrorReach = 120;     // pixels above a pool it may mirror
 constexpr int kHeight = 2;            // a floor this close to a pool's level takes it
 constexpr int kPad = 256;             // largest footpad reach of an anchor
 
+// The game's own burning (0x576) and burnt (0x58F): their frames show their
+// fire, the lighting gives its light (lighting.cpp, is_burning_body).
+bool shows_own_fire(std::uint16_t shape) { return shape == 0x576 || shape == 0x58F; }
+
 // The leaks' own numbers (splitmix32), never the game's generators.
 // @orig none: port-only barrel leaks
 std::uint32_t mix(std::uint32_t v) {
@@ -1706,7 +1710,7 @@ void BarrelLeaks::draw_wall_fire(Surface8& screen, const DrawItem& d, const Wall
 // @orig none: port-only barrel leaks
 void BarrelLeaks::draw_person(Surface8& screen, const DrawItem& d, const Burning& b) {
     const Item& item = *d.item;
-    if (item.shape == 0x576 || item.shape == 0x58F) return;  // the game's own burning and burnt
+    if (shows_own_fire(item.shape)) return;
     const float left = b.until > now_ ? static_cast<float>(b.until - now_) / kAfterBurn : 0.0f;
     const float strength = 0.35f + 0.65f * std::min(1.0f, left * 1.5f);
     body_fire(screen, d, strength, 16 * strength, 1, mix(item.id));
@@ -1842,13 +1846,16 @@ std::vector<PointLight> BarrelLeaks::lights(const World& world) const {
     }
     for (const Burning& b : burning_) {
         const Item* item = world.get(b.id);
-        if (!item) continue;
-        const float flicker = 0.8f + 0.2f * std::sin(t * 0.7f + b.id);
+        if (!item || shows_own_fire(item->shape)) continue;
+        // As strong as their flames (draw_person), in the colour of the game's
+        // own burning man (lighting.cpp).
+        const float left = b.until > now_ ? static_cast<float>(b.until - now_) / kAfterBurn : 0.0f;
+        const float k = 3.4f * (0.35f + 0.65f * std::min(1.0f, left * 1.5f)) * (0.85f + 0.15f * std::sin(t * 0.7f + b.id));
         PointLight l;
         l.pos = {float(world_from_usecode(item->x)) - 16, float(world_from_usecode(item->y)) - 16,
                  (item->z + 24) * kLightZScale};
-        l.color = Vec3{1.0f * flicker, 0.5f * flicker, 0.16f * flicker};
-        l.radius = 300;
+        l.color = Vec3{1.0f * k, 0.42f * k, 0.1f * k};
+        l.radius = 750;
         l.owner = b.id;
         out.push_back(l);
     }

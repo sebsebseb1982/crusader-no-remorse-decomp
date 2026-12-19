@@ -205,6 +205,25 @@ Fixture jet_flame(std::uint16_t shape, std::uint32_t lit_frames) {
     f.glows = true;
     return f;
 }
+// Bodies in flames, drawn so by the game: the burning man (0x576), who runs,
+// falls and burns out. His flames are the palette's fire ramp, 98 (yellow) to
+// 110 (dark red), which the charred body does not use: his light follows the
+// flames of the frame shown and dies with them.
+bool is_burning_body(std::uint16_t shape) { return shape == 0x576; }
+bool is_flame(int c) { return c >= 98 && c <= 110; }
+// Redder than a fixture's fire, or a grey floor lit at 85 % of ambient light
+// hardly turned orange; stronger the brighter the ambient (fixture_boost).
+const Vec3 kBodyFireLight{1.0f, 0.42f, 0.1f};
+constexpr float kBodyFire = 2.5f, kBodyFireReach = 850;
+// Flames (pixels, each by its brightness) that give kBodyFire: those of the
+// running man; the strength goes as their square root, up to kBodyFireMost.
+constexpr float kBodyFlames = 1500, kBodyFireMost = 1.25f;
+// The last dark embers on a burnt body (under this much flame) give none.
+constexpr float kBodyEmbers = 12;
+// Least height of the light over the body's floor (z units): lying, at the
+// flames' own place, it lit little more than the floor under it.
+constexpr float kBodyFireHeight = 20;
+
 constexpr float kArcHalo = 96;
 constexpr float kArcHaloGain = 2.5f;
 // How far in front of its glass a lit machine's light is, how high up its
@@ -910,6 +929,7 @@ void WorldLighting::capture(const World& world, const std::vector<DrawItem>& lis
     lying_.resize(list_.size());
     liquid_.resize(list_.size());
     glows_.resize(list_.size());
+    flames_.resize(list_.size());
     for (std::size_t i = 0; i < list_.size(); ++i) {
         decode(*list_[i].frame);
         const Item& item = *list_[i].item;
@@ -918,6 +938,7 @@ void WorldLighting::capture(const World& world, const std::vector<DrawItem>& lis
         const bool debris = item.id == 0;
         const Fixture* fx = opt.fixture_lights && !item.sprite_only && !debris ? fixture(item.shape, item.frame) : nullptr;
         glows_[i] = fx && fx->glows;
+        flames_[i] = opt.fixture_lights && !item.sprite_only && !debris && is_burning_body(item.shape);
         const ShapeInfo* info = world.shape_info(item.shape);
         actor_[i] = !debris && is_actor(item, info);
         lying_[i] = !actor_[i] && lies_flat(info, list_[i]);
@@ -967,7 +988,7 @@ void WorldLighting::capture(const World& world, const std::vector<DrawItem>& lis
                         emissive_[j] = 1;
                     } else if (!translucent) {
                         owner_[j] = static_cast<std::int32_t>(i);
-                        emissive_[j] = glows_[i] && lum_[c] >= 0.62f;
+                        emissive_[j] = (glows_[i] && lum_[c] >= 0.62f) || (flames_[i] && is_flame(c));
                     }
                 }
             }
@@ -1859,6 +1880,33 @@ void WorldLighting::gather_lights(const World& world, const LightingOptions& opt
                 lights.push_back(light);
                 continue;  // in place of the light of its colour-cycled pixels (the alarms')
             }
+        }
+        if (opt.fixture_lights && is_burning_body(d.item->shape)) {
+            // In the middle of the flames, at the depth of the body's box, as
+            // a fixture's bulb above.
+            float su = 0, sv = 0, fire = 0;
+            for (int y = 0; y < f.h; ++y) {
+                for (int x = 0; x < f.w; ++x) {
+                    const int c = f.color[y * f.w + x];
+                    if (!is_flame(c)) continue;
+                    const float k = lin_[c].x;
+                    su += k * float(d.mirrored ? f.w - 1 - x : x);
+                    sv += k * float(y);
+                    fire += k;
+                }
+            }
+            if (fire <= kBodyEmbers) continue;  // burnt out
+            const float u = float(d.left) + su / fire - float(d.sx), v = float(d.top) + sv / fire - float(d.sy);
+            const float depth = (d.x_left - d.x + d.y_far - d.y) * 0.5f;
+            const float z = std::max(d.z - v + depth / 8, d.z + kBodyFireHeight);
+            const float t = float(ticks_);
+            const float flicker = 0.88f + 0.08f * std::sin(t * 0.9f + d.item->id) +
+                                  0.04f * std::sin(t * 2.3f + d.item->id * 1.3f);
+            const float strength = kBodyFire * fixture_boost(opt.ambient) *
+                                   std::min(std::sqrt((fire - kBodyEmbers) / kBodyFlames), kBodyFireMost) * flicker;
+            lights.push_back({Vec3{d.x + 2 * u + depth * 0.5f, d.y - 2 * u + depth * 0.5f, z * kLightZScale},
+                              kBodyFireLight * strength, kBodyFireReach, d.item->id});
+            continue;
         }
         if (!opt.glow_lights || f.glow_pixels < 6) continue;
         Vec3 sum;

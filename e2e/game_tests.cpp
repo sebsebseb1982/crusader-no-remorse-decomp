@@ -7138,9 +7138,15 @@ void test_barrel_leaks(const std::filesystem::path& data) {
     std::printf("barrel leaks: the Silencer in the fire, %s, hit points %d -> %d\n",
                 leaks.on_fire(1) ? "on fire" : "not on fire", hp, burnt_hp);
     CHECK(leaks.on_fire(1) && burnt_hp < hp);
+    const auto carries_light = [&] {
+        for (const PointLight& l : leaks.lights(w))
+            if (l.owner == 1 && l.color.x > 2 * l.color.y) return true;
+        return false;
+    };
+    CHECK(carries_light());
     w.move_item(1, away.x, away.y, away.z);
     run(BarrelLeaks::kAfterBurn + 5);
-    CHECK(!leaks.on_fire(1));
+    CHECK(!leaks.on_fire(1) && !carries_light());
     run(900);
     CHECK(!leaks.pools().empty() && leaks.pools()[0].burnt);
     CHECK(game.machine().faults().empty() && game.machine().unbound_intrinsic_calls().empty());
@@ -11891,6 +11897,78 @@ void write_shown(Game& game, const std::filesystem::path& path, int width = 640,
     write_png_rgb(path, width, height, rgb.data());
 }
 
+// Port lighting: a man set on fire (shape 0x576) carries an orange light while
+// he runs and falls, which dies with his flames.
+// With BURNING_SHOTS set, pictures are written there (BURNING_AMBIENT: the
+// ambient light, percent; BURNING_SAVE: the saved game to play it in).
+void test_burning_man_light(const std::filesystem::path& data) {
+    Game game(data, test_saves(data));
+    const char* ambient = std::getenv("BURNING_AMBIENT");
+    game.config().lighting = true;
+    game.config().flashlight = false;
+    game.config().ambient_light = ambient ? std::atoi(ambient) : 85;
+    const char* save = std::getenv("BURNING_SAVE");
+    if (save) game.load_save_file(save);
+    else game.load_save(13);
+    settle(game);
+    World& w = game.world();
+    // Any man, put in front of the Silencer.
+    ObjId man = 0;
+    for (ObjId id = 2; id < 256 && !man; ++id) {
+        const Item* it = w.get(id);
+        if (it && !it->off_map && !w.is_dead(id) && (it->z & 0xFF) != 254 && w.npc_hp(id) > 0 &&
+            takes_full_bullet_damage(it->shape) && game.animations().action(it->shape, 0x12))
+            man = id;
+    }
+    CHECK(man != 0);
+    if (!man) return;
+    const Item* player = w.get(1);
+    const int dir = w.npc_direction(1) & 0xE;
+    w.move_item(man, player->x + kDirectionDx[dir] * 96, player->y + kDirectionDy[dir] * 96, player->z);
+    const char* shots = std::getenv("BURNING_SHOTS");
+    Surface8 screen(640, 480);
+    std::vector<std::uint32_t> argb;
+    const auto light = [&]() -> const PointLight* {
+        game.render(screen);
+        if (!game.render_lit(screen, argb)) return nullptr;
+        for (const PointLight& l : game.lighting()->lights())
+            if (l.owner == man) return &l;
+        return nullptr;
+    };
+    CHECK(!light());
+    apply_damage(game.kernel(), w, game.animations(), man, 1, 0, 400, 0xC);
+    CHECK(w.get(man) && w.get(man)->shape == 0x576);
+    int burning = 0, lit = 0, last = -1;
+    bool orange = true, near_him = true;
+    float most = 0, least = 100;
+    for (int i = 0; i < 900; ++i) {
+        game.update(kFrameUs);
+        const Item* it = w.get(man);
+        if (!it || it->shape != 0x576) break;
+        ++burning;
+        if (const PointLight* l = light()) {
+            ++lit;
+            last = i;
+            most = std::max(most, l->color.x);
+            least = std::min(least, l->color.x);
+            orange = orange && l->color.x > l->color.y && l->color.y > l->color.z;
+            near_him = near_him && std::abs(l->pos.x - float(world_from_usecode(it->x))) < 160 &&
+                       std::abs(l->pos.y - float(world_from_usecode(it->y))) < 160 && l->pos.z > it->z * kLightZScale;
+        }
+        if (shots && i % 20 == 10 && i < 700) {
+            char name[64];
+            std::snprintf(name, sizeof name, "burning-%03d.png", i);
+            write_shown(game, std::filesystem::path(shots) / name);
+        }
+    }
+    std::printf("burning man: %d frames, light in %d (last %d), %.2f to %.2f\n", burning, lit, last, least, most);
+    CHECK(lit > 40 && orange && near_him);
+    CHECK(most > 3 && least < most / 4);
+    // Burnt out, he is gone, and his light with him.
+    for (int i = 0; i < 60; ++i) game.update(kFrameUs);
+    CHECK(last < 890 && !light());
+}
+
 // Held, the fire key charges the rail gun for two seconds, then it fires: a
 // shot of 500 energy that kills every guard in line and turns them to dust
 // (shape 0x59C); still held, it charges and fires again. Released before the
@@ -12130,6 +12208,11 @@ int run_tests(int argc, char** argv) {
     if (argc > 3 && std::string(argv[2]) == "--railgun-poses") {
         test_gun_poses(data, argv[3], railgun::kWeapon, "railgun");
         return 0;
+    }
+    if (argc > 2 && std::string(argv[2]) == "--burning-man") {
+        test_burning_man_light(data);
+        std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
+        return failures ? 1 : 0;
     }
     if (argc > 2 && std::string(argv[2]) == "--railgun") {
         test_railgun_art(data);
@@ -12460,6 +12543,7 @@ int run_tests(int argc, char** argv) {
     test_minigun_belts(data);
     test_minigun_shop_and_cheat(data);
     test_railgun_art(data);
+    test_burning_man_light(data);
     test_railgun_fire(data);
     test_railgun_partial_trigger(data);
     test_railgun_shop_and_cheat(data);

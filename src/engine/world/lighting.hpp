@@ -443,6 +443,7 @@ private:
     std::vector<std::uint8_t> lying_;     // per list_ item: lies on the floor (its top's plane)
     std::vector<std::uint8_t> liquid_;    // per list_ item: a liquid's surface (glows)
     std::vector<std::uint8_t> glows_;     // per list_ item: a light itself (an arc), drawn as it is
+    std::vector<std::uint8_t> flames_;    // per list_ item: a body in flames, its flames drawn as they are
     std::vector<std::uint8_t> emissive_;  // flash / explosion pixel
     std::vector<Vec3> pos_, nrm_;         // CPU shading only
 
