@@ -3,6 +3,20 @@
   "news": [
     {
       "date": "2026-12-19",
+      "min_version": "1.127.0",
+      "title": {
+        "en": "Fire on the move",
+        "fr": "Tirer en marchant",
+        "de": "Feuern im Gehen"
+      },
+      "body": {
+        "en": "The Silencer can now fire while he walks: forwards, backwards, stepping aside or with the crouched steps taken from No Regret. It works with every weapon, with the keyboard, the mouse or a controller, at the same rate of fire as standing still. If his gun is put away, the fire key draws it without stopping him; he then walks more slowly, and puts it away a second after you let go. He still does not fire while running. Off by default: turn on FIRE ON THE MOVE in the enhancements, game page.",
+        "fr": "Le Silencer peut maintenant tirer en marchant : en avançant, en reculant, en pas de côté ou avec les pas accroupis repris de No Regret. Cela marche avec toutes les armes, au clavier, à la souris ou à la manette, à la même cadence qu'à l'arrêt. Si son arme est rangée, la touche de tir la sort sans l'arrêter ; il marche alors plus lentement, et la range une seconde après que vous avez relâché. Il ne tire toujours pas en courant. Désactivé par défaut : activez TIR EN MOUVEMENT dans les améliorations, page jeu.",
+        "de": "Der Silencer kann jetzt im Gehen feuern: vorwärts, rückwärts, seitwärts oder mit den geduckten Schritten aus No Regret. Das geht mit jeder Waffe, mit Tastatur, Maus oder Controller, und so schnell wie im Stehen. Ist seine Waffe weggesteckt, zieht er sie mit der Feuertaste, ohne stehen zu bleiben; er geht dann langsamer und steckt sie eine Sekunde nach dem Loslassen wieder weg. Beim Rennen feuert er weiterhin nicht. Standardmäßig aus: Schaltet FEUER IM LAUFEN in den Verbesserungen ein, Seite Spiel."
+      }
+    },
+    {
+      "date": "2026-12-19",
       "min_version": "1.125.0",
       "title": {
         "en": "The RG-1 rail gun",
