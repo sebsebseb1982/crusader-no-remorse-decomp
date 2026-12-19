@@ -121,7 +121,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | Row (EN / FR) | Effect | CFG key |
 |---|---|---|
 | AUTOSAVE / SAUVEGARDE AUTO | Toggles the autosave | `autosave` |
-| ADVANCED AI / IA AVANCEE | Enemies spot the player at once, look for where a shot came from, find their way to him, hunt him where they last saw him, take cover, fall back when wounded and work as a group (section 9c); off by default | `advancedai` |
+| ADVANCED AI / IA AVANCEE | Enemies spot the player at once, look for where a shot came from, find their way to him, hunt him where they last saw him, take cover, step aside and kneel between two bursts, fall back when wounded and work as a group (section 9c); off by default | `advancedai` |
 | ORIGINAL BUG FIXES / CORRECTIFS BUGS | Corrects bugs of the original game that can block a mission | `fixoriginalbugs` |
 | LANGUAGE / LANGUE | Cycles the language: AUTO → each folder of `languages` → AUTO; a language's game files need a restart (section 8b) | `language` |
 | UPDATES / MISES A JOUR | The main menu's notice of a newer version of the port (section 12c) | `checkupdates` |
@@ -864,7 +864,7 @@ Some bugs are in the original game itself, in its scripts (usecode) or its level
 
 ## 9c. Advanced AI
 
-**Files:** `src/engine/world/hunt.*`, `src/engine/world/attack.cpp`
+**Files:** `src/engine/world/hunt.*`, `src/engine/world/attack.cpp`, `src/engine/world/enemy_moves.*`
 
 **Original**: an enemy in combat always knows where the player is, even out of sight. It walks straight at him, follows the walls it meets (`pathfind.hpp`) and often gets stuck behind them.
 
@@ -884,6 +884,9 @@ The pursuit:
 The fight, for humans only (robots press on):
 - **It takes cover.** After a burst or a hit, it may run to a near place the player has no line of fire to, wait there for about a second and come out where it can shoot, not always at the same place. The chance grows with the difficulty (20 to 50 % after a burst, 35 % more after a hit). It always fires between two covers, and fights where it stands when there is nowhere to hide. Being hit on the way does not make it give up.
 - **Far from the player, it fights from cover.** Farther than 320 units, it goes under cover as soon as it sees him, before firing, then comes out to fire at least two bursts and hides again (60 % after each burst from the second one).
+- **It kneels.** Behind something low (a crate, a desk) where that takes it out of the player's line of fire, it kneels between two bursts for half a second to a little over a second, then stands up to shoot. It looks for such places too when it goes under cover. In the open, more than 160 units away, it may kneel for a moment under a shot aimed at it standing. A kneeling enemy is as low as the kneeling Silencer (48 units instead of 80), for the shots as for the line of fire; a hit makes it stand up.
+- **It steps aside**, facing the player with its weapon aimed, so that it can shoot at once. When half a stride or a whole one takes it out of the line of fire (the edge of a door, a pillar), it waits there for about a second and steps back to where it can shoot from; in the open it just changes places. It never steps into a pool, a trap or off a ledge.
+- Both come after a burst, a hit, or a shot of the player fired its way. When it can hide on the spot, it does 45 % of the time, and mostly goes on shooting from there otherwise instead of leaving for cover. In the open, by difficulty: 18 to 42 % after a burst, 20 % more after a hit, 15 % more under fire, and at least a second apart.
 - **It falls back when wounded.** Once, at a third of its hit points, it goes to a cover farther away and waits 3 to 5 seconds for whoever follows.
 - The original's data holds 13 unused tactics (`COMBAT.DAT`: "StepOutShootNE", "EggHopper1"...). They are not played: they step in fixed compass directions or run between markers (shape `0x6AC`) that no level has.
 
@@ -893,6 +896,11 @@ Several enemies after the player fight as a group:
 - **They go round the player.** While one fires at him, another standing on the same side may go to a place at 70 degrees or more from it, one at a time (35 to 65 % after a burst, by difficulty; humans only).
 - **They never all hide**, once the fight is on. One goes under cover only when enough others fight on.
 - **They share the search.** Each looks where the others did not.
+
+**The pictures of these moves** (`enemy_moves.*`): the game has none for the enemies, so the port makes them at start from the player's own data, for the seven armed human shapes (`0x2FD`, `0x4D1`, `0x371`, `0x384`, `0x1B4`, `0x2DF`, `0x3AC`); nothing is shipped.
+- The side step is the bust of the combat stance (action 4, 16 directions) on the legs of the combat walk (`0x24`) facing a quarter turn away, over the ground the walk covers.
+- Shapes `0x319` and `0x528`, two enemies that only kneel, are the guard `0x2FD` and the soldier `0x4D1`: their pictures are used, set on the ground (the game draws them up to 16 pixels above it). `0x371` and `0x3AC` kneel during their deaths. The three others get their own bust on the knees of `0x528`, in the colours of their own legs.
+- The actions are numbered `0xE0` to `0xE6`, which no shape of `ANIM.DAT` uses, and the pictures come after the last frame of each shape: nothing of the original plays them. A save shows an enemy caught in one of these moves in its combat stance, so that it still opens in the original.
 
 Unchanged: the line of fire an enemy needs to see the player, how it shoots, the guards told to stay put (activities 9 and 11), the timed fights (12), the turrets, and everything when the option is off. Like the original's, the hunt stays in the active area around the view.
 

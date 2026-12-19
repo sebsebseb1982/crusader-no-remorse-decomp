@@ -217,7 +217,7 @@ World::Point aim_point(const World& world, ObjId shooter, ObjId target) {
     const Item* from = world.get(shooter);
     if (!item) return {};
     const ShapeInfo* info = world.shape_info(item->shape);
-    const int fx = info ? info->footpad_x : 0, fy = info ? info->footpad_y : 0, fz = info ? info->footpad_z : 0;
+    const int fx = info ? info->footpad_x : 0, fy = info ? info->footpad_y : 0, fz = world.footpad_z(*item);
     const int tz = item->z & 0xFF;
     int z = tz + fz * 8;
     if (fz < 3) {

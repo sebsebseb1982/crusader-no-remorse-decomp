@@ -355,8 +355,13 @@ void hear_shot(Kernel& kernel, World& world, const AnimDat& anims) {
         if (std::max(std::abs(at.x - from.x), std::abs(at.y - from.y)) > kEarshot && !world.is_partly_in_combat_zone(*self))
             continue;
         if (!in_combat(world, id) && !rouse(kernel, world, anims, id, true)) continue;
-        if (auto* attack = dynamic_cast<AttackProcess*>(kernel.find_process(id, AttackProcess::kType)))
+        if (auto* attack = dynamic_cast<AttackProcess*>(kernel.find_process(id, AttackProcess::kType))) {
             attack->hear(kernel.ticks(), from);
+            // Fired its way, or nearly: it may dodge.
+            const int way = closest_direction_in_range(from.x, from.y, at.x, at.y, 16, 0, 15);
+            const int off = std::abs(way - (world.npc_direction(shooter->id) & 0xF));
+            if (std::min(off, 16 - off) <= 2) attack->note_fire(kernel.ticks());
+        }
     }
 }
 

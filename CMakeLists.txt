@@ -136,6 +136,7 @@ add_library(crusader_engine
   src/engine/world/actor_create.cpp
   src/engine/world/pathfind.cpp
   src/engine/world/hunt.cpp
+  src/engine/world/enemy_moves.cpp
   src/engine/world/player_commands.cpp
   src/engine/world/cheats.cpp
   src/engine/world/item_anim.cpp

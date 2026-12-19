@@ -28,7 +28,12 @@
 //     two bursts;
 //   - after a burst, or a hit, it may go to the nearest place the target has no
 //     line of fire to, wait there, then come out where it can shoot, not always
-//     the same place: the more often the higher the difficulty;
+//     the same place: the more often the higher the difficulty. Behind a crate
+//     it kneels, and only has to stand up again;
+//   - between two bursts, or under fire, its weapon kept aimed (Dodge): it
+//     kneels where that hides it, or steps aside out of the line of fire and
+//     back; in the open it steps aside, or kneels for a moment under the shots
+//     (enemy_moves.hpp);
 //   - wounded (a third of its hit points left), it falls back once, farther,
 //     and waits there for whoever follows.
 // Several enemies after the same target fight as a group (hunters_around):
@@ -98,6 +103,8 @@ public:
     // The ways of the others, to be called before the search starts: walking
     // along them costs more, except near the goal.
     void keep_off(const std::vector<World::Point>& ways);
+    // Whether `p` is in something that hurts, deadly or not.
+    bool dangerous(const World::Point& p) const { return danger_at(p) != 0; }
 
 private:
     // A thing of the level that hurts whoever walks there.
@@ -131,6 +138,12 @@ private:
 
 // True when `npc`, in the combat zone, has a line of fire to `target`.
 bool sees_target(const World& world, const AnimDat& anims, ObjId npc, ObjId target);
+
+// Whether `npc`, standing or kneeling at `at`, and its target standing at
+// `target_at` have a line of fire. `to_shoot`: from its muzzle only; else from
+// its chest too, as what sticks out can be hit.
+bool in_line_of_fire(const World& world, const AnimDat& anims, ObjId npc, const World::Point& at,
+                     const World::Point& target_at, bool kneeling, bool to_shoot);
 
 // Walks `npc` along a searched route. It takes the place of the original's
 // path finder: its type, and the one-per-NPC bit (record +0x59 bit 5).
@@ -175,6 +188,8 @@ private:
     void sort_candidates();
     bool find_candidate();
     bool exposed(const World::Point& at) const;
+    // Out of the line of fire there, if need be on its knees.
+    bool hidden(const World::Point& at) const;
     // Where the others stand or go to, and those of them that fire at the target.
     void look_at_others();
 
@@ -220,7 +235,16 @@ struct Hunt {
     static constexpr int kListenMore = 40;
     static constexpr std::uint32_t kWayTicks = 240;      // how long its way counts for the others
 
-    enum class Stage : std::uint8_t { Chase, Search, Return, Watch, Cover, Hide, Peek, Flank };
+    static constexpr std::uint32_t kLowTicks = 30;       // kneeling or aside, out of the line of fire,
+    static constexpr int kLowMore = 40;
+    static constexpr std::uint32_t kDuckTicks = 25;      // and kneeling in the open
+    static constexpr int kDuckMore = 25;
+    static constexpr std::uint32_t kDodgeAgain = 60;     // between two dodges that no burst of its own parts
+    static constexpr int kDodgeMore = 60;
+    static constexpr int kHiddenDodgeChance = 45;        // when it can hide on the spot,
+    static constexpr int kStayChance = 65;               // or else it stays there
+
+    enum class Stage : std::uint8_t { Chase, Search, Return, Watch, Cover, Hide, Peek, Flank, Low, Aside };
 
     bool started = false;
     Stage stage = Stage::Chase;
@@ -252,13 +276,24 @@ struct Hunt {
     std::uint32_t next_shout = 0;
     std::uint32_t flank_decided = 0, next_flank = 0;
     int flank_tries = 0, flanks = 0;  // as for the cover
+    std::uint32_t dodge_decided = 0, next_dodge = 0;
+    std::uint32_t under_fire = 0;     // the target's last shot its way
+    int side = 0;                     // the step aside: 1 right, -1 left,
+    int aside_dir = 0;                // facing that way, from there
+    World::Point aside_from{};
+    bool aside_hidden = false;        // it waits there, and steps back
+    bool stepping = false;            // the process wakes from the steps
+    int kneels = 0, side_steps = 0;   // how many times (tests)
     std::vector<World::Point> way;    // its last walk, kept for the others
     std::uint32_t way_at = 0;
 
     // The target is known to be at `at`.
     void learn(const World::Point& at, std::uint32_t now);
     // It fights with the target in sight.
-    bool pins(std::uint32_t now) const { return stage == Stage::Chase && seen_at != 0 && now <= seen_at + kPinTicks; }
+    bool pins(std::uint32_t now) const {
+        return (stage == Stage::Chase || stage == Stage::Low || stage == Stage::Aside) && seen_at != 0 &&
+               now <= seen_at + kPinTicks;
+    }
     bool hiding() const { return stage == Stage::Cover || stage == Stage::Hide || stage == Stage::Peek; }
 };
 

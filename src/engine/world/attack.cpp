@@ -7,6 +7,7 @@
 #include "engine/world/aim_mode.hpp"
 #include "engine/world/activity.hpp"
 #include "engine/world/collision.hpp"
+#include "engine/world/enemy_moves.hpp"
 #include "engine/world/pathfind.hpp"
 #include "engine/world/projectile.hpp"
 
@@ -226,7 +227,7 @@ Pid turn_to(Kernel& kernel, World& world, const AnimDat& anims, ObjId id, int di
     const int left = (current - 1) & 0xF, right = (current + 1) & 0xF;
     std::uint16_t action = 0;
     if (kneeling(world, id)) {
-        action = 0x2E;
+        action = world.enemy_kneels(id) ? EnemyMoves::kKneel : std::uint16_t{0x2E};
     } else if (!in_combat(world, id) || relaxed) {
         const auto r = world.npc_record(id);
         action = !r.empty() && (r[npc::kStance] & 0x01) ? 0x3C : 0;
@@ -259,6 +260,7 @@ Pid turn_to(Kernel& kernel, World& world, const AnimDat& anims, ObjId id, int di
 // that remaps its actions, 0x2A / 0x2B kneeling.
 // @orig 1130:1755
 std::uint16_t shot_action(const World& world, ObjId shooter) {
+    if (world.enemy_kneels(shooter)) return 8;  // port addition (enemy_moves.hpp): its muzzle, lowered
     if (kneeling(world, shooter)) return weapon_keeps_actions(world, shooter) ? 0x2A : 0x2B;
     if (shooter == 1) return weapon_keeps_actions(world, shooter) ? 8 : 0xD;
     return 8;
@@ -271,7 +273,9 @@ std::optional<World::Point> shot_muzzle(const World& world, const AnimDat& anims
     const AnimAction* a = anims.action(from->shape, shot_action(world, shooter));
     for (std::size_t i = 0; a && i < a->frame_count(); ++i) {
         const AnimFrame* f = a->frame(dir & 0xF, i);
-        if (f && f->fires_weapon()) return World::Point{f->muzzle_a * 16, f->muzzle_b * 16, f->muzzle_z * 8};
+        if (f && f->fires_weapon())
+            return World::Point{f->muzzle_a * 16, f->muzzle_b * 16,
+                                f->muzzle_z * 8 - (world.enemy_kneels(shooter) ? kKneelingDrop : 0)};
     }
     return std::nullopt;
 }
@@ -290,7 +294,8 @@ int fire_distance(const World& world, const AnimDat& anims, ObjId shooter, ObjId
         for (std::size_t i = 0; a && i < a->frame_count() && found < 2; ++i) {
             const AnimFrame* f = a->frame(dir & 0xF, i);
             if (!f || !f->fires_weapon()) continue;
-            offsets[found++] = {f->muzzle_a * 16, f->muzzle_b * 16, f->muzzle_z * 8};
+            offsets[found++] = {f->muzzle_a * 16, f->muzzle_b * 16,
+                                f->muzzle_z * 8 - (world.enemy_kneels(shooter) ? kKneelingDrop : 0)};
         }
         if (found == 0) return 0;
         tries = found;
@@ -552,6 +557,134 @@ void AttackProcess::go_under_cover() {
     walk_hunting({hunt_.retreating ? HuntWalk::Aim::Retreat : HuntWalk::Aim::Cover, hunt_.known, 0, {}, 0, 0, false});
 }
 
+// What it can do on the spot, its weapon drawn and aimed, after a burst, a hit
+// or a shot that comes its way. Out of the line of fire first: kneeling behind
+// something low, or a step or two aside; then in the open.
+// @orig none: port addition (advanced AI)
+AttackProcess::Dodges AttackProcess::find_dodges(std::uint32_t now, const World::Point& here) {
+    Dodges out;
+    Hunt& h = hunt_;
+    const ObjId id = owner();
+    const Item* self = world_.get(id);
+    if (!self || !can_kneel(anims_, self->shape) || !weapon_drawn(world_, id) || kneeling(world_, id)) return out;
+    const bool fired = last_shot_ > h.dodge_decided, hurt = last_hit(world_, id) > h.dodge_decided;
+    const bool aimed_at = h.under_fire > h.dodge_decided;
+    if (!fired && (now < h.next_dodge || (!hurt && !aimed_at))) return out;
+    const int dir = closest_direction_in_range(here.x, here.y, h.known.x, h.known.y, 16, 0, 15);
+    const int off = std::abs(dir - (world_.npc_direction(id) & 0xF));
+    if (std::min(off, 16 - off) > 2) return out;  // it turns to him first
+    h.dodge_decided = now;
+
+    const bool low = !in_line_of_fire(world_, anims_, id, here, h.known, true, false);
+    Dodge open;
+    const RouteSearch floor(world_, anims_, id, EnemyMoves::kStepRight, here, -1, 0);
+    const int first = rnd(world_, 2) == 0 ? 1 : -1;
+    for (const int side : {first, -first}) {
+        World::Point at = here;
+        for (int strides = 1; strides <= 2 && !out.hidden; ++strides) {
+            const std::uint16_t action =
+                side > 0 ? (strides == 1 ? EnemyMoves::kStepRight : EnemyMoves::kStepRightOn)
+                         : (strides == 1 ? EnemyMoves::kStepLeft : EnemyMoves::kStepLeftOn);
+            const ActionTest step = test_action(world_, anims_, id, action, dir, at);
+            if (!step.ok || floor.dangerous(step.end)) break;
+            at = step.end;
+            if (!in_line_of_fire(world_, anims_, id, at, h.known, false, false)) out.hidden = {false, side, strides};
+            else if (!open && in_line_of_fire(world_, anims_, id, at, h.known, false, true))
+                open = {false, side, strides};
+        }
+    }
+    if (low) out.hidden = {true, 0, 0};
+    // No need to go elsewhere for cover then, most of the time.
+    if (out.hidden && rnd(world_, 100) >= Hunt::kHiddenDodgeChance) {
+        out.hidden = {};
+        out.stays = rnd(world_, 100) < Hunt::kStayChance;
+    }
+    const int chance = 10 + 8 * std::clamp<int>(world_.state.difficulty, 1, 4) + (hurt ? 20 : 0) + (aimed_at ? 15 : 0);
+    if (now >= h.next_dodge && rnd(world_, 100) < chance) {
+        // Kneeling in the open is for those that are far enough to be missed.
+        const bool far = chebyshev(here, h.known) > 0xA0;
+        if (open && (!far || rnd(world_, 100) < 65)) out.open = open;
+        else if (far) out.open = {true, 0, 0};
+    }
+    return out;
+}
+
+// @orig none: port addition (advanced AI)
+void AttackProcess::start_dodge(std::uint32_t now, const Dodge& dodge, bool hidden) {
+    Hunt& h = hunt_;
+    h.blocked = 0;
+    h.hidden_at = now;
+    h.hide_until = now + (hidden ? Hunt::kLowTicks + static_cast<std::uint32_t>(rnd(world_, Hunt::kLowMore))
+                                 : Hunt::kDuckTicks + static_cast<std::uint32_t>(rnd(world_, Hunt::kDuckMore)));
+    if (dodge.kneel) {
+        h.stage = Hunt::Stage::Low;
+        ++h.kneels;
+        const Pid pid = do_anim(kernel(), world_, anims_, owner(), EnemyMoves::kKneelDown, kDirCurrent, 10000, false);
+        if (pid != 0) wait_for(pid);
+        return;
+    }
+    h.stage = Hunt::Stage::Aside;
+    h.side = dodge.side;
+    h.aside_hidden = hidden;
+    if (const Item* self = world_.get(owner())) h.aside_from = world_.location(*self);
+    h.aside_dir = closest_direction_in_range(h.aside_from.x, h.aside_from.y, h.known.x, h.known.y, 16, 0, 15);
+    ++h.side_steps;
+    const std::uint16_t step = dodge.side > 0 ? EnemyMoves::kStepRight : EnemyMoves::kStepLeft;
+    const std::uint16_t on = dodge.side > 0 ? EnemyMoves::kStepRightOn : EnemyMoves::kStepLeftOn;
+    if (dodge.strides == 1) step_aside(h.aside_dir, {step});
+    else step_aside(h.aside_dir, {step, on});
+}
+
+// @orig none: port addition (advanced AI)
+void AttackProcess::step_aside(int dir, std::initializer_list<std::uint16_t> strides) {
+    const ObjId id = owner();
+    Pid last = 0;
+    for (const std::uint16_t action : strides) last = do_anim(kernel(), world_, anims_, id, action, dir, 10000, false);
+    if (last == 0) return;
+    hunt_.stepping = true;
+    do_anim(kernel(), world_, anims_, id, 4, dir, 10000, false);
+    wait_for(last);
+}
+
+// Back from where it hid, to shoot. The two strides of a walk are not as long,
+// nor the two sides: those that take it where it has a line of fire, or else
+// nearest to where it came from. It goes back along the same line, unless the
+// target has moved much.
+// @orig none: port addition (advanced AI)
+void AttackProcess::step_back() {
+    const ObjId id = owner();
+    const Item* self = world_.get(id);
+    if (!self) return;
+    const World::Point here = world_.location(*self);
+    int dir = closest_direction_in_range(here.x, here.y, hunt_.known.x, hunt_.known.y, 16, 0, 15);
+    const int off = std::abs(dir - hunt_.aside_dir);
+    if (std::min(off, 16 - off) <= 2) dir = hunt_.aside_dir;
+    const std::uint16_t step = hunt_.side > 0 ? EnemyMoves::kStepLeft : EnemyMoves::kStepRight;
+    const std::uint16_t on = hunt_.side > 0 ? EnemyMoves::kStepLeftOn : EnemyMoves::kStepRightOn;
+    const RouteSearch floor(world_, anims_, id, step, here, -1, 0);
+    const ActionTest first = test_action(world_, anims_, id, step, dir, here);
+    const ActionTest other = test_action(world_, anims_, id, on, dir, here);
+    const ActionTest both = first.ok ? test_action(world_, anims_, id, on, dir, first.end) : ActionTest{};
+    int best = 0, best_cost = 0;
+    const ActionTest* ways[] = {&first, &other, &both};
+    for (int k = 0; k < 3; ++k) {
+        const World::Point end = ways[k]->end;
+        if (!ways[k]->ok || floor.dangerous(end)) continue;
+        const int cost = 1 + chebyshev(end, hunt_.aside_from) +
+                         (in_line_of_fire(world_, anims_, id, end, hunt_.known, false, true) ? 0 : 0x1000);
+        if (best == 0 || cost < best_cost) best = k + 1, best_cost = cost;
+    }
+    if (best == 1) step_aside(dir, {step});
+    else if (best == 2) step_aside(dir, {on});
+    else if (best == 3) step_aside(dir, {step, on});
+}
+
+// @orig none: port addition (advanced AI)
+void AttackProcess::rise() {
+    const Pid pid = do_anim(kernel(), world_, anims_, owner(), EnemyMoves::kRise, kDirCurrent, 10000, false);
+    if (pid != 0) wait_for(pid);
+}
+
 // Going under cover, waiting there, coming out. False: that is over, or the
 // target is in sight, and the fight goes on.
 // @orig none: port addition (advanced AI)
@@ -565,8 +698,19 @@ bool AttackProcess::cover_round(std::uint32_t now, const World::Point& here, boo
         h.bursts = 0;
         h.next_cover = now + wait;
         h.decided_at = now;
+        // Time to draw its weapon and shoot.
+        h.next_dodge = now + 2 * Hunt::kDodgeAgain + static_cast<std::uint32_t>(rnd(world_, Hunt::kDodgeMore));
         return false;
     };
+    // After a dodge, it shoots: not the next one before.
+    const auto fight = [&] {
+        h.stage = Hunt::Stage::Chase;
+        h.dodge_decided = now;
+        h.next_dodge = now + Hunt::kDodgeAgain + static_cast<std::uint32_t>(rnd(world_, Hunt::kDodgeMore));
+        moved_ = true;
+        return false;
+    };
+    const bool hit = last_hit(world_, id) > h.hidden_at;
     switch (h.stage) {
     case Hunt::Stage::Cover: {
         // A hit ends a walk, as in the original: all the more reason to go.
@@ -587,15 +731,29 @@ bool AttackProcess::cover_round(std::uint32_t now, const World::Point& here, boo
         const int dir = direction_8(here.x, here.y, h.known.x, h.known.y);
         const Pid turned = turn_to(kernel(), world_, anims_, id, dir, true, !weapon_drawn(world_, id));
         if (turned != 0) wait_for(turned);
+        // Behind something low: on its knees.
+        const Item* self = world_.get(id);
+        if (self && can_kneel(anims_, self->shape) && in_line_of_fire(world_, anims_, id, here, h.known, false, false) &&
+            !in_line_of_fire(world_, anims_, id, here, h.known, true, false)) {
+            ++h.kneels;
+            const Pid down = do_anim(kernel(), world_, anims_, id, EnemyMoves::kKneelDown, dir, 10000, false);
+            if (down != 0) wait_for(down);
+        }
         return true;
     }
     case Hunt::Stage::Hide:
         // Found: it fights from where it is.
-        if (sees || last_hit(world_, id) > h.hidden_at) return over(120);
-        if (now < h.hide_until) {
+        if (!sees && !hit && now < h.hide_until) {
             sleep(10);
             return true;
         }
+        if (kneeling(world_, id)) {
+            // It only has to stand up to see him.
+            rise();
+            over(240 + rnd(world_, 240));
+            return true;
+        }
+        if (sees || hit) return over(120);
         h.stage = Hunt::Stage::Peek;
         walk_hunting({HuntWalk::Aim::Expose, h.known, 0, {}, 0, 0});
         return true;
@@ -608,6 +766,33 @@ bool AttackProcess::cover_round(std::uint32_t now, const World::Point& here, boo
         h.flanks += woke && result == HuntWalk::kArrived;
         h.next_flank = now + Hunt::kFlankAgain;
         return over(240);
+    case Hunt::Stage::Low:
+        // Up again when hit, when the target is on it, or to shoot.
+        if (kneeling(world_, id) && !hit && now < h.hide_until && chebyshev(here, h.known) > 0x80) {
+            sleep(std::min<std::uint32_t>(10, h.hide_until - now));
+            return true;
+        }
+        fight();
+        if (!kneeling(world_, id)) return false;  // something made it stand up
+        rise();
+        return true;
+    case Hunt::Stage::Aside: {
+        const bool stepped = std::exchange(h.stepping, false);
+        if (sees || (stepped && wake_failed())) return fight();  // found there
+        if (h.aside_hidden) {
+            if (!hit && now < h.hide_until) {
+                sleep(std::min<std::uint32_t>(10, h.hide_until - now));
+                return true;
+            }
+            h.aside_hidden = false;
+            step_back();
+            if (h.stepping) return true;
+        }
+        // Not in sight from there: it walks out.
+        h.stage = Hunt::Stage::Peek;
+        walk_hunting({HuntWalk::Aim::Expose, h.known, 0, {}, 0, 0});
+        return true;
+    }
     default:  // Peek: in sight, it shoots; else it goes and looks
         return over(240 + rnd(world_, 240));
     }
@@ -668,12 +853,25 @@ bool AttackProcess::hunt(std::uint32_t now, const Item& self, const Item& target
                 walk_hunting({HuntWalk::Aim::Flank, h.known, 0, {}, 0, 0, false});
                 return true;
             }
-            if (wants_cover(now, here)) {
+            // Badly wounded, it falls back first (wants_cover).
+            const bool spent = !h.fell_back && world_.npc_hp(id) * 3 <= h.full_hp;
+            const Dodges dodges = spent ? Dodges{} : find_dodges(now, here);
+            if (dodges.hidden) {
+                h.bursts = 0;
+                h.decided_at = now;
+                start_dodge(now, dodges.hidden, true);
+                return true;
+            }
+            if (!dodges.stays && wants_cover(now, here)) {
                 h.retreating = !h.fell_back && world_.npc_hp(id) * 3 <= h.full_hp;
                 h.fell_back = h.fell_back || h.retreating;
                 h.cover_tries = 0;
                 enter(Hunt::Stage::Cover);
                 go_under_cover();
+                return true;
+            }
+            if (dodges.open) {
+                start_dodge(now, dodges.open, false);
                 return true;
             }
             if (woke && result == HuntWalk::kSaw) force_sight();

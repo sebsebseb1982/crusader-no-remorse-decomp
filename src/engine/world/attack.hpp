@@ -22,6 +22,7 @@
 #include "engine/world/world.hpp"
 
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 
 namespace crusader {
@@ -96,7 +97,12 @@ std::uint16_t shot_action(const World& world, ObjId shooter);
 // that action in `dir` (x, y and z added to the NPC's place), as
 // fire_distance and the shot (Game::fire_frame) take it. None for an item
 // that is not an NPC, or without a firing frame.
+// A kneeling enemy's is kKneelingDrop lower.
 std::optional<World::Point> shot_muzzle(const World& world, const AnimDat& anims, ObjId shooter, int dir);
+
+// How much lower a kneeling enemy is (enemy_moves.hpp), in world units: the
+// kneeling Silencer's box against his standing one.
+constexpr int kKneelingDrop = 32;
 
 // The combat process of an NPC (ATTACK.C, type 0x259), built-in tactic 0.
 class AttackProcess : public Process {
@@ -115,6 +121,7 @@ public:
     // Port addition (advanced AI, hunt.hpp): a shot fired from `from`, or
     // another enemy, tells it where the controlled NPC is.
     void hear(std::uint32_t now, const World::Point& from);
+    void note_fire(std::uint32_t now) { hunt_.under_fire = now; }  // a shot of the target comes its way
     const Hunt& hunting() const { return hunt_; }
     // True when it hunts (advanced AI) rather than fights as the original.
     bool hunts() const;
@@ -141,6 +148,22 @@ private:
     bool wants_flank(std::uint32_t now, const World::Point& here);
     void shout(std::uint32_t now, const World::Point& here);
     void go_under_cover();
+    // What it can do between two bursts without going anywhere: kneel, or
+    // step aside (side, strides), out of the line of fire or not.
+    struct Dodge {
+        bool kneel = false;
+        int side = 0, strides = 0;
+        explicit operator bool() const { return kneel || side != 0; }
+    };
+    struct Dodges {
+        Dodge hidden, open;
+        bool stays = false;  // it could hide on the spot, but goes on shooting
+    };
+    Dodges find_dodges(std::uint32_t now, const World::Point& here);
+    void start_dodge(std::uint32_t now, const Dodge& dodge, bool hidden);
+    void step_aside(int dir, std::initializer_list<std::uint16_t> strides);
+    void step_back();
+    void rise();
     bool cover_round(std::uint32_t now, const World::Point& here, bool woke, std::uint32_t result, bool sees);
     void walk_hunting(HuntWalk::Order order);
     void note_sighting(std::uint32_t now);             // ATTACK_1110_24a5

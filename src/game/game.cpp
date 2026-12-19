@@ -336,6 +336,9 @@ Game::Game(const std::filesystem::path& data, const std::filesystem::path& saves
         }
     }
     set_no_regret_detected(no_regret_moves_.installed());
+    // Port addition (advanced AI): whether the option is on or not, as it can
+    // change in play and a shape must not.
+    enemy_moves_.install(shapes_, anims_, palette_);
     // Port addition: the MG-6 minigun's shapes, icons and typeflags (before
     // the first world takes the typeflags).
     minigun_art_.install(shapes_, gumps_, typeflags_, palette_);
@@ -1250,31 +1253,43 @@ void Game::save_game(int slot) {
     flex.add(91, bytes({weasel_intro_played_ ? 1u : 0u}, 1));
     // Saves store one pose and no animation process. Use a stock kneeling
     // pose after importing the roll so the save can still open in No Remorse.
-    std::optional<Item> pose_override;
+    std::vector<Item> poses;
     auto npc_table = world_->npc_table();
-    std::vector<std::uint8_t> saved_npcs;
+    std::vector<std::uint8_t> saved_npcs(npc_table.begin(), npc_table.end());
+    const auto save_posed = [&](const Item& item, std::uint16_t action, const AnimFrame& frame) {
+        Item& posed = poses.emplace_back(item);
+        posed.frame = frame.frame;
+        posed.flags &= static_cast<std::uint16_t>(~kItemFlipped);
+        if (frame.mirrored) posed.flags |= kItemFlipped;
+        const auto r = std::span(saved_npcs).subspan(item.id * kNpcRecordSize, kNpcRecordSize);
+        r[npc::kLastAnim] = static_cast<std::uint8_t>(action);
+        r[npc::kLastAnim + 1] = static_cast<std::uint8_t>(action >> 8);
+        r[npc::kFrameHigh] = static_cast<std::uint8_t>(frame.frame >> 8);
+        r[npc::kAnimFrame] = 0;
+        npc_table = saved_npcs;
+    };
+    // The same for the enemies that side step or kneel (enemy_moves.hpp):
+    // saved in their combat stance, standing.
+    for (ObjId id = 2; id < 256; ++id) {
+        const Item* item = world_->get(id);
+        if (!item || !is_enemy_move(world_->npc_word(id, npc::kLastAnim)) || world_->is_dead(id)) continue;
+        constexpr auto stand = static_cast<std::uint16_t>(ActorAction::kCombatStand);
+        const AnimAction* stance = anims_.action(item->shape, stand);
+        const AnimFrame* frame = stance ? stance->frame(world_->npc_direction(id), 0) : nullptr;
+        if (!frame) continue;
+        saved_npcs[id * kNpcRecordSize + npc::kFlags13] &= static_cast<std::uint8_t>(~0x04);
+        save_posed(*item, stand, *frame);
+    }
     constexpr auto roll = NoRegretMoves::kFrontRoll;
     if (no_regret_moves_.installed() && world_->npc_word(1, npc::kLastAnim) == roll) {
         const auto* item = world_->get(1);
         const auto kneel = remap_action(*world_, 1, static_cast<std::uint16_t>(ActorAction::kKneelingPistol));
         const auto* stance = anims_.action(1, kneel);
         if (item && item->shape == 1 && stance) {
-            if (const auto* frame = stance->frame(world_->npc_direction(1), 0)) {
-                pose_override = *item;
-                pose_override->frame = frame->frame;
-                pose_override->flags &= static_cast<std::uint16_t>(~kItemFlipped);
-                if (frame->mirrored) pose_override->flags |= kItemFlipped;
-                saved_npcs.assign(npc_table.begin(), npc_table.end());
-                auto player = std::span(saved_npcs).subspan(kNpcRecordSize, kNpcRecordSize);
-                player[npc::kLastAnim] = static_cast<std::uint8_t>(kneel);
-                player[npc::kLastAnim + 1] = 0;
-                player[npc::kFrameHigh] = static_cast<std::uint8_t>(frame->frame >> 8);
-                player[npc::kAnimFrame] = 0;
-                npc_table = saved_npcs;
-            }
+            if (const auto* frame = stance->frame(world_->npc_direction(1), 0)) save_posed(*item, kneel, *frame);
         }
     }
-    flex.add(0, world_->saved_item_table(pose_override ? &*pose_override : nullptr));
+    flex.add(0, world_->saved_item_table(poses));
     flex.add(1, world_->saved_item_lists());
     flex.add(10, npc_table);
     // Entry 20 (NPC_10f0_390d): the player block, with the state of

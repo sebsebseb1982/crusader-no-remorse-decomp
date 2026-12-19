@@ -49,6 +49,7 @@
 #include "engine/world/damage_marks.hpp"
 #include "engine/world/lighting.hpp"
 #include "engine/world/minigun.hpp"
+#include "engine/world/enemy_moves.hpp"
 #include "engine/world/no_regret_moves.hpp"
 #include "engine/world/render.hpp"
 #include "engine/world/world.hpp"
@@ -677,6 +678,9 @@ private:
     // Port addition (GitHub issue #25): Crusader: No Regret's moves, from the
     // player's copy of No Regret (no_regret_moves.hpp).
     NoRegretMoves no_regret_moves_;
+    // Port addition: the side steps and the kneeling of the advanced AI's
+    // enemies (enemy_moves.hpp).
+    EnemyMoves enemy_moves_;
     // Port addition (GameConfig::minigun): the MG-6 minigun's pictures, made
     // at start-up, and sounds (minigun.hpp).
     MinigunArt minigun_art_;

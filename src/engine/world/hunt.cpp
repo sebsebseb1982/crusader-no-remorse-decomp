@@ -4,6 +4,7 @@
 #include "engine/world/actor_anim.hpp"
 #include "engine/world/attack.hpp"
 #include "engine/world/collision.hpp"
+#include "engine/world/enemy_moves.hpp"
 #include "engine/world/pathfind.hpp"
 #include "engine/world/projectile.hpp"
 
@@ -334,29 +335,48 @@ int HuntWalk::best_place_to_search() const {
 // there, from its muzzle; to hide there, neither from its muzzle (beside it,
 // past the edge of a wall) nor from its chest.
 // @orig none: port addition (advanced AI)
-bool HuntWalk::exposed(const World::Point& at) const {
-    const ObjId npc = owner(), target = world_.npc_word(npc, npc::kTarget);
-    const Item* self = world_.get(npc);
-    const Item* other = world_.get(target);
-    const ShapeInfo* info = self ? world_.shape_info(self->shape) : nullptr;
+bool in_line_of_fire(const World& world, const AnimDat& anims, ObjId npc, const World::Point& at,
+                     const World::Point& target_at, bool kneeling, bool to_shoot) {
+    const ObjId target = world.npc_word(npc, npc::kTarget);
+    const Item* self = world.get(npc);
+    const Item* other = world.get(target);
+    const ShapeInfo* info = self ? world.shape_info(self->shape) : nullptr;
     if (!info || !other) return true;
     const auto clear = [&](const World::Point& from, const World::Point& to) {
-        const SweepResult line = sweep(world_, kProjectileShape, npc, from, to, kSweepNoGround);
+        const SweepResult line = sweep(world, kProjectileShape, npc, from, to, kSweepNoGround);
         return line.blocker == 0 || line.blocker == target;
     };
+    // On its knees, all of it is lower, the gun too.
+    const int drop = kneeling ? kKneelingDrop : 0;
     const World::Point chest{at.x - info->footpad_x * 8, at.y - info->footpad_y * 8,
-                             std::min(0xFF, (at.z & 0xFF) + info->footpad_z * 5)};
-    const World::Point aimed = aim_point(world_, npc, target), stands = world_.location(*other);
-    const World::Point aim{order_.goal.x + aimed.x - stands.x, order_.goal.y + aimed.y - stands.y,
-                           (order_.goal.z + aimed.z - stands.z) & 0xFF};
-    const int dir = closest_direction_in_range(at.x, at.y, order_.goal.x, order_.goal.y, 16, 0, 15);
-    const auto muzzle = shot_muzzle(world_, anims_, npc, dir);
-    if (!muzzle || (order_.aim != Aim::Expose && order_.aim != Aim::Flank)) {
+                             std::min(0xFF, (at.z & 0xFF) + (info->footpad_z * 8 - drop) * 5 / 8)};
+    const World::Point aimed = aim_point(world, npc, target), stands = world.location(*other);
+    const World::Point aim{target_at.x + aimed.x - stands.x, target_at.y + aimed.y - stands.y,
+                           (target_at.z + aimed.z - stands.z) & 0xFF};
+    const int dir = closest_direction_in_range(at.x, at.y, target_at.x, target_at.y, 16, 0, 15);
+    const auto muzzle = shot_muzzle(world, anims, npc, dir);
+    if (!muzzle || !to_shoot) {
         if (clear(chest, aim)) return true;
         if (!muzzle) return false;
     }
-    const World::Point gun{at.x + muzzle->x, at.y + muzzle->y, ((at.z & 0xFF) + muzzle->z) & 0xFF};
-    return position_free(world_, kProjectileShape, gun) && clear(gun, aim);
+    // The muzzle is that of the NPC as it is now.
+    const int lower = drop - (world.enemy_kneels(npc) ? kKneelingDrop : 0);
+    const World::Point gun{at.x + muzzle->x, at.y + muzzle->y, ((at.z & 0xFF) + muzzle->z - lower) & 0xFF};
+    return position_free(world, kProjectileShape, gun) && clear(gun, aim);
+}
+
+// @orig none: port addition (advanced AI)
+bool HuntWalk::exposed(const World::Point& at) const {
+    return in_line_of_fire(world_, anims_, owner(), at, order_.goal, false,
+                           order_.aim == Aim::Expose || order_.aim == Aim::Flank);
+}
+
+// @orig none: port addition (advanced AI)
+bool HuntWalk::hidden(const World::Point& at) const {
+    if (!exposed(at)) return true;
+    const Item* self = world_.get(owner());
+    return self && can_kneel(anims_, self->shape) &&
+           !in_line_of_fire(world_, anims_, owner(), at, order_.goal, true, false);
 }
 
 // @orig none: port addition (advanced AI)
@@ -419,8 +439,8 @@ bool HuntWalk::find_candidate() {
     }
     for (int k = 0; k < kLinesPerSlice && tried_ < candidates_.size(); ++k, ++tried_) {
         const int place = candidates_[tried_];
-        if (exposed(search_->places()[static_cast<std::size_t>(place)].at) ==
-            (order_.aim == Aim::Expose || order_.aim == Aim::Flank)) {
+        const World::Point& at = search_->places()[static_cast<std::size_t>(place)].at;
+        if (order_.aim == Aim::Expose || order_.aim == Aim::Flank ? exposed(at) : hidden(at)) {
             chosen_ = place;
             return true;
         }

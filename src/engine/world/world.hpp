@@ -483,6 +483,23 @@ public:
         info.bytes[4] = static_cast<std::uint8_t>((info.bytes[4] & 0xF0) | (z >> 1));
     }
 
+    // The footpad height of an item: its shape's, or the kneeling Silencer's
+    // for a kneeling enemy (port addition, enemy_moves.hpp). The player's is
+    // in his shape (set_footpad_z), which he is the only one to have.
+    // @orig none: port addition (advanced AI)
+    std::uint8_t footpad_z(const Item& item) const {
+        constexpr std::uint8_t kKneelingHeight = 6;
+        const ShapeInfo* info = shape_info(item.shape);
+        const std::uint8_t z = info ? info->footpad_z : std::uint8_t{0};
+        return enemy_kneels(item.id) ? std::min(z, kKneelingHeight) : z;
+    }
+    // Record +0x13 bit 2, of an NPC other than the player, alive.
+    bool enemy_kneels(ObjId id) const {
+        if (id < 2) return false;
+        const auto r = npc_record(id);
+        return !r.empty() && (r[0x13] & 0x05) == 0x04;
+    }
+
     // Creates the items of one map from FIXED.DAT; returns the top-level ids.
     // For viewers; the game changes maps with load_map / unload_map.
     std::vector<ObjId> load_fixed_map(const FlexArchive& fixed, std::size_t map);
@@ -531,7 +548,8 @@ public:
     // (twelve arrays; free slots keep what they held last) and its lists
     // (map number, fast area, cell heads and counts, free lists, pending
     // stack). Throws if an item has an id past the table.
-    std::vector<std::uint8_t> saved_item_table(const Item* pose_override = nullptr) const;
+    // `poses`: items written instead of those of the same ids.
+    std::vector<std::uint8_t> saved_item_table(std::span<const Item> poses = {}) const;
     std::vector<std::uint8_t> saved_item_lists() const;
     // Entry 10 (NPC_10f0_00bc): the NPC table as is.
     std::span<const std::uint8_t> npc_table() const { return npcs_; }

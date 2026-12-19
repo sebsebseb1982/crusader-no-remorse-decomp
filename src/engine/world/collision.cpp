@@ -25,6 +25,14 @@ Box box_of(const ShapeInfo* info, bool mirrored) {
     return b;
 }
 
+// The box of an item in the way: a kneeling enemy is lower than its shape.
+// @orig none: port addition (advanced AI)
+Box box_of(const World& world, const Item& item, const ShapeInfo* info, bool mirrored) {
+    Box b = box_of(info, mirrored);
+    if (world.enemy_kneels(item.id)) b.h = world.footpad_z(item) * 8;
+    return b;
+}
+
 constexpr std::int32_t kMaxZ = 250;
 
 // State shared by the per-item test (the original's sweep object).
@@ -66,7 +74,7 @@ struct Sweep {
     // @orig 10E8:032E
     void test(const Item& c) {
         const ShapeInfo* info = world.shape_info(c.shape);
-        const Box cb = box_of(info, c.flags & 0x0020);
+        const Box cb = box_of(world, c, info, c.flags & 0x0020);
         const std::int32_t cx = static_cast<std::uint16_t>(c.x), cy = static_cast<std::uint16_t>(c.y);
         const std::int32_t cz = static_cast<std::uint8_t>(c.z);
 
@@ -275,7 +283,7 @@ bool box_free(const World& world, std::int32_t w, std::int32_t d, std::int32_t h
                 const std::int32_t cz = c.z & 0xFF;
                 if (cx < x0 || cx > x1 + 0x100 || cy < y0 || cy > y1 + 0x100 || cz > z1) continue;
                 const ShapeInfo* info = world.shape_info(c.shape);
-                const Box cb = box_of(info, false);
+                const Box cb = box_of(world, c, info, false);
                 if (cx - cb.w + 1 > x1 || cy - cb.d + 1 > y1 || z0 > cz + cb.h - 1) continue;
                 found |= collision_mask(info) & 0x7FFF;
                 if (first_solid && *first_solid == 0 && (found & 1)) *first_solid = id;

@@ -23,6 +23,7 @@
 #include "engine/world/auto_firer.hpp"
 #include "engine/world/chargers.hpp"
 #include "engine/world/collision.hpp"
+#include "engine/world/enemy_moves.hpp"
 #include "engine/world/christmas_rockets.hpp"
 #include "engine/world/christmas_snow.hpp"
 #include "engine/world/glass_debris.hpp"
@@ -2342,7 +2343,7 @@ HuntScore compare_hunts(const std::filesystem::path& data, const std::string& sa
 // places he can be seen there too: those saves are no use here.
 struct LostHunt {
     bool ran = false;
-    int stage_at[7] = {-1, -1, -1, -1, -1, -1, -1};  // first tick of each Hunt::Stage after the loss
+    int stage_at[10] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};  // first tick of each Hunt::Stage after the loss
     int places = 0;                      // places searched
     int from_home = 0;                   // when it keeps watch
     bool heard = false;                  // the shot sent it hunting again
@@ -2442,6 +2443,7 @@ struct Duel {
     int seen = 0, ticks = 0;       // ticks in sight of the player, and in all
     int before = 0, after = 0;     // its distance when badly wounded, and the farthest in the 8 s after
     bool hid = false;              // out of sight when under cover
+    int kneels = 0, side_steps = 0, moves = 0;  // moves: ticks in an action of enemy_moves.hpp
     double worst_ms = 0;
 };
 
@@ -2508,14 +2510,114 @@ Duel duel(const std::filesystem::path& data, const std::string& save, bool advan
         if (a) {
             out.covers = std::max(out.covers, a->hunting().covers);
             out.hid = out.hid || (a->hunting().stage == Hunt::Stage::Hide && !seen);
+            out.kneels = std::max(out.kneels, a->hunting().kneels);
+            out.side_steps = std::max(out.side_steps, a->hunting().side_steps);
         }
+        out.moves += is_enemy_move(w.npc_word(hunter, npc::kLastAnim));
     }
     out.shots = game.shots_fired() - shots;
     std::printf("duel %s, advanced %d: %d shots, in sight %d %% of %d ticks, %d covers (hid %d), wounded %d -> %d away, "
-                "worst %.2f ms, fit: %d shots, %d ticks in sight\n", save.c_str(), advanced, out.shots, out.ticks ? 100 * out.seen / out.ticks : 0,
+                "worst %.2f ms, fit: %d shots, %d ticks in sight, %d kneels, %d side steps\n", save.c_str(), advanced, out.shots, out.ticks ? 100 * out.seen / out.ticks : 0,
                 out.ticks, out.covers, out.hid, out.before, out.after, out.worst_ms, out.healthy_shots,
-                healthy_seen);
+                healthy_seen, out.kneels, out.side_steps);
     return out;
+}
+
+// Port addition (enemy_moves.hpp): the side steps and the kneeling made from
+// the game's pictures, the height of a kneeling enemy, and a save made then.
+void test_enemy_moves(const std::filesystem::path& data) {
+    const std::filesystem::path saves = std::filesystem::temp_directory_path() / "crusader_enemy_moves";
+    std::filesystem::remove_all(saves);
+    std::filesystem::create_directories(saves);
+    Game game(data, saves);
+    game.config().advanced_ai = true;
+    game.load_save_file(test_saves(data) / "SAVEGAME.3");
+    settle(game);
+    World& w = game.world();
+    const AnimDat& anims = game.animations();
+    const AnimDat original = AnimDat::load(data / "STATIC/ANIM.DAT");
+    const FlexArchive archive = FlexArchive::open(data / "STATIC/SHAPES.FLX");
+    const auto first_added = [&](std::uint16_t shape) { return Shape::parse(archive.entry(shape)).frames().size(); };
+    for (std::uint16_t shape = 0; shape < AnimDat::kShapes; ++shape)
+        for (std::uint16_t a = EnemyMoves::kStepRight; a <= EnemyMoves::kRise; ++a) CHECK(!original.action(shape, a));
+    for (const std::uint16_t shape : std::initializer_list<std::uint16_t>{0x2FD, 0x4D1, 0x371, 0x3AC, 0x384, 0x1B4, 0x2DF}) {
+        CHECK(can_side_step(anims, shape) && can_kneel(anims, shape));
+        const auto& frames = game.shapes().get(shape)->frames();
+        const std::size_t added = first_added(shape);
+        CHECK(frames.size() > added);
+        for (std::size_t i = added; i < frames.size(); ++i) {
+            // A whole person, on its feet.
+            const ShapeFrame& f = frames[i];
+            CHECK(f.runs_match_width() && f.height >= 50 && f.height <= 110 && f.width >= 15 && f.width <= 110);
+            CHECK(f.yoff >= 45 && f.yoff <= 105);
+        }
+        const auto ground = [&](std::uint16_t action, int dir) {
+            const AnimAction& a = *anims.action(shape, action);
+            int sum = 0;
+            for (std::size_t i = 0; i < a.frame_count(); ++i) {
+                CHECK(a.frame(dir, i)->frame >= added && !a.frame(dir, i)->fires_weapon());
+                sum += a.frame(dir, i)->distance;
+            }
+            return sum;
+        };
+        for (int d = 0; d < 16; ++d) {
+            const int right = ground(EnemyMoves::kStepRight, d) + ground(EnemyMoves::kStepRightOn, d);
+            const int left = ground(EnemyMoves::kStepLeft, d) + ground(EnemyMoves::kStepLeftOn, d);
+            CHECK(right >= 15 && right <= 90 && left <= -15 && left >= -90);
+        }
+        // Kneeling, the head is lower than standing in every direction.
+        for (int d = 0; d < 16; ++d) {
+            const int low = frames[anims.action(shape, EnemyMoves::kKneel)->frame(d, 0)->frame].yoff;
+            const int high = frames[anims.action(shape, 4)->frame(d, 0)->frame].yoff;
+            if (low + 2 > high) std::printf("enemy moves: shape %03X, direction %d: %d kneeling, %d standing\n", shape, d, low, high);
+            CHECK(low + 2 <= high);
+        }
+    }
+
+    // Near the player, where the animations run: kneeling, it is lower, and not
+    // the others of its shape.
+    std::vector<ObjId> guards;
+    for (ObjId id = 2; id < 0x100; ++id)
+        if (const Item* i = w.get(id); i && can_kneel(anims, i->shape) && !w.is_dead(id) && (i->z & 0xFF) != 0xFE)
+            guards.push_back(id);
+    CHECK(!guards.empty());
+    if (guards.empty()) return;
+    const ObjId guard = guards.front();
+    const std::uint16_t its_shape = w.get(guard)->shape;
+    RouteSearch flood(w, anims, 1, 1, {}, -1, 400);
+    flood.advance(400);
+    for (const auto& p : flood.places()) {
+        if (p.cost < 300 || p.cost > 700) continue;
+        w.move_item(guard, p.at.x, p.at.y, p.at.z);
+        if (sees_target(w, anims, guard, 1)) break;
+    }
+    const Item& g = *w.get(guard);
+    CHECK(w.npc_word(guard, npc::kLastAnim) < 0x40);
+    const World::Point chest{g.x - 8, g.y - 8, (g.z & 0xFF) + 64};
+    ObjId hit = 0;
+    CHECK(w.footpad_z(g) == 10 && !position_free(w, kProjectileShape, chest, &hit) && hit == guard);
+    const int aimed = aim_point(w, 1, guard).z;
+    game.kernel().fail_processes(guard, Kernel::kAnyType, 1);
+    CHECK(do_anim(game.kernel(), w, anims, guard, EnemyMoves::kKneelDown, kDirCurrent, 10000, true) != 0);
+    CHECK(w.enemy_kneels(guard) && w.footpad_z(g) == 6 && w.shape_info(its_shape)->footpad_z == 10);
+    CHECK(position_free(w, kProjectileShape, chest) && aim_point(w, 1, guard).z == aimed - kKneelingDrop);
+    for (int i = 0; i < 6; ++i) game.update(kFrameUs);
+    CHECK(w.npc_word(guard, npc::kLastAnim) == EnemyMoves::kKneelDown && g.frame >= first_added(its_shape));
+    // Saved standing: the original's own pictures only.
+    game.set_save_name(9, "KNEELING");
+    game.save_game(9);
+    CHECK(w.enemy_kneels(guard));
+    {
+        const FlexArchive save = FlexArchive::open(saves / "SAVEGAME.9");
+        const auto npcs = save.entry(10);
+        const auto r = npcs.subspan(guard * kNpcRecordSize, kNpcRecordSize);
+        CHECK(r[npc::kLastAnim] == 4 && r[npc::kLastAnim + 1] == 0 && !(r[npc::kFlags13] & 0x04));
+        CHECK((r[npc::kFrameHigh] << 8) < static_cast<int>(first_added(its_shape)));
+    }
+    // Any other action makes it stand up.
+    do_anim(game.kernel(), w, anims, guard, 4, kDirCurrent, 10000, true);
+    CHECK(!w.enemy_kneels(guard) && w.footpad_z(g) == 10);
+    std::filesystem::remove_all(saves);
 }
 
 // Every enemy of the level hunts at once for 20 s, the player never dying and
@@ -2877,6 +2979,10 @@ void test_advanced_ai(const std::filesystem::path& data) {
         CHECK(now.ran && now.healthy_shots >= 5 && now.covers >= 2 && now.hid);
         CHECK(now.seen * 100 < now.ticks * 85);
         CHECK(now.after > now.before + 80);
+        // Its weapon aimed, it steps aside or kneels between two bursts; the
+        // original never does.
+        CHECK(now.kneels + now.side_steps >= 4 && now.moves > 0);
+        CHECK(old.kneels + old.side_steps == 0 && old.moves == 0);
     }
     // Where it finds little cover, it must not spend its time running to places
     // in sight of the player (its muzzle sticks out past its chest).
@@ -11696,6 +11802,11 @@ int run_tests(int argc, char** argv) {
         lose_player(data, argv[3]);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--enemy-moves") {
+        test_enemy_moves(data);
+        std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--advanced-ai") {
         test_advanced_ai(data);
         std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
@@ -12059,6 +12170,7 @@ int run_tests(int argc, char** argv) {
     test_firing(data);
     test_remains_loot(data);
     test_combat_zone(data);
+    test_enemy_moves(data);
     test_advanced_ai(data);
     test_machine_gun_vibration(data);
     test_auto_firer(data);

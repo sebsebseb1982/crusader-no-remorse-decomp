@@ -443,7 +443,7 @@ std::size_t World::load_saved_items(const FlexArchive& save) {
 }
 
 // @orig 10B0:0B67 (entry 0)
-std::vector<std::uint8_t> World::saved_item_table(const Item* pose_override) const {
+std::vector<std::uint8_t> World::saved_item_table(std::span<const Item> poses) const {
     std::vector<std::uint8_t> out(kItemTableSize, 0);
     std::size_t offsets[12];
     std::size_t pos = 0;
@@ -525,7 +525,8 @@ std::vector<std::uint8_t> World::saved_item_table(const Item* pose_override) con
     for (const auto& [id, item] : stale_) write(item);
     for (const auto& [id, item] : items_) {
         if (item.sprite_only) continue;
-        write(pose_override && pose_override->id == id ? *pose_override : item);
+        const auto pose = std::find_if(poses.begin(), poses.end(), [&, i = id](const Item& p) { return p.id == i; });
+        write(pose != poses.end() ? *pose : item);
     }
     // A container's quality heads its chain.
     for (const auto& [id, item] : items_) {
