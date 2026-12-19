@@ -46,13 +46,18 @@ bool weapon_keeps_actions(const World& w, ObjId id) {
     return !weapon || dtable::weapon(weapon->shape).keeps_actions();
 }
 
+// @orig none: record +0x69, part of NPC_10f0_1f9a
+std::uint32_t last_hit(const World& w, ObjId id) {
+    const auto r = w.npc_record(id);
+    if (r.empty()) return 0;
+    return r[npc::kLastHit] | r[npc::kLastHit + 1] << 8 | r[npc::kLastHit + 2] << 16 |
+           static_cast<std::uint32_t>(r[npc::kLastHit + 3]) << 24;
+}
+
 // NPC_10f0_1f9a: hit within the last 120 ticks.
 // @orig 10F0:1F9A
 bool recently_hit(const World& w, ObjId id, std::uint32_t now) {
-    const auto r = w.npc_record(id);
-    if (r.empty()) return false;
-    const std::uint32_t hit = r[npc::kLastHit] | r[npc::kLastHit + 1] << 8 | r[npc::kLastHit + 2] << 16 |
-                              static_cast<std::uint32_t>(r[npc::kLastHit + 3]) << 24;
+    const std::uint32_t hit = last_hit(w, id);
     return hit != 0 && now <= hit + 120;
 }
 
@@ -66,6 +71,10 @@ int action_directions(const World& w, const AnimDat& anims, ObjId id, std::uint1
 int chebyshev3(const Item& a, const Item& b) {
     return std::max({std::abs(static_cast<std::int16_t>(a.x - b.x)), std::abs(static_cast<std::int16_t>(a.y - b.y)),
                      std::abs((a.z & 0xFF) - (b.z & 0xFF))});
+}
+
+int chebyshev(const World::Point& a, const World::Point& b) {
+    return std::max(std::abs(a.x - b.x), std::abs(a.y - b.y));
 }
 
 }  // namespace
@@ -378,9 +387,327 @@ void AttackProcess::approach() {
     double_time_ = false;
     sighted_ = false;
     moved_ = true;
+    if (hunt_.started && hunts()) {
+        if (const Item* self = world_.get(owner())) chase(world_.location(*self));
+        return;
+    }
     const ObjId target = world_.npc_word(owner(), npc::kTarget);
     const Pid pid = walk_to(kernel(), world_, anims_, owner(), target, {}, 0xC, 0x40, false);
     if (pid != 0) wait_for(pid);
+}
+
+// @orig none: port addition (advanced AI)
+bool AttackProcess::hunts() const {
+    if (!world_.advanced_ai() || stationary_ || timed_) return false;
+    const Item* self = world_.get(owner());
+    return self && anims_.action(self->shape, 0x24) && anims_.action(self->shape, 0x24)->looping() &&
+           anims_.action(self->shape, 0x24)->frame_count() > 1;  // else it has no walk (turrets)
+}
+
+// @orig none: port addition (advanced AI)
+void AttackProcess::hear(std::uint32_t now) {
+    const Item* target = world_.get(world_.state.controlled_npc);
+    if (!target || !hunt_.started) return;
+    hunt_.learn(world_.location(*target), now);
+    if (hunt_.stage >= Hunt::Stage::Cover) return;  // it knows, and stays under cover
+    hunt_.stage = Hunt::Stage::Chase;
+    hunt_.blocked = 0;
+}
+
+// @orig none: port addition (advanced AI)
+void AttackProcess::note_way(std::vector<World::Point> way) {
+    hunt_.way = std::move(way);
+    hunt_.way_at = kernel().ticks();
+}
+
+// With the target in sight for a while, it tells the others where it is, and
+// calls the armed NPCs around that do not fight yet, as a shot of the player
+// would (wake_npcs_on_screen): those that would not fight are left alone.
+// @orig none: port addition (advanced AI)
+void AttackProcess::shout(std::uint32_t now, const World::Point& here) {
+    Hunt& h = hunt_;
+    if (now < h.sight_since + Hunt::kShoutTicks || now < h.next_shout) return;
+    h.next_shout = now + Hunt::kShoutAgain;
+    Kernel& k = kernel();
+    for (ObjId id = 2; id < 0x100; ++id) {
+        const Item* other = world_.get(id);
+        if (!other || id == owner() || id == world_.state.controlled_npc || (other->z & 0xFF) == 0xFE || world_.is_dead(id))
+            continue;
+        const int away = chebyshev(here, world_.location(*other));
+        if (away > Hunt::kShoutRadius) continue;
+        if (auto* attack = dynamic_cast<AttackProcess*>(k.find_process(id, AttackProcess::kType))) {
+            if (attack->hunts()) attack->hear(now);
+            continue;
+        }
+        const auto r = world_.npc_record(id);
+        if (away > Hunt::kCallRadius || r.empty() || in_combat(world_, id) || (r[npc::kStance] & 0x01) ||
+            world_.active_weapon(id) == 0 || !world_.is_partly_in_combat_zone(*other) ||
+            std::abs((here.z & 0xFF) - (other->z & 0xFF)) > 0x40)
+            continue;
+        const std::uint16_t activity = word_at(r, npc::kActivity), alarmed = word_at(r, npc::kDefaultActivity + 4);
+        if (activity == 8) {
+            set_activity(k, world_, anims_, id, 5);
+        } else if (activity != alarmed && (alarmed == 5 || (alarmed >= 9 && alarmed <= 12))) {
+            set_activity(k, world_, anims_, id, 0x72);
+        } else {
+            continue;
+        }
+        if (in_combat(world_, id)) set_target(k, world_, anims_, id, world_.state.controlled_npc);
+    }
+}
+
+// After a burst, with another enemy firing from the same side, whether it goes
+// round the target. One at a time, and not when badly wounded.
+// @orig none: port addition (advanced AI)
+bool AttackProcess::wants_flank(std::uint32_t now, const World::Point& here) {
+    Hunt& h = hunt_;
+    const Item* self = world_.get(owner());
+    if (!self || !takes_full_bullet_damage(self->shape)) return false;  // a robot
+    if (now < h.next_flank || last_shot_ <= h.flank_decided || world_.npc_hp(owner()) * 3 <= h.full_hp) return false;
+    h.flank_decided = now;
+    bool beside = false;
+    for (const AttackProcess* other : hunters_around(kernel(), world_, owner())) {
+        const Hunt& o = other->hunting();
+        if (o.stage == Hunt::Stage::Flank) return false;
+        beside = beside ||
+                 (o.pins(now) && same_side(h.known, here, world_.location(*world_.get(other->owner()))));
+    }
+    return beside && rnd(world_, 100) < 25 + 10 * std::clamp<int>(world_.state.difficulty, 1, 4);
+}
+
+// @orig none: port addition (advanced AI)
+void AttackProcess::walk_hunting(HuntWalk::Order order) {
+    moved_ = true;
+    const Pid pid = hunt_walk(kernel(), world_, anims_, owner(), std::move(order));
+    if (pid == 0) return;
+    hunt_.walking = true;
+    wait_for(pid);
+}
+
+// Walks to where the target was last known, a few steps at a time.
+// @orig none: port addition (advanced AI)
+void AttackProcess::chase(const World::Point& here) {
+    // It is there already, or as near as it can go (a target on a ledge).
+    if (chebyshev(here, hunt_.known) <= 0x50 || (hunt_.went && chebyshev(hunt_.goal, hunt_.known) <= 0x40)) {
+        hunt_.went = false;
+        if (hunt_.seen_at == kernel().ticks()) {
+            // In sight, but too steep a shot (run): it steps back.
+            walk_hunting({HuntWalk::Aim::Explore, hunt_.known, Hunt::kChaseSteps, {hunt_.known, here}, 0, 0, false});
+        } else {
+            sleep(30);
+        }
+        return;
+    }
+    hunt_.goal = hunt_.known;
+    walk_hunting({HuntWalk::Aim::Reach, hunt_.known, Hunt::kChaseSteps, {}, 0, 0});
+}
+
+// After each burst and each hit it took, whether it goes under cover.
+// @orig none: port addition (advanced AI)
+bool AttackProcess::wants_cover(std::uint32_t now) {
+    Hunt& h = hunt_;
+    const ObjId id = owner();
+    const Item* self = world_.get(id);
+    if (!self || !takes_full_bullet_damage(self->shape)) return false;  // a robot
+    const std::uint32_t hit = last_hit(world_, id);
+    const bool hurt = hit > h.decided_at, fired = last_shot_ > h.decided_at;
+    if (!hurt && !fired) return false;
+    if (!h.fell_back && world_.npc_hp(id) * 3 <= h.full_hp) {
+        h.decided_at = now;
+        return true;
+    }
+    // Not before it fired since the last time: it is there to fight.
+    if (now < h.next_cover || last_shot_ <= h.next_cover) return false;
+    h.decided_at = now;
+    // One of the group fights when the others hide.
+    int hiding = 0, fighting = 0;
+    for (const AttackProcess* other : hunters_around(kernel(), world_, id)) {
+        hiding += other->hunting().hiding();
+        fighting += other->hunting().pins(now);
+    }
+    if (hiding > 0 && hiding >= fighting) return false;
+    const int chance = 10 + 10 * std::clamp<int>(world_.state.difficulty, 1, 4) + (hurt ? 35 : 0);
+    return rnd(world_, 100) < chance;
+}
+
+// @orig none: port addition (advanced AI)
+void AttackProcess::go_under_cover() {
+    walk_hunting({hunt_.retreating ? HuntWalk::Aim::Retreat : HuntWalk::Aim::Cover, hunt_.known, 0, {}, 0, 0, false});
+}
+
+// Going under cover, waiting there, coming out. False: that is over, or the
+// target is in sight, and the fight goes on.
+// @orig none: port addition (advanced AI)
+bool AttackProcess::cover_round(std::uint32_t now, const World::Point& here, bool woke, std::uint32_t result,
+                                bool sees) {
+    Hunt& h = hunt_;
+    const ObjId id = owner();
+    const auto over = [&](std::uint32_t wait) {
+        h.stage = Hunt::Stage::Chase;
+        h.blocked = 0;
+        h.next_cover = now + wait;
+        h.decided_at = now;
+        return false;
+    };
+    switch (h.stage) {
+    case Hunt::Stage::Cover: {
+        // A hit ends a walk, as in the original: all the more reason to go.
+        if (woke && wake_failed() && ++h.cover_tries < Hunt::kCoverTries) {
+            go_under_cover();
+            return true;
+        }
+        // Nowhere to hide around here: not again for a while.
+        if (!woke || result != HuntWalk::kArrived) return over(600);
+        ++h.covers;
+        h.stage = Hunt::Stage::Hide;
+        h.hidden_at = now;
+        h.hide_until = now + (h.retreating ? Hunt::kAmbushTicks + rnd(world_, Hunt::kAmbushMore)
+                                     : Hunt::kHideTicks + rnd(world_, Hunt::kHideMore));
+        const int dir = direction_8(here.x, here.y, h.known.x, h.known.y);
+        const Pid turned = turn_to(kernel(), world_, anims_, id, dir, true, !weapon_drawn(world_, id));
+        if (turned != 0) wait_for(turned);
+        return true;
+    }
+    case Hunt::Stage::Hide:
+        // Found: it fights from where it is.
+        if (sees || last_hit(world_, id) > h.hidden_at) return over(120);
+        if (now < h.hide_until) {
+            sleep(10);
+            return true;
+        }
+        h.stage = Hunt::Stage::Peek;
+        walk_hunting({HuntWalk::Aim::Expose, h.known, 0, {}, 0, 0});
+        return true;
+    case Hunt::Stage::Flank:
+        // A hit ends the walk: it goes on, a few times.
+        if (woke && wake_failed() && ++h.flank_tries < Hunt::kCoverTries) {
+            walk_hunting({HuntWalk::Aim::Flank, h.known, 0, {}, 0, 0, false});
+            return true;
+        }
+        h.flanks += woke && result == HuntWalk::kArrived;
+        h.next_flank = now + Hunt::kFlankAgain;
+        return over(240);
+    default:  // Peek: in sight, it shoots; else it goes and looks
+        return over(240 + rnd(world_, 240));
+    }
+}
+
+// @orig none: port addition (advanced AI)
+bool AttackProcess::hunt(std::uint32_t now, const Item& self, const Item& target) {
+    Hunt& h = hunt_;
+    Kernel& k = kernel();
+    const ObjId id = owner();
+    const World::Point here = world_.location(self), at = world_.location(target);
+    if (!h.started) {
+        // What started the fight told it where the target is.
+        h.started = true;
+        h.home = here;
+        h.learn(at, now);
+        h.seen_at = now;
+    }
+    const bool woke = h.walking;
+    const std::uint32_t result = woke ? wake_result() : std::uint32_t{HuntWalk::kStopped};
+    h.walking = false;
+    if (woke) {
+        h.blocked = result == HuntWalk::kBlocked ? h.blocked + 1 : 0;
+        h.went = h.stage == Hunt::Stage::Chase && result == HuntWalk::kArrived;
+    }
+    const auto enter = [&](Hunt::Stage stage) {
+        h.stage = stage;
+        h.blocked = 0;
+    };
+
+    h.full_hp = std::max<int>(h.full_hp, world_.npc_hp(id));
+
+    // Keeping watch, it only sees in front of it, as a guard does.
+    const bool sees = h.stage == Hunt::Stage::Watch ? sees_controlled(world_, anims_, id)
+                                                    : sees_target(world_, anims_, id, target.id);
+    if (!sees) h.sight_since = 0;
+    else if (h.sight_since == 0) h.sight_since = now;
+    if (h.stage >= Hunt::Stage::Cover) {
+        if (sees) {
+            h.learn(at, now);
+            h.seen_at = now;
+        }
+        if (cover_round(now, here, woke, result, sees)) return true;
+    }
+    if (sees || recently_hit(world_, id, now)) {
+        if (h.stage != Hunt::Stage::Chase) enter(Hunt::Stage::Chase);
+        h.learn(at, now);
+        if (sees) {
+            h.seen_at = now;
+            shout(now, here);
+            if (wants_flank(now, here)) {
+                h.flank_tries = 0;
+                enter(Hunt::Stage::Flank);
+                walk_hunting({HuntWalk::Aim::Flank, h.known, 0, {}, 0, 0, false});
+                return true;
+            }
+            if (wants_cover(now)) {
+                h.retreating = !h.fell_back && world_.npc_hp(id) * 3 <= h.full_hp;
+                h.fell_back = h.fell_back || h.retreating;
+                h.cover_tries = 0;
+                enter(Hunt::Stage::Cover);
+                go_under_cover();
+                return true;
+            }
+            if (woke && result == HuntWalk::kSaw) force_sight();
+            return false;
+        }
+    } else if (h.stage == Hunt::Stage::Chase && now < h.seen_at + Hunt::kScentTicks) {
+        h.learn(at, now);
+    }
+    // Just lost: the original's round (it may go on firing for a while).
+    if (h.stage == Hunt::Stage::Chase && now < h.seen_at + Hunt::kReactionTicks) return false;
+
+    if (h.stage == Hunt::Stage::Chase) {
+        const bool there = chebyshev(here, h.known) <= 0x50 || (h.went && chebyshev(h.goal, h.known) <= 0x40);
+        if (!there && h.blocked < 3) {
+            if (h.blocked != 0 && !woke) h.blocked = 0;
+            if (h.blocked != 0) sleep(15);
+            h.went = false;
+            h.goal = h.known;
+            walk_hunting({HuntWalk::Aim::Reach, h.known, Hunt::kChaseSteps, {}, 0, 0});
+            return true;
+        }
+        enter(Hunt::Stage::Search);
+        h.searched.assign(1, h.known);
+        h.searched.push_back(here);
+    } else if (h.stage == Hunt::Stage::Search && woke) {
+        // It looks around where it came.
+        h.searched.push_back(here);
+        const Pid turned = turn_to(k, world_, anims_, id, rnd(world_, 8) * 2, true, !weapon_drawn(world_, id));
+        if (turned != 0) wait_for(turned);
+        sleep(30);
+        return true;
+    }
+    if (h.stage == Hunt::Stage::Search) {
+        if (h.searched.size() < 2 + Hunt::kSearchPoints && h.blocked < 2) {
+            // The others' places too, when they search around the same one.
+            std::vector<World::Point> searched = h.searched;
+            for (const AttackProcess* other : hunters_around(k, world_, id)) {
+                const Hunt& o = other->hunting();
+                if ((o.stage != Hunt::Stage::Search && o.stage != Hunt::Stage::Return) || chebyshev(o.known, h.known) > 0x200) continue;
+                searched.insert(searched.end(), o.searched.begin(), o.searched.end());
+                if (o.stage == Hunt::Stage::Search && o.walking && !o.way.empty()) searched.push_back(o.way.back());
+            }
+            walk_hunting({HuntWalk::Aim::Explore, h.known, 0, std::move(searched), h.heading_x, h.heading_y});
+            return true;
+        }
+        enter(Hunt::Stage::Return);
+    }
+    if (h.stage == Hunt::Stage::Return) {
+        const bool back = chebyshev(here, h.home) <= 0x50 || (woke && result == HuntWalk::kArrived);
+        if (!back && h.blocked < 3) {
+            walk_hunting({HuntWalk::Aim::Reach, h.home, 0, {}, 0, 0});
+            return true;
+        }
+        enter(Hunt::Stage::Watch);
+    }
+    if (rnd(world_, 5) == 0)
+        turn_to(k, world_, anims_, id, rnd(world_, 8) * 2, true, !weapon_drawn(world_, id));
+    sleep(30);
+    return true;
 }
 
 // @orig ?: ATTACK.C helper (segment 1110), not split yet
@@ -559,6 +886,9 @@ void AttackProcess::run() {
             return;
         }
     }
+
+    // Port addition (advanced AI): out of its sight, the target is hunted.
+    if (hunts() && hunt(now, *self, *t)) return;
 
     if (target_dir == -1) target_dir = target_direction(target, dirs);
     const int distance = chebyshev3(*self, *t);

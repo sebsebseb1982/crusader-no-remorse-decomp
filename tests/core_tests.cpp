@@ -262,6 +262,13 @@ void check_config() {
     check(!GameConfig::parse(drawing.text()).draw_on_aim && drawing.text().find("drawonaim=false") != std::string::npos,
           "config drawonaim off round trip");
 
+    // "advancedai" (port addition): off by default and on a fresh install,
+    // written only when set, not part of the original game.
+    GameConfig ai = GameConfig::parse("followplayer=false\r\n");
+    check(!ai.advanced_ai && ai.text().find("advancedai") == std::string::npos, "config advancedai default off");
+    ai.advanced_ai = true;
+    check(GameConfig::parse(ai.text()).advanced_ai, "config advancedai on round trip");
+    check(!ai.without_enhancements().advanced_ai && !GameConfig::parse("").advanced_ai, "config advancedai off");
     // "preciseaim" (port addition): off by default, written only when set.
     GameConfig precise = GameConfig::parse("irq=7\r\n");
     check(!precise.precise_aim && precise.text().find("preciseaim") == std::string::npos,

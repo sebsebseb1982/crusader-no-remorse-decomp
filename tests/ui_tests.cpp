@@ -269,6 +269,11 @@ void test_enhancements_pages() {
     CHECK(screen.page() == Page::Main && screen.focus() == screen.row_of(Entry::Effects) && !screen.closed());
     // "retour" on a page does the same.
     choose(screen, Entry::Game);
+    CHECK(!config.advanced_ai);
+    choose(screen, Entry::AdvancedAi);
+    CHECK(config.advanced_ai);
+    choose(screen, Entry::AdvancedAi);
+    CHECK(!config.advanced_ai);
     // Without its library the option still switches on: the game then
     // generates the library (game/voxel_generator.hpp).
     choose(screen, Entry::VoxelSilencer);

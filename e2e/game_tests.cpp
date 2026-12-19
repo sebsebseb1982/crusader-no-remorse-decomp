@@ -2249,6 +2249,532 @@ void test_auto_firer(const std::filesystem::path& data) {
     CHECK(launched - held <= 2);
 }
 
+std::vector<ObjId> attackers(Game& game);
+
+// Port addition, the advanced AI (hunt.hpp), against the original's in a real
+// level: a fighter is put at places it can walk from to the player, out of his
+// sight, all the other NPCs away, and the time it takes to see him is measured.
+struct HuntScore {
+    int places = 0, found[2] = {0, 0};  // [0] the original's, [1] the advanced AI's
+    long ticks[2] = {0, 0};             // on the places both found him from
+    double worst_ms = 0;                // of a Game::update with the advanced AI
+};
+
+HuntScore compare_hunts(const std::filesystem::path& data, const std::string& save, int wanted) {
+    HuntScore score;
+    Game game(data, test_saves(data));
+    ObjId hunter = 0;
+    const auto ready = [&](bool advanced) {
+        game.config().advanced_ai = advanced;
+        if (save.size() <= 2) game.load_save(std::stoi(save));
+        else game.load_save_file(test_saves(data) / save);
+        settle(game);
+        World& w = game.world();
+        hunter = 0;
+        for (ObjId id = 2; id < 0x100; ++id) {
+            const Item* i = w.get(id);
+            if (!i || w.is_dead(id)) continue;
+            const std::uint16_t s = i->shape;
+            const bool fighter = s == 0x2FD || s == 0x384 || s == 0x371 || s == 0x1B4 || s == 0x2DF || s == 0x4D1;
+            if (hunter == 0 && fighter && w.active_weapon(id) != 0) hunter = id;
+        }
+        for (ObjId id = 2; id < 0x100; ++id)
+            if (const Item* i = w.get(id); i && id != hunter && !w.is_dead(id)) w.move_item(id, i->x, i->y, 0xFE);
+    };
+    ready(false);
+    if (hunter == 0) return score;
+    std::vector<World::Point> starts;
+    {
+        const World& w = game.world();
+        RouteSearch flood(w, game.animations(), 1, 1, {}, -1, 700);
+        flood.advance(700);
+        std::vector<const RouteSearch::Place*> far;
+        for (const auto& p : flood.places()) if (p.cost > 450) far.push_back(&p);
+        for (std::size_t i = 0; i < far.size(); ++i) {
+            const World::Point& at = far[i]->at;
+            bool apart = true;
+            for (const auto& s : starts) apart = apart && (std::abs(s.x - at.x) > 160 || std::abs(s.y - at.y) > 160);
+            if (apart && static_cast<int>(starts.size()) < wanted * 4) starts.push_back(at);
+        }
+    }
+    for (const World::Point& at : starts) {
+        if (score.places >= wanted) break;
+        int when[2] = {-1, -1};
+        bool valid = true;
+        for (int advanced = 0; advanced < 2 && valid; ++advanced) {
+            ready(advanced != 0);
+            World& w = game.world();
+            w.move_item(hunter, at.x, at.y, at.z);
+            clear_in_combat(game.kernel(), w, game.animations(), hunter);
+            set_activity(game.kernel(), w, game.animations(), hunter, 1);
+            set_activity(game.kernel(), w, game.animations(), hunter, 5);
+            valid = in_combat(w, hunter) && !sees_target(w, game.animations(), hunter, 1);
+            for (int f = 0; valid && f < 30 * 60; ++f) {
+                const auto t0 = std::chrono::steady_clock::now();
+                game.update(kFrameUs);
+                const double ms =
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                if (advanced) score.worst_ms = std::max(score.worst_ms, ms);
+                if (!w.get(hunter) || w.is_dead(hunter)) break;
+                if (sees_target(w, game.animations(), hunter, 1)) {
+                    when[advanced] = f;
+                    break;
+                }
+            }
+        }
+        if (!valid) continue;
+        ++score.places;
+        for (int k = 0; k < 2; ++k) score.found[k] += when[k] >= 0;
+        if (when[0] >= 0 && when[1] >= 0)
+            for (int k = 0; k < 2; ++k) score.ticks[k] += when[k];
+        std::printf("hunt %s: from (%d, %d, %d): original %d ticks, advanced %d\n", save.c_str(), at.x, at.y, at.z,
+                    when[0], when[1]);
+    }
+    std::printf("hunt %s: %d places, found %d / %d, ticks on both %ld / %ld, worst update %.2f ms\n", save.c_str(),
+                score.places, score.found[0], score.found[1], score.ticks[0], score.ticks[1], score.worst_ms);
+    return score;
+}
+
+// Port addition, the advanced AI (hunt.hpp): a fighter that loses sight of the
+// player goes where it last saw him, searches around, goes back where the
+// fight found it and keeps watch. A shot of the player then tells it where he
+// is. The player is made to vanish: held high above the level (z 252). In some
+// places he can be seen there too: those saves are no use here.
+struct LostHunt {
+    bool ran = false;
+    int stage_at[7] = {-1, -1, -1, -1, -1, -1, -1};  // first tick of each Hunt::Stage after the loss
+    int places = 0;                      // places searched
+    int from_home = 0;                   // when it keeps watch
+    bool heard = false;                  // the shot sent it hunting again
+    int moved_after = 0;
+};
+
+LostHunt lose_player(const std::filesystem::path& data, const std::string& save) {
+    LostHunt out;
+    Game game(data, test_saves(data));
+    game.config().advanced_ai = true;
+    if (save.size() <= 2) game.load_save(std::stoi(save));
+    else game.load_save_file(test_saves(data) / save);
+    settle(game);
+    World& w = game.world();
+    const AnimDat& anims = game.animations();
+    ObjId hunter = 0;
+    for (ObjId id = 2; id < 0x100; ++id) {
+        const Item* i = w.get(id);
+        if (!i || w.is_dead(id)) continue;
+        const std::uint16_t s = i->shape;
+        const bool fighter = s == 0x2FD || s == 0x384 || s == 0x371 || s == 0x1B4 || s == 0x2DF || s == 0x4D1;
+        if (hunter == 0 && fighter && w.active_weapon(id) != 0) hunter = id;
+    }
+    for (ObjId id = 2; id < 0x100; ++id)
+        if (const Item* i = w.get(id); i && id != hunter && !w.is_dead(id)) w.move_item(id, i->x, i->y, 0xFE);
+    if (hunter == 0) return out;
+    // The farthest place it can walk from, still in the fast area.
+    RouteSearch flood(w, anims, 1, 1, {}, -1, 700);
+    flood.advance(700);
+    const World::Point player = w.location(*w.get(1));
+    World::Point far = player;
+    int best = 0;
+    for (const auto& p : flood.places())
+        if (p.cost > best && p.cost < 900) best = p.cost, far = p.at;
+    if (best < 450) return out;
+    w.move_item(hunter, far.x, far.y, far.z);
+    clear_in_combat(game.kernel(), w, anims, hunter);
+    set_activity(game.kernel(), w, anims, hunter, 1);
+    set_activity(game.kernel(), w, anims, hunter, 5);
+    const auto attack = [&] {
+        return dynamic_cast<AttackProcess*>(game.kernel().find_process(hunter, AttackProcess::kType));
+    };
+    for (int f = 0; f < 30 * 60 && !sees_target(w, anims, hunter, 1); ++f) game.update(kFrameUs);
+    if (!sees_target(w, anims, hunter, 1)) return out;
+    out.ran = true;
+    // Gone: high above, out of every line of fire, still on screen.
+    const auto vanish = [&] { w.get(1)->z = 0xFC; };
+    int seen = 0, last = 0, gone = 0, still = 0;
+    World::Point was{};
+    for (int f = 0; f < 60 * 60; ++f) {
+        vanish();
+        auto r = w.npc_record(1);
+        r[0] = 0xFF, r[1] = 0x00;
+        game.update(kFrameUs);
+        AttackProcess* a = attack();
+        last = f;
+        if (!a) {
+            gone = 1;
+            break;
+        }
+        seen += sees_target(w, anims, hunter, 1);
+        if (const World::Point now = w.location(*w.get(hunter)); now.x == was.x && now.y == was.y) ++still;
+        else was = now, still = 0;
+        const int stage = static_cast<int>(a->hunting().stage);
+        if (out.stage_at[stage] < 0) out.stage_at[stage] = f;
+        if (a->hunting().stage == Hunt::Stage::Search)
+            out.places = std::max(out.places, static_cast<int>(a->hunting().searched.size()) - 2);
+        if (a->hunting().stage == Hunt::Stage::Watch) {
+            const Item* i = w.get(hunter);
+            const World::Point& h = a->hunting().home;
+            out.from_home = std::max(std::abs(i->x - h.x), std::abs(i->y - h.y));
+            wake_npcs_on_screen(game.kernel(), w, anims);
+            out.heard = a->hunting().stage == Hunt::Stage::Chase;
+            const int x = i->x, y = i->y;
+            for (int g = 0; g < 180; ++g) {
+                vanish();
+                game.update(kFrameUs);
+            }
+            if (const Item* j = w.get(hunter)) out.moved_after = std::max(std::abs(j->x - x), std::abs(j->y - y));
+            break;
+        }
+    }
+    std::printf("lost %s: chase %d, search %d (%d places), return %d, watch %d (%d from home), heard %d, then moved %d; "
+                "ended at %d, seen %d ticks, no attack %d, dead %d, still %d, player z %d, in zone %d\n",
+                save.c_str(), out.stage_at[0], out.stage_at[1], out.places, out.stage_at[2], out.stage_at[3],
+                out.from_home, out.heard, out.moved_after, last, seen, gone,
+                w.is_dead(hunter), still, w.get(1)->z & 0xFF, w.is_partly_in_combat_zone(*w.get(1)));
+    return out;
+}
+
+// A fighter in sight of the player, who does not move: how it fights for 40 s.
+// Every 1.5 s it is in sight, it takes a light hit; after 20 s it is down to a
+// quarter of its hit points.
+struct Duel {
+    bool ran = false;
+    int shots = 0, covers = 0, healthy_shots = 0;
+    int seen = 0, ticks = 0;       // ticks in sight of the player, and in all
+    int before = 0, after = 0;     // its distance when badly wounded, and the farthest in the 8 s after
+    bool hid = false;              // out of sight when under cover
+    double worst_ms = 0;
+};
+
+Duel duel(const std::filesystem::path& data, const std::string& save, bool advanced) {
+    Duel out;
+    Game game(data, test_saves(data));
+    game.config().advanced_ai = advanced;
+    if (save.size() <= 2) game.load_save(std::stoi(save));
+    else game.load_save_file(test_saves(data) / save);
+    settle(game);
+    World& w = game.world();
+    const AnimDat& anims = game.animations();
+    ObjId hunter = 0;
+    for (ObjId id = 2; id < 0x100; ++id) {
+        const Item* i = w.get(id);
+        if (!i || w.is_dead(id)) continue;
+        const std::uint16_t s = i->shape;
+        const bool fighter = s == 0x2FD || s == 0x384 || s == 0x371 || s == 0x1B4 || s == 0x2DF || s == 0x4D1;
+        if (hunter == 0 && fighter && w.active_weapon(id) != 0) hunter = id;
+    }
+    for (ObjId id = 2; id < 0x100; ++id)
+        if (const Item* i = w.get(id); i && id != hunter && !w.is_dead(id)) w.move_item(id, i->x, i->y, 0xFE);
+    if (hunter == 0) return out;
+    RouteSearch flood(w, anims, 1, 1, {}, -1, 400);
+    flood.advance(400);
+    const World::Point player = w.location(*w.get(1));
+    for (const auto& p : flood.places()) {
+        if (p.cost < 300 || p.cost > 700) continue;
+        w.move_item(hunter, p.at.x, p.at.y, p.at.z);
+        if (sees_target(w, anims, hunter, 1)) break;
+    }
+    if (!sees_target(w, anims, hunter, 1)) return out;
+    clear_in_combat(game.kernel(), w, anims, hunter);
+    set_activity(game.kernel(), w, anims, hunter, 1);
+    set_activity(game.kernel(), w, anims, hunter, 5);
+    out.ran = true;
+    const int shots = game.shots_fired();
+    const auto distance = [&] {
+        const Item* i = w.get(hunter);
+        return std::max(std::abs(i->x - player.x), std::abs(i->y - player.y));
+    };
+    int seen_in_row = 0, healthy_seen = 0;
+    for (int f = 0; f < 40 * 60; ++f) {
+        if (auto r = w.npc_record(1); !r.empty()) r[0] = 0xFF, r[1] = 0;
+        auto r = w.npc_record(hunter);
+        const int hp = f < 20 * 60 ? 120 : 30;
+        r[0] = static_cast<std::uint8_t>(hp), r[1] = 0;
+        const auto t0 = std::chrono::steady_clock::now();
+        game.update(kFrameUs);
+        out.worst_ms = std::max(out.worst_ms, std::chrono::duration<double, std::milli>(
+                                                  std::chrono::steady_clock::now() - t0).count());
+        if (!w.get(hunter) || w.is_dead(hunter)) break;
+        ++out.ticks;
+        const bool seen = sees_target(w, anims, hunter, 1);
+        out.seen += seen;
+        seen_in_row = seen ? seen_in_row + 1 : 0;
+        if (f == 20 * 60) out.before = distance(), out.healthy_shots = game.shots_fired() - shots, healthy_seen = out.seen;
+        if (f > 20 * 60 && f < 28 * 60) out.after = std::max(out.after, distance());
+        if (seen_in_row == 90) {
+            seen_in_row = 0;
+            apply_damage(game.kernel(), w, anims, hunter, 1, 0, 1, 1);
+        }
+        const auto* a = dynamic_cast<AttackProcess*>(game.kernel().find_process(hunter, AttackProcess::kType));
+        if (a) {
+            out.covers = std::max(out.covers, a->hunting().covers);
+            out.hid = out.hid || (a->hunting().stage == Hunt::Stage::Hide && !seen);
+        }
+    }
+    out.shots = game.shots_fired() - shots;
+    std::printf("duel %s, advanced %d: %d shots, in sight %d %% of %d ticks, %d covers (hid %d), wounded %d -> %d away, "
+                "worst %.2f ms, fit: %d shots, %d ticks in sight\n", save.c_str(), advanced, out.shots, out.ticks ? 100 * out.seen / out.ticks : 0,
+                out.ticks, out.covers, out.hid, out.before, out.after, out.worst_ms, out.healthy_shots,
+                healthy_seen);
+    return out;
+}
+
+// Every enemy of the level hunts at once for 20 s, the player never dying and
+// put every 4 s at another place he can walk to: no usecode fault, and no
+// frame that waits for the searches. `advanced` off: the original's, to compare.
+// Three fighters that start side by side out of sight of the player, who does
+// not move, and hunt him for 40 s: how they share the work.
+struct Pack {
+    bool ran = false;
+    int hunters = 0, alive = 0, shots = 0;
+    int first = -1, second = -1;         // ticks before one, then two of them saw him
+    int together = 0, spread = 0;        // ticks with two in sight, those with 60 degrees between two of them
+    int all_hidden = 0;                  // ticks with all of them under cover
+    int flanks = 0, covers = 0;
+    double worst_ms = 0;
+};
+
+Pack pack_hunt(const std::filesystem::path& data, const std::string& save, bool advanced) {
+    Pack out;
+    Game game(data, test_saves(data));
+    game.config().advanced_ai = advanced;
+    if (save.size() <= 2) game.load_save(std::stoi(save));
+    else game.load_save_file(test_saves(data) / save);
+    settle(game);
+    World& w = game.world();
+    const AnimDat& anims = game.animations();
+    std::vector<ObjId> pack;
+    for (ObjId id = 2; id < 0x100; ++id) {
+        const Item* i = w.get(id);
+        if (!i || w.is_dead(id)) continue;
+        const std::uint16_t s = i->shape;
+        const bool fighter = s == 0x2FD || s == 0x384 || s == 0x371 || s == 0x1B4 || s == 0x2DF || s == 0x4D1;
+        if (pack.size() < 3 && fighter && w.active_weapon(id) != 0) pack.push_back(id);
+        else w.move_item(id, i->x, i->y, 0xFE);
+    }
+    if (pack.size() < 2) return out;
+    for (const ObjId id : pack) w.move_item(id, w.get(id)->x, w.get(id)->y, 0xFE);
+    RouteSearch flood(w, anims, 1, 1, {}, -1, 700);
+    flood.advance(700);
+    const World::Point player = w.location(*w.get(1));
+    // The first place far enough and out of sight, and the ones beside it.
+    std::vector<World::Point> starts;
+    for (const auto& p : flood.places()) {
+        if (p.cost < 500 || starts.size() == pack.size()) continue;
+        bool fits = true;
+        for (const World::Point& s : starts) {
+            const int away = std::max(std::abs(s.x - p.at.x), std::abs(s.y - p.at.y));
+            fits = fits && away >= 72 && away <= 200;
+        }
+        if (!fits) continue;
+        const ObjId id = pack[starts.size()];
+        w.move_item(id, p.at.x, p.at.y, p.at.z);
+        if (w.is_partly_in_combat_zone(*w.get(id)) && sees_target(w, anims, id, 1)) continue;
+        starts.push_back(p.at);
+    }
+    if (starts.size() < pack.size()) return out;
+    for (const ObjId id : pack) {
+        clear_in_combat(game.kernel(), w, anims, id);
+        set_activity(game.kernel(), w, anims, id, 1);
+        set_activity(game.kernel(), w, anims, id, 5);
+    }
+    out.ran = true;
+    out.hunters = static_cast<int>(pack.size());
+    const int shots = game.shots_fired();
+    for (int f = 0; f < 40 * 60; ++f) {
+        if (auto r = w.npc_record(1); !r.empty()) r[0] = 0xFF, r[1] = 0;
+        const auto t0 = std::chrono::steady_clock::now();
+        game.update(kFrameUs);
+        out.worst_ms = std::max(out.worst_ms, std::chrono::duration<double, std::milli>(
+                                                  std::chrono::steady_clock::now() - t0).count());
+        std::vector<World::Point> seeing;
+        int hidden = 0, fighting = 0, flanks = 0, covers = 0;
+        for (const ObjId id : pack) {
+            if (!w.get(id) || w.is_dead(id)) continue;
+            const auto* a = dynamic_cast<AttackProcess*>(game.kernel().find_process(id, AttackProcess::kType));
+            if (!a) continue;
+            ++fighting;
+            hidden += a->hunting().hiding();
+            flanks += a->hunting().flanks;
+            covers += a->hunting().covers;
+            if (sees_target(w, anims, id, 1)) seeing.push_back(w.location(*w.get(id)));
+        }
+        out.flanks = std::max(out.flanks, flanks);
+        out.covers = std::max(out.covers, covers);
+        out.all_hidden += fighting > 1 && hidden == fighting;
+        if (!seeing.empty() && out.first < 0) out.first = f;
+        if (seeing.size() > 1 && out.second < 0) out.second = f;
+        if (seeing.size() < 2) continue;
+        ++out.together;
+        bool apart = false;
+        for (const World::Point& p : seeing)
+            for (const World::Point& q : seeing) {
+                const double ax = p.x - player.x, ay = p.y - player.y, bx = q.x - player.x, by = q.y - player.y;
+                apart = apart || ax * bx + ay * by < 0.5 * std::sqrt((ax * ax + ay * ay) * (bx * bx + by * by));
+            }
+        out.spread += apart;
+    }
+    for (const ObjId id : pack) out.alive += w.get(id) && !w.is_dead(id);
+    out.shots = game.shots_fired() - shots;
+    std::printf("pack %s, advanced %d: %d hunters, %d alive, %d shots, first %d second %d, together %d spread %d, "
+                "all hidden %d, flanks %d, covers %d, worst %.2f ms\n", save.c_str(), advanced, out.hunters, out.alive,
+                out.shots, out.first, out.second, out.together, out.spread, out.all_hidden, out.flanks, out.covers,
+                out.worst_ms);
+    return out;
+}
+
+// A fighter that sees the player, who does not shoot, and another that stands
+// idle near it, where it cannot see him: the ticks before the second joins the
+// fight, -1 when it never does in 5 s, -2 when the level has no such places.
+// `killed_at`: the first one dies then.
+int alarm(const std::filesystem::path& data, const std::string& save, bool advanced, int killed_at) {
+    Game game(data, test_saves(data));
+    game.config().advanced_ai = advanced;
+    if (save.size() <= 2) game.load_save(std::stoi(save));
+    else game.load_save_file(test_saves(data) / save);
+    settle(game);
+    World& w = game.world();
+    const AnimDat& anims = game.animations();
+    std::vector<ObjId> pair;
+    for (ObjId id = 2; id < 0x100; ++id) {
+        const Item* i = w.get(id);
+        if (!i || w.is_dead(id)) continue;
+        const std::uint16_t s = i->shape;
+        const bool fighter = s == 0x2FD || s == 0x384 || s == 0x371 || s == 0x1B4 || s == 0x2DF || s == 0x4D1;
+        if (pair.size() < 2 && fighter && w.active_weapon(id) != 0) pair.push_back(id);
+        w.move_item(id, i->x, i->y, 0xFE);
+    }
+    if (pair.size() < 2) return -2;
+    RouteSearch flood(w, anims, 1, 1, {}, -1, 500);
+    flood.advance(500);
+    std::optional<World::Point> front, back;
+    for (const auto& p : flood.places()) {
+        if (p.cost < 250 || (front && back)) continue;
+        const ObjId id = pair[front ? 1 : 0];
+        w.move_item(id, p.at.x, p.at.y, p.at.z);
+        const bool sees = sees_target(w, anims, id, 1);
+        const bool shown = w.is_mostly_in_combat_zone(*w.get(id));
+        if (!front) {
+            if (shown && sees) front = p.at;
+            continue;
+        }
+        const int away = std::max(std::abs(p.at.x - front->x), std::abs(p.at.y - front->y));
+        if (shown && !sees && range_if_visible(w, id, 1) == 0 && away >= 96 && away < Hunt::kCallRadius - 32) back = p.at;
+    }
+    if (!front || !back) return -2;
+    for (const ObjId id : pair) {
+        clear_in_combat(game.kernel(), w, anims, id);
+        set_activity(game.kernel(), w, anims, id, 1);
+    }
+    auto r = w.npc_record(pair[1]);
+    r[npc::kDefaultActivity + 4] = 5, r[npc::kDefaultActivity + 5] = 0;
+    set_activity(game.kernel(), w, anims, pair[0], 5);
+    for (int f = 0; f < 5 * 60; ++f) {
+        if (auto p = w.npc_record(1); !p.empty()) p[0] = 0xFF, p[1] = 0;
+        if (f == killed_at) apply_damage(game.kernel(), w, anims, pair[0], 1, 0, 2000, 1);
+        game.update(kFrameUs);
+        if (in_combat(w, pair[1])) return f;
+    }
+    return -1;
+}
+
+struct Crowd {
+    int hunters = 0, shots = 0;
+    double mean_ms = 0;
+    std::size_t faults = 0;
+};
+
+Crowd crowd_hunt(const std::filesystem::path& data, const std::string& save, bool advanced) {
+    Game game(data, test_saves(data));
+    game.config().advanced_ai = advanced;
+    if (save.size() <= 2) game.load_save(std::stoi(save));
+    else game.load_save_file(test_saves(data) / save);
+    settle(game);
+    World& w = game.world();
+    const AnimDat& anims = game.animations();
+    RouteSearch flood(w, anims, 1, 1, {}, -1, 300);
+    flood.advance(300);
+    const auto places = flood.places();
+    for (ObjId id = 2; id < 0x100; ++id)
+        if (const Item* i = w.get(id); i && !w.is_dead(id) && w.active_weapon(id) != 0)
+            set_activity(game.kernel(), w, anims, id, 5);
+    const std::size_t faults = game.machine().faults().size();
+    const int shots = game.shots_fired();
+    double worst = 0, total = 0;
+    int hunters = 0;
+    for (int f = 0; f < 20 * 60; ++f) {
+        if (auto r = w.npc_record(1); !r.empty()) r[0] = 0xFF, r[1] = 0;
+        if (f % 240 == 239 && !places.empty()) {
+            const World::Point& at = places[(static_cast<std::size_t>(f) * 7919) % places.size()].at;
+            w.move_item(1, at.x, at.y, at.z);
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        game.update(kFrameUs);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        worst = std::max(worst, ms);
+        total += ms;
+        hunters = std::max(hunters, static_cast<int>(attackers(game).size()));
+    }
+    const Crowd out{hunters, game.shots_fired() - shots, total / (20 * 60), game.machine().faults().size() - faults};
+    std::printf("crowd %s, advanced %d: %d hunters, %d shots, mean %.3f ms, worst %.2f ms, %zu faults\n", save.c_str(),
+                advanced, out.hunters, out.shots, out.mean_ms, worst, out.faults);
+    return out;
+    CHECK(game.machine().faults().size() == faults);
+}
+
+void test_advanced_ai(const std::filesystem::path& data) {
+    for (const char* save : {"issue41-laser-bleu-devant-porte.sav", "chimiste-128-vivant-avant-barriere.sav"}) {
+        const Crowd crowd = crowd_hunt(data, save, true);
+        CHECK(crowd.hunters >= 3 && crowd.shots > 0);
+        CHECK(crowd.faults == 0);
+    }
+    // In sight of the player: it still fights, hides between two bursts, and
+    // falls back once badly wounded. The original stands in front of him.
+    for (const char* save : {"3", "7", "seb80-pass-jaune.sav"}) {
+        const Duel old = duel(data, save, false), now = duel(data, save, true);
+        CHECK(old.ran && old.covers == 0 && old.seen * 100 > old.ticks * 95);
+        CHECK(now.ran && now.healthy_shots >= 5 && now.covers >= 2 && now.hid);
+        CHECK(now.seen * 100 < now.ticks * 85);
+        CHECK(now.after > now.before + 80);
+    }
+    // Where it finds little cover, it must not spend its time running to places
+    // in sight of the player (its muzzle sticks out past its chest).
+    const Duel open = duel(data, "mission10-cadavre-silencer.sav", true);
+    CHECK(open.ran && open.healthy_shots >= 20);
+    // Several of them: they end up on two sides of the player, go round him and
+    // never all hide at once. The original's stay in a bunch.
+    for (const char* save : {"champ-de-force-ascenseur-indesactivable.sav", "issue43-niveau9-cinematique-blocage.sav",
+                             "baril-roule-sans-trainee.sav"}) {
+        const Pack old = pack_hunt(data, save, false), now = pack_hunt(data, save, true);
+        CHECK(old.ran && now.ran && now.first >= 0 && now.second >= 0);
+        CHECK(now.flanks >= 1 && now.shots > 0);
+        CHECK(now.spread * 2 > now.together && old.spread * 10 < old.together);
+        CHECK(now.all_hidden < 120);
+    }
+    // The one that sees the player calls the others, unless it dies first.
+    for (const char* save : {"3", "6"}) {
+        CHECK(alarm(data, save, false, -1) == -1);
+        const int called = alarm(data, save, true, -1);
+        CHECK(called >= static_cast<int>(Hunt::kShoutTicks) && called < 120);
+        CHECK(alarm(data, save, true, 20) == -1);
+    }
+    HuntScore all;
+    for (const char* save : {"3", "4", "6"}) {
+        const HuntScore one = compare_hunts(data, save, 4);
+        all.places += one.places;
+        for (int k = 0; k < 2; ++k) all.found[k] += one.found[k], all.ticks[k] += one.ticks[k];
+    }
+    CHECK(all.places >= 9);
+    CHECK(all.found[1] == all.places && all.found[1] >= all.found[0]);
+    CHECK(all.ticks[1] < all.ticks[0]);
+    for (const char* save : {"grilles-marche-entre-dalles.sav", "petites-marches-cadavre-grosse-chute.sav"}) {
+        const LostHunt lost = lose_player(data, save);
+        CHECK(lost.ran && lost.stage_at[0] >= 0 && lost.stage_at[0] < lost.stage_at[1] &&
+              lost.stage_at[1] < lost.stage_at[2] && lost.stage_at[2] < lost.stage_at[3]);
+        CHECK(lost.places == Hunt::kSearchPoints && lost.from_home <= 0x60);
+        CHECK(lost.heard && lost.moved_after > 64);
+    }
+}
+
 // A 21:9 view (1720 x 720) shows bands beside the original 640 x 480 screen.
 // A shot of the player wakes the NPCs on screen (1138:2DAF); an NPC in a band
 // is drawn but stays out of the fight until it comes into the combat zone.
@@ -5726,6 +6252,7 @@ void test_enemies(const std::filesystem::path& data) {
     // attack process, turns to the player and fires.
     {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         const Item* player = w.get(1);
@@ -5755,6 +6282,7 @@ void test_enemies(const std::filesystem::path& data) {
     // player.
     {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         w.state.difficulty = 0;  // no x5: the NPC survives the hit
@@ -5776,6 +6304,7 @@ void test_enemies(const std::filesystem::path& data) {
     // shoot, and fires.
     {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         const Item* player = w.get(1);
@@ -5806,6 +6335,7 @@ void test_enemies(const std::filesystem::path& data) {
     // its next frame.
     {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         w.state.difficulty = 0;  // damage as given
@@ -5854,6 +6384,7 @@ void test_enemies(const std::filesystem::path& data) {
     // action 0x19) is drawn with a piece of shape 0x33B (class 4).
     {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         const WeaponOverlay overlay = WeaponOverlay::load(data / "STATIC/WPNOVLAY.DAT");
@@ -5874,6 +6405,7 @@ void test_enemies(const std::filesystem::path& data) {
     // turns towards the player (its target) and hits.
     {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         const Item* player = w.get(1);
@@ -5900,6 +6432,7 @@ void test_enemies(const std::filesystem::path& data) {
     // (0x2E) put east of the player: the flight turns back west.
     {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         const Item* player = w.get(1);
@@ -5922,6 +6455,7 @@ void test_enemies(const std::filesystem::path& data) {
     // (type 15) -> shape 0x59C.
     for (const auto [type, shape] : {std::pair{6, 0x58F}, std::pair{4, 0x576}, std::pair{15, 0x59C}}) {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         const Item* player = w.get(1);
@@ -5944,6 +6478,7 @@ void test_enemies(const std::filesystem::path& data) {
     // gets vx = 2 x 10..25, vy = 0.
     {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         const Item* player = w.get(1);
@@ -5962,6 +6497,7 @@ void test_enemies(const std::filesystem::path& data) {
     // loitering.
     for (const auto [id, facing] : {std::pair{ObjId{8}, -1}, std::pair{ObjId{5}, 4}}) {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         const Item* player = w.get(1);
@@ -5985,6 +6521,7 @@ void test_enemies(const std::filesystem::path& data) {
     // 12. A guard (activity 8) facing the player sees it and attacks (5).
     {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         const Item* player = w.get(1);
@@ -6004,6 +6541,7 @@ void test_enemies(const std::filesystem::path& data) {
     // hit points and an active weapon.
     {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         const Item* player = w.get(1);
@@ -6048,6 +6586,7 @@ void test_enemies(const std::filesystem::path& data) {
     // default activity 0 = 8 (guard), facing 2.
     {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         const Item* player = w.get(1);
@@ -6084,6 +6623,7 @@ void test_enemies(const std::filesystem::path& data) {
     // it; then the player gets them back.
     {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         const Item* player = w.get(1);
@@ -6112,6 +6652,7 @@ void test_enemies(const std::filesystem::path& data) {
     // flash does nothing; with the shield empty, hits hurt.
     {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         w.state.difficulty = 0;
@@ -6136,6 +6677,7 @@ void test_enemies(const std::filesystem::path& data) {
     // enough energy it hurts. Immortality (+0x13 bit 1) stops everything.
     {
         Game game(data, test_saves(data));
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save(13);
         World& w = game.world();
         int player_damage_events = 0;
@@ -7203,6 +7745,7 @@ void test_player_turret(const std::filesystem::path& data) {
     std::filesystem::create_directories(scratch);
     {
         Game game(data, scratch);
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save_file(test_saves(data) / "issue15-tourelle-ne-tire-pas-SAVEGAME.1.sav");
         for (int f = 0; f < 30; ++f) game.update(kFrameUs);
         const ObjId turret = take_control(game);
@@ -7232,6 +7775,7 @@ void test_player_turret(const std::filesystem::path& data) {
 
         game.save_game(5);
         Game again(data, scratch);
+        again.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         again.load_save(5);
         std::printf("player turret: after save and load, weapon shape %u\n", weapon_shape(again.world(), turret));
         CHECK(weapon_shape(again.world(), turret) == 909);
@@ -7244,6 +7788,7 @@ void test_player_turret(const std::filesystem::path& data) {
     {
         // The save of the report: NPC 24, its slot lost, its weapon 8736 on the map.
         Game game(data, scratch);
+        game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         game.load_save_file(test_saves(data) / "issue15-tourelle-ne-tire-pas-SAVEGAME.13.sav");
         for (int f = 0; f < 30; ++f) game.update(kFrameUs);
         std::printf("player turret: SAVEGAME.13 of the report, NPC 24 weapon shape %u\n", weapon_shape(game.world(), 24));
@@ -9773,6 +10318,7 @@ void test_scenery_debris(const std::filesystem::path& data) {
     if (std::getenv("SCENERY_SCAN")) {
         for (const auto& e : std::filesystem::directory_iterator(test_saves(data))) {
             Game game(data, test_saves(data));
+            game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
             try {
                 game.load_save_file(e.path());
             } catch (const std::exception&) {
@@ -9796,6 +10342,7 @@ void test_scenery_debris(const std::filesystem::path& data) {
     using Bit = SceneryDebris::Bit;
     using Piece = SceneryDebris::Piece;
     Game game(data, test_saves(data));
+    game.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
     game.config().debris = true;
     game.load_save_file(save);
     World& w = game.world();
@@ -10028,6 +10575,7 @@ void test_scenery_debris(const std::filesystem::path& data) {
     {
         constexpr ObjId kRobot = 4;
         Game r(data, test_saves(data));
+        r.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
         r.config().debris = true;
         r.load_save(2);
         const Item* robot = r.world().get(kRobot);
@@ -10065,6 +10613,7 @@ void test_scenery_debris(const std::filesystem::path& data) {
 
     // The option off: nothing.
     Game off(data, test_saves(data));
+    off.config().advanced_ai = false;  // the original enemies, whatever CRUSADER.CFG says
     off.config().debris = false;
     off.load_save_file(save);
     shoot_south(off, kCrate);
@@ -10998,6 +11547,39 @@ int run_tests(int argc, char** argv) {
         test_player_turret(data);
         return failures ? 1 : 0;
     }
+    if (argc > 3 && std::string(argv[2]) == "--hunt-lost") {
+        lose_player(data, argv[3]);
+        return failures ? 1 : 0;
+    }
+    if (argc > 2 && std::string(argv[2]) == "--advanced-ai") {
+        test_advanced_ai(data);
+        std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
+        return failures ? 1 : 0;
+    }
+    if (argc > 3 && std::string(argv[2]) == "--hunt-crowd") {
+        crowd_hunt(data, argv[3], argc <= 4);
+        return failures ? 1 : 0;
+    }
+    if (argc > 3 && std::string(argv[2]) == "--alarm") {
+        const int old = alarm(data, argv[3], false, -1), now = alarm(data, argv[3], true, -1);
+        std::printf("alarm %s: original %d, advanced %d, killed first %d\n", argv[3], old, now,
+                    alarm(data, argv[3], true, 20));
+        return 0;
+    }
+    if (argc > 3 && std::string(argv[2]) == "--pack") {
+        pack_hunt(data, argv[3], false);
+        pack_hunt(data, argv[3], true);
+        return failures ? 1 : 0;
+    }
+    if (argc > 3 && std::string(argv[2]) == "--duel") {
+        duel(data, argv[3], false);
+        duel(data, argv[3], true);
+        return failures ? 1 : 0;
+    }
+    if (argc > 3 && std::string(argv[2]) == "--hunts") {
+        compare_hunts(data, argv[3], argc > 4 ? std::stoi(argv[4]) : 8);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--combat-zone") {
         test_combat_zone(data);
         test_security_camera(data);
@@ -11322,6 +11904,7 @@ int run_tests(int argc, char** argv) {
     test_firing(data);
     test_remains_loot(data);
     test_combat_zone(data);
+    test_advanced_ai(data);
     test_machine_gun_vibration(data);
     test_auto_firer(data);
     test_minigun_art(data);

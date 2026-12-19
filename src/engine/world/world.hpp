@@ -697,6 +697,10 @@ public:
     // line of fire (find_target, designate).
     void set_precise_aim(bool on) { precise_aim_ = on; }
     bool precise_aim() const { return precise_aim_; }
+    // Port addition ("IA avancee" in the enhancements window): the enemies
+    // find their way and hunt what they saw (hunt.hpp).
+    void set_advanced_ai(bool on) { advanced_ai_ = on; }
+    bool advanced_ai() const { return advanced_ai_; }
     // @orig none: analogue movement option
     void set_free_player_movement(bool enabled) { free_player_movement_ = enabled; }
     // @orig none: analogue movement option
@@ -926,6 +930,7 @@ private:
     void set_camera_view(std::int32_t x, std::int32_t y, std::int32_t z, int left, int top);
     bool follow_player_ = false;
     bool precise_aim_ = false;
+    bool advanced_ai_ = false;
     bool free_player_movement_ = false;
     std::optional<PlayerSteering> player_steering_;
     std::optional<float> player_action_heading_;

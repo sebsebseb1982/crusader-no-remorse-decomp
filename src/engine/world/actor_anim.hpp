@@ -177,8 +177,10 @@ struct ActionTest {
     bool reached = false;
     World::Point end{};
 };
+// `second_half` (port addition, the advanced AI's routes) tells which half
+// stride is played, instead of the one the actor would start now.
 ActionTest test_action(const World& world, const AnimDat& anims, ObjId actor, std::uint16_t action, int dir,
-                       World::Point pos, ObjId goal = 0);
+                       World::Point pos, ObjId goal = 0, std::optional<bool> second_half = std::nullopt);
 
 // CRUSADER_1138_32a8: shows the first frame of `action` in the actor's
 // direction at once (last action = `action`, frame index 0).

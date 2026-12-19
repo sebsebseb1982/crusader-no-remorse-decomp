@@ -592,7 +592,7 @@ bool ActorAnimProcess::fall_if_unsupported(const World::Point& from, const World
 
 // @orig 1158:2B4D 1158:016F 1158:1908
 ActionTest test_action(const World& world, const AnimDat& anims, ObjId actor, std::uint16_t action, int dir,
-                       World::Point pos, ObjId goal) {
+                       World::Point pos, ObjId goal, std::optional<bool> half) {
     ActionTest out;
     out.end = pos;
     const Item* item = world.get(actor);
@@ -605,7 +605,7 @@ ActionTest test_action(const World& world, const AnimDat& anims, ObjId actor, st
     if (!a.sixteen_directions() && (dir & 1)) dir = (dir - 1) & 0xF;
     const int count = static_cast<int>(a.frame_count());
     const int flags = a.flags();
-    const bool second_half = !(record[npc::kAnimFlags] & 0x04);
+    const bool second_half = half.value_or(!(record[npc::kAnimFlags] & 0x04));
     int index = 0;
     if (flags & 0x01) index = second_half ? count / 2 : ((flags & 0x04) ? count - 1 : 0);
     else if ((flags & 0x04) && world.npc_word(actor, npc::kLastAnim) == action) index = 1;

@@ -83,6 +83,11 @@ public:
     // takes the shot from the one in sight; the target marker then always
     // shows the target the shot goes to.
     bool precise_aim = false;
+    // Port addition, written only when set: "advancedai", the enemies find
+    // their way to the player and hunt him where they last saw him, instead of
+    // walking straight at him wherever he is, take cover and fall back when
+    // wounded (engine/world/hunt.hpp).
+    bool advanced_ai = false;
     // Port addition, written when switched off: "nativeresolution", the view
     // takes the whole screen (more scenery around the camera) instead of the
     // original 640 x 480.

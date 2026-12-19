@@ -34,7 +34,8 @@
 //   rest of the scenery that breaks bursts into pieces of what it was made
 //   of and held (scenery_debris.hpp), and blasts blow them about;
 // - "jeu": "sauvegarde auto" (GameConfig::autosave): the game saves itself at
-//   the key moments of a mission, "correctifs original"
+//   the key moments of a mission, "ia avancee" (GameConfig::advanced_ai):
+//   the enemies hunt the player (hunt.hpp), "correctifs original"
 //   (GameConfig::fix_original_bugs): bugs of the original game's scripts are
 //   corrected, and "langue" (GameConfig::language): the
 //   language of the port's texts, auto (the data's), then the others offered
@@ -101,7 +102,7 @@ public:
         // Effects.
         Impact, Blood, Casings, BarrelLeaks, Debris, LaserSight, LaserColour,
         // Game.
-        Autosave, FixBugs, Language, Updates, News, VoxelSilencer, AnalogueMovement,
+        Autosave, AdvancedAi, FixBugs, Language, Updates, News, VoxelSilencer, AnalogueMovement,
         // Bonus.
         Minigun, Christmas, RemainsLoot,
         // No Regret (only offered when No Regret's data is found).

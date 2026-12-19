@@ -35,6 +35,7 @@ The changes fall into four groups:
    - [8b. Language](#8b-language)
 9. [Toggle run](#9-toggle-run)
    - [9b. Original game bug fixes](#9b-original-game-bug-fixes)
+   - [9c. Advanced AI](#9c-advanced-ai)
 10. [Keypad navigation with arrows or gamepad](#10-keypad-navigation-with-arrows-or-gamepad)
    - [10b. Loot from remains (cheat)](#10b-loot-from-remains-cheat)
    - [10c. MG-6 minigun](#10c-mg-6-minigun)
@@ -120,6 +121,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | Row (EN / FR) | Effect | CFG key |
 |---|---|---|
 | AUTOSAVE / SAUVEGARDE AUTO | Toggles the autosave | `autosave` |
+| ADVANCED AI / IA AVANCEE | Enemies find their way to the player, hunt him where they last saw him, take cover, fall back when wounded and work as a group (section 9c); off by default | `advancedai` |
 | ORIGINAL BUG FIXES / CORRECTIFS BUGS | Corrects bugs of the original game that can block a mission | `fixoriginalbugs` |
 | LANGUAGE / LANGUE | Cycles the language: AUTO → each folder of `languages` → AUTO; a language's game files need a restart (section 8b) | `language` |
 | UPDATES / MISES A JOUR | The main menu's notice of a newer version of the port (section 12c) | `checkupdates` |
@@ -856,6 +858,35 @@ Some bugs are in the original game itself, in its scripts (usecode) or its level
 - Origin fixed it the same way in *No Regret*: its `NPCDEATH` puts the card on the floor where the NPC stood when the NPC is a robot that leaves no body (`NPC` function 42: shapes `0x2CB`, `0x45D`, `0x338`, `0x385`, `0x4E6`, `0x383`, `0x30C`, `0x319`, `0x5E2`), before emptying it. The No Regret port therefore needs no option for it.
 - Groups with such an NPC were also found on maps 13, 17 and 29.
 - Test: `game_tests --courier-keycard`.
+
+---
+
+## 9c. Advanced AI
+
+**Files:** `src/engine/world/hunt.*`, `src/engine/world/attack.cpp`
+
+**Original**: an enemy in combat always knows where the player is, even out of sight. It walks straight at him, follows the walls it meets (`pathfind.hpp`) and often gets stuck behind them.
+
+**With the option** (off by default, also on a fresh install), the pursuit:
+- **It finds its way.** The route is searched (A*) with the engine's own test walks, half a stride at a time, so it takes the stairs and gaps a real walk can take. When something comes to stand in the way, it searches again. The search is spread over several frames.
+- **It avoids the base's dangers.** Deadly pools, pits and electric floors are never walked on; shock traps, laser barriers, mines, flames and steam only when there is no other way.
+- **It only knows what it saw.** Out of sight, it still guesses the player's place for 2.5 seconds, then goes where it last saw him, or where a hit or a shot told it he was.
+- **It searches, then gives up.** It looks at 5 places around, the first ones rather the way the player was going, then goes back to where the fight started and keeps watch, seeing only in front of it. Seeing the player, being hit or hearing a shot starts the hunt again.
+- **It steps back for a shot** when it sees the player but he is too far above or below to be shot at.
+
+The fight, for humans only (robots press on):
+- **It takes cover.** After a burst or a hit, it may run to a near place the player has no line of fire to, wait there for about a second and come out where it can shoot, not always at the same place. The chance grows with the difficulty (20 to 50 % after a burst, 35 % more after a hit). It always fires between two covers, and fights where it stands when there is nowhere to hide. Being hit on the way does not make it give up.
+- **It falls back when wounded.** Once, at a third of its hit points, it goes to a cover farther away and waits 3 to 5 seconds for whoever follows.
+- The original's data holds 13 unused tactics (`COMBAT.DAT`: "StepOutShootNE", "EggHopper1"...). They are not played: they step in fixed compass directions or run between markers (shape `0x6AC`) that no level has.
+
+Several enemies after the player fight as a group:
+- **They raise the alarm.** An enemy that has had the player in sight for two thirds of a second tells the others nearby where he is, and calls the idle armed guards around, even if the player never fired. Killing it before then keeps the others quiet. Guards held by the level's script stay where they are.
+- **They come from several sides.** Each looks for a way off those the others take, when the detour is worth it.
+- **They go round the player.** While one fires at him, another standing on the same side may go to a place at 70 degrees or more from it, one at a time (35 to 65 % after a burst, by difficulty; humans only).
+- **They never all hide.** One goes under cover only when enough others fight on.
+- **They share the search.** Each looks where the others did not.
+
+Unchanged: how enemies see (a line of fire, from the combat zone) and shoot, the guards told to stay put (activities 9 and 11), the timed fights (12), the turrets, and everything when the option is off. Like the original's, the hunt stays in the active area around the view.
 
 ---
 

@@ -18,6 +18,7 @@
 
 #include "core/anim_dat.hpp"
 #include "engine/kernel.hpp"
+#include "engine/world/hunt.hpp"
 #include "engine/world/world.hpp"
 
 #include <cstdint>
@@ -111,6 +112,14 @@ public:
     void set_cautious() { cautious_ = true; }            // +0x7C, activities 10 and 11
     void set_from_activity_8() { from_activity_8_ = true; }  // +0x97
     void force_sight() { forced_sight_ = true; }             // ATTACK_1110_252d
+    // Port addition (advanced AI, hunt.hpp): a shot or the like tells it where
+    // the controlled NPC is.
+    void hear(std::uint32_t now);
+    const Hunt& hunting() const { return hunt_; }
+    // True when it hunts (advanced AI) rather than fights as the original.
+    bool hunts() const;
+    // The way it goes, for the others of its group.
+    void note_way(std::vector<World::Point> way);
     int burst_left() const { return burst_left_; }
     Pid listening() const { return listening_; }
 
@@ -124,6 +133,16 @@ private:
     bool bark_playing();                               // else +0x88 = -1
     bool can_hit(int dir, std::uint32_t now);          // ATTACK_1110_13b7
     void approach();                                   // ATTACK_1110_141b
+    // Port addition (advanced AI): true when the hunt took this round, the
+    // target being out of sight; else the original's round goes on.
+    bool hunt(std::uint32_t now, const Item& self, const Item& target);
+    void chase(const World::Point& here);
+    bool wants_cover(std::uint32_t now);
+    bool wants_flank(std::uint32_t now, const World::Point& here);
+    void shout(std::uint32_t now, const World::Point& here);
+    void go_under_cover();
+    bool cover_round(std::uint32_t now, const World::Point& here, bool woke, std::uint32_t result, bool sees);
+    void walk_hunting(HuntWalk::Order order);
     void note_sighting(std::uint32_t now);             // ATTACK_1110_24a5
     bool sighting_old(std::uint32_t now) const;        // ATTACK_1110_24c6
     void fire(std::uint32_t now, ObjId weapon);
@@ -153,6 +172,7 @@ private:
     bool barked_ = false;            // +0x83
     bool moved_ = false;             // +0x96, came back from moving
     bool from_activity_8_ = false;   // +0x97
+    Hunt hunt_;                      // port addition (advanced AI)
 };
 
 }  // namespace crusader

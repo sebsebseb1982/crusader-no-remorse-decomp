@@ -323,6 +323,12 @@ void wake_npcs_on_screen(Kernel& kernel, World& world, const AnimDat& anims) {
             const bool guard = activity == 8;
             if (guard) set_activity(kernel, world, anims, id, 5);
             if (guard || in_combat(world, id)) set_target(kernel, world, anims, id, controlled);
+            // Port addition (advanced AI): an enemy that lost the player hears
+            // where he fires from.
+            if (world.advanced_ai()) {
+                if (auto* attack = dynamic_cast<AttackProcess*>(kernel.find_process(id, AttackProcess::kType)))
+                    attack->hear(kernel.ticks());
+            }
             continue;
         }
         const std::uint16_t s = self->shape;
