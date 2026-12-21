@@ -162,7 +162,12 @@ void beam(const Canvas& c, double ax, double ay, double bx, double by, double ti
 // @orig none: port addition (laser sight)
 std::optional<LaserAim> laser_aim(const World& world, const AnimDat& anims, std::optional<float> heading) {
     const ObjId id = world.state.controlled_npc;
-    if (!world.state.aim.active || id == 0 || world.is_dead(id)) return std::nullopt;
+    // Out of the mode, the crosshair the stick keeps shown in a side step
+    // (aim_at_angle, issue #61): the beam stays with it, else the crosshair it
+    // hides came back for the whole step.
+    const GameState::Aim& aim = world.state.aim;
+    if (!aim.active && !world.state.screen_sprites.get(aim.crosshair)) return std::nullopt;
+    if (id == 0 || world.is_dead(id)) return std::nullopt;
     const Item* npc = world.get(id);
     if (!npc) return std::nullopt;
     const int dir = world.npc_direction(id) & 0xF;

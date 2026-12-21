@@ -51,7 +51,8 @@ struct LaserAim {
 };
 
 // What the beam of the controlled NPC shows now; none out of the aiming
-// mode, for a dead NPC, or one without a firing frame. `heading` (0..16): where
+// mode (unless the stick keeps the crosshair shown there, in a side step),
+// for a dead NPC, or one without a firing frame. `heading` (0..16): where
 // the gun points as drawn, the NPC's direction without it; an aim more than
 // kOffGun directions away from it is not shown, the beam goes straight on.
 constexpr double kOffGun = 2;
