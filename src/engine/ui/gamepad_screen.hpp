@@ -6,12 +6,14 @@
 // Look of the load screen: the screen cleared, a red frame (colour 0x57, as
 // the options panel), the labels in font 14 tinted green (0x75, 0x0C when
 // focused), the values in font 14 as it is (red), a green outline on the
-// focused row (0x0C, as the options screen). Two columns, rows 18 pixels apart:
-//   left   the actions of the game (TIR, COURIR, ROULADE GAUCHE, ARME SUIVANTE...), rows 0..16,
-//          then "vitesse de visee" and "zone morte" (the right stick), then
-//          "par defaut" and "retour"
+// focused row (0x0C, as the options screen). Two columns, rows 14 pixels apart:
+//   left   the actions of the game (TIR, COURIR, ROULADE GAUCHE, ARME SUIVANTE...),
+//          then "vitesse de visee" and "zone morte" (the right stick)
 //   right  the controller button each action is on ("A", "LB"..., or "AUCUN"),
 //          "< 3 / 5 >" on the two stick rows
+// and, on the last line, three buttons side by side: "par defaut", "gravis
+// gamepad" (the original's layout for that pad, PadSettings::gravis_buttons)
+// and "retour".
 //
 // Binding: pressing an action's button (a click, Enter) makes the screen wait
 // ("APPUYEZ SUR UN BOUTON"): the next controller button pressed is bound to
@@ -21,10 +23,11 @@
 // cancel. Delete unbinds the focused action.
 //
 // Keys, as the options screen: up / '8' and down / '2' change row; left / '4'
-// and right / '6' change the stick rows; Enter binds, resets on "par defaut"
-// and closes on "retour"; Escape closes. Mouse: pressing a row focuses it, and
-// binds on an action row; on the stick rows the "<" half of the value text goes
-// back and the ">" half forward. The controller drives the screen through
+// and right / '6' change the stick rows, and go from one button of the last
+// line to the next; Enter binds, resets on "par defaut", sets the Gravis
+// layout on "gravis gamepad" and closes on "retour"; Escape closes. Mouse:
+// pressing a row focuses it, and binds on an action row; on the stick rows the
+// "<" half of the value text goes back and the ">" half forward. The controller drives the screen through
 // the arrows, A (Enter) and B (Escape) while it is not waiting.
 
 #include "core/font.hpp"
@@ -40,8 +43,9 @@ class GamepadScreen {
 public:
     static constexpr int kActionRows = kPadActionCount - 1;  // every action but "none"
     static constexpr int kAimRow = kActionRows, kDeadZoneRow = kActionRows + 1;
-    static constexpr int kDefaultRow = kActionRows + 2, kBackRow = kActionRows + 3;
-    static constexpr int kRows = kActionRows + 4;
+    // The three buttons of the last line.
+    static constexpr int kDefaultRow = kActionRows + 2, kGravisRow = kActionRows + 3, kBackRow = kActionRows + 4;
+    static constexpr int kRows = kActionRows + 5;
     static constexpr int kFont = 14;
     static constexpr std::uint32_t kWaitTicks = 600;  // 10 seconds at 60 Hz
 

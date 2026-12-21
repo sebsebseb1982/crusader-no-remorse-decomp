@@ -205,10 +205,22 @@ bool Gamepad::feed(const SDL_Event& ev) {
 void Gamepad::press_key(std::uint8_t scancode, bool extended, bool pressed, std::uint8_t ascii) {
     // The BIOS shift flags follow the modifier keys, as the keyboard ISR keeps them.
     std::uint16_t mod = 0;
+    int holder = -1;
     if (!extended) {
-        if (scancode == kScCtrl) mod = kLeftCtrl | kCtrl;
-        else if (scancode == kScAlt) mod = kLeftAlt | kAlt;
-        else if (scancode == kScShift) mod = kLeftShift;
+        if (scancode == kScCtrl) mod = kLeftCtrl | kCtrl, holder = 0;
+        else if (scancode == kScAlt) mod = kLeftAlt | kAlt, holder = 1;
+        else if (scancode == kScShift) mod = kLeftShift, holder = 2;
+    }
+    // A modifier another input already holds goes neither down again nor up
+    // before the last of them lets go.
+    if (holder >= 0) {
+        std::uint8_t& holds = modifier_holds_[holder];
+        if (pressed && holds++ > 0) return;
+        if (!pressed && holds > 1) {
+            --holds;
+            return;
+        }
+        if (!pressed) holds = 0;
     }
     if (pressed) flags_ |= mod;
     else flags_ = static_cast<std::uint16_t>(flags_ & ~mod);

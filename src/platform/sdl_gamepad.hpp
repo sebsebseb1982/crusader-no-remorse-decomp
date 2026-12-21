@@ -198,6 +198,9 @@ private:
     bool move_alt_ = false;    // and Alt, held with it for a strafe
     double rem_x_ = 0, rem_y_ = 0;
     std::uint16_t flags_ = 0;  // modifiers held (Ctrl, Alt, Shift)
+    // How many inputs hold each modifier (Ctrl, Alt, Shift): the CTRL button
+    // and a roll, ALT and a strafe... The key goes up with the last of them.
+    std::uint8_t modifier_holds_[3] = {};
     std::vector<KeyEvent> keys_;
 };
 

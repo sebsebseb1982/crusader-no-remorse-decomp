@@ -9,12 +9,17 @@ namespace crusader {
 
 namespace {
 
-constexpr int kPanelX0 = 20, kPanelY0 = 10, kPanelX1 = 619, kPanelY1 = 462;
+constexpr int kPanelX0 = 20, kPanelY0 = 10, kPanelX1 = 619, kPanelY1 = 477;
 constexpr int kTitleY = 34;
 constexpr int kRowX0 = 50, kRowX1 = 589, kRowY0 = 44, kRowStep = 14, kRowHeight = 13;
 constexpr int kValueX0 = 340;
 constexpr int kLabelX = 58, kTextDrop = 11;  // glyphs hang from their baseline
-constexpr int kHintY = 456;
+constexpr int kHintY = 471;
+// The buttons of the last line: "par defaut", "gravis gamepad" (the widest
+// text, 196 pixels in font 14) and "retour", 8 pixels apart, the whole row wide.
+constexpr int kButtonGap = 8;
+constexpr int kButtonWidths[3] = {156, 212, 156};
+static_assert(kButtonWidths[0] + kButtonWidths[1] + kButtonWidths[2] + 2 * kButtonGap == kRowX1 - kRowX0 + 1);
 constexpr int kHintFont = 7;
 constexpr std::uint8_t kFrameColour = 0x57, kGreen = 0x0C, kDimGreen = 0x75;
 constexpr std::uint16_t kDelete = 0x153;
@@ -26,7 +31,14 @@ GamepadScreen::GamepadScreen(const FontSet& fonts, GameConfig& config, int& focu
     *focus_ = std::clamp(*focus_, 0, kRows - 1);
 }
 
+// @orig none: port-only gamepad screen
 GamepadScreen::Rect GamepadScreen::row_rect(int row) const {
+    if (row >= kDefaultRow) {  // a button of the last line
+        const int y = kRowY0 + kRowStep * kDefaultRow;
+        int x0 = kRowX0;
+        for (int b = kDefaultRow; b < row; ++b) x0 += kButtonWidths[b - kDefaultRow] + kButtonGap;
+        return {x0, y, x0 + kButtonWidths[row - kDefaultRow] - 1, y + kRowHeight - 1};
+    }
     const int y = kRowY0 + kRowStep * row;
     return {kRowX0, y, kRowX1, y + kRowHeight - 1};
 }
@@ -102,7 +114,11 @@ void GamepadScreen::draw(Surface8& screen) const {
             label = tr("DEAD ZONE");
             value = stick_value(row);
         } else {
-            label = row == kDefaultRow ? tr("DEFAULTS") : tr("BACK");
+            label = row == kDefaultRow ? tr("DEFAULTS") : row == kGravisRow ? tr("GRAVIS GAMEPAD") : tr("BACK");
+            // Centred in its button.
+            const int width = TextWriter(*fonts_, kFont).measure(label).width;
+            print(screen, r.x0 + (r.x1 - r.x0 + 1 - width) / 2, y, label, tint);
+            continue;
         }
         print(screen, kLabelX, y, label, tint);
         if (!value.empty()) print(screen, kValueX0 + 8, y, value, waiting_ && focused ? kGreen : -1);
@@ -141,6 +157,8 @@ void GamepadScreen::activate(int row) {
         wait_start_ = now_;
     } else if (row == kDefaultRow) {
         config_->pad = PadSettings{};
+    } else if (row == kGravisRow) {
+        config_->pad.buttons = PadSettings::gravis_buttons();  // the sticks' speed and dead zone stay
     } else if (row == kBackRow) {
         closed_ = true;
     } else {
@@ -174,14 +192,24 @@ void GamepadScreen::key(std::uint16_t code) {
     case kDelete:
         if (focus < kActionRows) config_->pad.unbind(action_of(focus));
         break;
+    // The last line's buttons: up leaves them for the row above, down stays,
+    // left and right go from one to the next.
     case gump_key::kUp:
-    case '8': focus = std::max(focus - 1, 0); break;
+    case '8': focus = focus >= kDefaultRow ? kDefaultRow - 1 : std::max(focus - 1, 0); break;
     case gump_key::kDown:
-    case '2': focus = std::min(focus + 1, kRows - 1); break;
+    case '2':
+        if (focus < kDefaultRow) ++focus;
+        break;
     case gump_key::kLeft:
-    case '4': change(focus, -1); break;
+    case '4':
+        if (focus >= kDefaultRow) focus = std::max(focus - 1, static_cast<int>(kDefaultRow));
+        else change(focus, -1);
+        break;
     case gump_key::kRight:
-    case '6': change(focus, 1); break;
+    case '6':
+        if (focus >= kDefaultRow) focus = std::min(focus + 1, static_cast<int>(kBackRow));
+        else change(focus, 1);
+        break;
     default: break;
     }
 }

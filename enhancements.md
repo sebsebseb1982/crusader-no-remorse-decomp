@@ -170,7 +170,7 @@ Under the panel, two lines recall the keys: CTRL + UP: FRONT ROLL / CTRL + HAUT 
 
 **Files:** `src/core/pad_config.hpp`, `src/platform/sdl_gamepad.*`, `src/engine/ui/gamepad_screen.*`
 
-The original only supports the PC game-port joystick, which the port does not reproduce. The port supports any controller that `SDL_GameController` recognises (Xbox and compatibles), with hot-plugging.
+The original only supports the PC game-port joystick or Gravis GamePad, which the port does not read; the **GRAVIS GAMEPAD** preset of the controller screen gives a controller that pad's layout (section 2.4b). The port supports any controller that `SDL_GameController` recognises (Xbox and compatibles), with hot-plugging.
 The Enhancements window lets players enable or disable controller rumble and set its intensity in 10% steps with the left/right keys (or by clicking the row). The controller briefly rumbles to preview each selected level. Explosions scale with their size. Each shot of the player's weapon gives its own pulse: light for the energy weapons and the BA-40, medium for the BA-41, AC-88, AR-7, RP-22 and RP-32 (the RP-22 and RP-32 are machine guns, not rocket launchers: they fire bullets), strong for the SG-A1 and the GL-303. The controlled character also rumbles when actually losing hit points, but not when a shield fully absorbs the hit.
 
 ### 2.1 How it works
@@ -200,6 +200,8 @@ Each controller input is **translated into a key, or a key combination, of the o
 | FORWARD / BACKWARD / TURN LEFT / TURN RIGHT | ↑ / ↓ / ← / → |
 | FLASHLIGHT / LAMPE TORCHE | `l` (port key: the Silencer's lamp, section 7d) |
 | DETONATE BOMB / FAIRE EXPLOSER | `b` (sets off the detpacs; issue #44) |
+| CTRL | Ctrl alone, held (issue #60) |
+| ALT | Alt alone, held (issue #60) |
 
 ### 2.3 Configurable inputs (24)
 - 12 buttons: A, B, X, Y, LB, RB, LT, RT, left stick click (L3), right stick click (R3), Start, Select.
@@ -227,6 +229,23 @@ Each controller input is **translated into a key, or a key combination, of the o
 | D-pad ↑ / ↓ / ← / → | Use item / medkit / previous item / next item |
 
 > The table in `tools/portmaster/README.md` describes an older mapping. The code (`PadSettings::default_buttons`) is authoritative.
+
+### 2.4b Gravis GamePad preset (issue #60)
+The original's joystick driver (US `SEG130`, `JoystickProcess`, its table `DS:6435`) has a **Gravis GamePad** mode: the d-pad gives the arrows, and the four buttons fire, or hold a modifier that the arrows pressed meanwhile carry (the key daemon repeats a held arrow with the modifiers held now, so a modifier pressed while walking counts too):
+
+| Gravis button | Original | Preset input |
+|---|---|---|
+| 1 | Fire (Space) | A |
+| 2 | Ctrl held: with ← / → a roll, with ↓ kneel or stand | B (CTRL) |
+| 3 | Alt held: with ← / → a step aside | X (ALT) |
+| 4 | Shift held: with ↑ the run | Y (SHIFT) |
+| 1 + 2 | `u` (use item) | RB |
+| 2 + 3 | `s` (select) | LB |
+| 1 + 3 with ← / → / ↑ / ↓ | `q` / `w` / `i` / `o` (weapons, items) | RT next weapon, LT next item |
+
+The two-button chords are not reproduced: their keys go on the shoulders and triggers, which a GamePad Pro has. **GRAVIS GAMEPAD**, on the last line of the controller screen, sets these bindings (`PadSettings::gravis_buttons`): the d-pad back to the arrows, the medical kit on Select, the detonation on L3, the flashlight on R3, Start for the menu; the sticks keep their default actions, and the stick speed and dead zone stay as they are. Holding Shift only runs while held with **TOGGLE RUN** off; on, Y switches running on and off.
+
+Two inputs may hold the same modifier (ALT and a step aside on the left stick, CTRL and a roll): it goes down with the first and up with the last.
 
 ### 2.5 Binding rules
 - **An action can be on one input only.** Binding it to a new input removes it from the old one.
@@ -263,15 +282,16 @@ Files: `src/engine/ui/load_screen.*` (`set_auto_name`, `dated_name`), `src/game/
 
 ### 2.9 Controller screen
 - Opened from the second row (CONTROLLER / MANETTE) of the Enhancements screen's CONTROLS / CONTROLES page.
-- Two columns, rows 18 px apart:
-  - on the left, the 22 actions, then "aim speed", "dead zone", "defaults" and "back";
-  - on the right, the bound input ("A", "LB", … or "NONE"), or `< n / 5 >` for the two stick settings.
+- Two columns, rows 14 px apart:
+  - on the left, the 27 actions, then "aim speed" and "dead zone";
+  - on the right, the bound input ("A", "LB", … or "NONE"), or `< n / 5 >` for the two stick settings;
+  - on the last line, three buttons side by side: "defaults", "gravis gamepad" and "back". Left/right go from one to the next, up leaves the line.
 - **Binding**: clicking an action, or pressing Enter on it, makes the screen wait (PRESS A BUTTON).
   - The next controller input is captured and bound. It does not send a key to the game.
   - Escape, a click or **10 seconds** without input cancel the wait.
 - **Delete** unbinds the focused action.
 - Left/right (or `4`/`6`), or a click on the left/right half of the value, adjusts speed and dead zone.
-- "Defaults" restores the whole configuration.
+- "Defaults" restores the whole configuration; "Gravis gamepad" sets the Gravis layout (section 2.4b).
 - Outside the wait, the controller drives the screen with the arrows, A (Enter) and B (Escape).
 - The focused row is kept between two openings.
 

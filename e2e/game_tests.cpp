@@ -1232,8 +1232,36 @@ void test_options(const std::filesystem::path& data) {
         game.mouse_button(true, reset.x0 + 5, reset.y0 + 5);
         game.mouse_button(false, reset.x0 + 5, reset.y0 + 5);
         CHECK(ps.is_default());
+        // Issue #60: the last line holds three buttons side by side. Down
+        // stays on it, right goes to "gravis gamepad", which sets the
+        // original's layout for that pad and keeps the sticks' settings.
+        CHECK(pad->row_rect(G::kGravisRow).y0 == reset.y0 && pad->row_rect(G::kGravisRow).x0 > reset.x1 &&
+              pad->row_rect(G::kBackRow).x0 > pad->row_rect(G::kGravisRow).x1);
         press(game, 0x50, true);
+        CHECK(pad->focus() == G::kDefaultRow);
+        press(game, 0x4D, true);
+        CHECK(pad->focus() == G::kGravisRow);
+        press(game, 0x4B, true);  // and back
+        CHECK(pad->focus() == G::kDefaultRow);
+        press(game, 0x4D, true);
         press(game, 0x1C, false, 0x0D);
+        CHECK(ps.buttons == PadSettings::gravis_buttons() && ps.aim == PadSettings::kDefaultAim);
+        CHECK(ps.button_of(kPadAlt) == kPadX && ps.button_of(kPadCtrl) == kPadB);
+        game.render(screen);
+        CHECK(screen.row(pad->row_rect(G::kGravisRow).y0)[pad->row_rect(G::kGravisRow).x0 + 5] == 0x0C);
+        press(game, 0x48, true);  // up leaves the line
+        CHECK(pad->focus() == G::kDeadZoneRow);
+        press(game, 0x50, true);
+        press(game, 0x4D, true);
+        press(game, 0x4D, true);
+        press(game, 0x4D, true);  // stops on "retour"
+        CHECK(pad->focus() == G::kBackRow);
+        const auto back = pad->row_rect(G::kBackRow);
+        game.mouse_button(true, reset.x0 + 5, reset.y0 + 5);  // a click on "par defaut" again
+        game.mouse_button(false, reset.x0 + 5, reset.y0 + 5);
+        CHECK(ps.is_default() && pad->focus() == G::kDefaultRow);
+        game.mouse_button(true, back.x0 + 5, back.y0 + 5);
+        game.mouse_button(false, back.x0 + 5, back.y0 + 5);
         CHECK(game.menu()->options() && !game.menu()->options()->gamepad());
         // Reopened on the row it was left on; bound again, saved with the options.
         CHECK(game.menu()->options()->enhancements());
@@ -1494,8 +1522,15 @@ void test_menu_texts_fit(const std::filesystem::path& data) {
         const int label_room = pad_value.x0 - pad_row.x0 - 8 - 4, value_room = pad_value.x1 - pad_value.x0 - 8 - 4;
         for (int r = 0; r < GamepadScreen::kActionRows; ++r)
             fits("controller action", GamepadScreen::kFont, tr(kPadActions[static_cast<std::size_t>(GamepadScreen::action_of(r))].label), label_room);
-        for (const char* label : {"AIM SPEED", "DEAD ZONE", "DEFAULTS", "BACK"})
+        for (const char* label : {"AIM SPEED", "DEAD ZONE"})
             fits("controller row", GamepadScreen::kFont, tr(label), label_room);
+        // The last line's three buttons, each text in its own.
+        const std::pair<int, const char*> pad_buttons[] = {
+            {GamepadScreen::kDefaultRow, "DEFAULTS"}, {GamepadScreen::kGravisRow, "GRAVIS GAMEPAD"}, {GamepadScreen::kBackRow, "BACK"}};
+        for (const auto& [row, label] : pad_buttons) {
+            const GamepadScreen::Rect button = pad.row_rect(row);
+            fits("controller button row", GamepadScreen::kFont, tr(label), button.x1 - button.x0 - 2 * 4);
+        }
         for (const char* label : kPadButtonLabels) fits("controller button", GamepadScreen::kFont, tr(label), value_room);
         for (const char* label : {"NONE", "PRESS A KEY..."}) fits("controller value", GamepadScreen::kFont, tr(label), value_room);
         // The hints under the rows (font 7), inside the frames.
