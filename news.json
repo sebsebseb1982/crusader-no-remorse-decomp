@@ -2,6 +2,20 @@
   "format": 1,
   "news": [
     {
+      "date": "2026-12-21",
+      "min_version": "1.128.0",
+      "title": {
+        "en": "The Gravis GamePad layout",
+        "fr": "La disposition Gravis GamePad",
+        "de": "Die Gravis-GamePad-Belegung"
+      },
+      "body": {
+        "en": "The original game knew the Gravis GamePad: the d-pad walked, one button fired and the three others were held like Ctrl, Alt and Shift, to roll or kneel, step aside and run with the d-pad. The controller screen now has CTRL and ALT actions, and a GRAVIS GAMEPAD button on its last line that sets this layout: fire on A, Ctrl on B, Alt on X, Shift on Y, the d-pad as the arrows, items and weapons on the shoulders and triggers. For Shift to run only while held, keep TOGGLE RUN off.",
+        "fr": "Le jeu original connaissait le Gravis GamePad : la croix faisait marcher, un bouton tirait et les trois autres se tenaient comme Ctrl, Alt et Maj, pour rouler ou s'accroupir, faire un pas de côté et courir avec la croix. L'écran MANETTE a maintenant des actions CTRL et ALT, et sur sa dernière ligne un bouton GRAVIS GAMEPAD qui met cette disposition : le tir sur A, Ctrl sur B, Alt sur X, Maj sur Y, la croix pour les flèches, objets et armes sur les boutons de tranche et les gâchettes. Pour que Maj ne fasse courir que tant qu'on le tient, laissez COURSE CONTINUE désactivée.",
+        "de": "Das Originalspiel kannte das Gravis GamePad: Das Steuerkreuz ließ gehen, eine Taste feuerte und die drei anderen wurden wie Strg, Alt und Umschalt gehalten, um mit dem Kreuz zu rollen oder zu knien, seitwärts zu treten und zu rennen. Der Controller-Bildschirm hat jetzt die Aktionen STRG und ALT und in seiner letzten Zeile eine Taste GRAVIS GAMEPAD, die diese Belegung setzt: Feuern auf A, Strg auf B, Alt auf X, Umschalt auf Y, das Kreuz als Pfeiltasten, Gegenstände und Waffen auf Schultertasten und Triggern. Damit Umschalt nur beim Halten rennen lässt, lasst DAUERLAUF aus."
+      }
+    },
+    {
       "date": "2026-12-19",
       "min_version": "1.127.0",
       "title": {
