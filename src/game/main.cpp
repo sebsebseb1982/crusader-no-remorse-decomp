@@ -889,6 +889,11 @@ int main(int argc, char** argv) {
         }
 #ifdef __ANDROID__
         SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+        // Issue #62: a window that is not fullscreen keeps the status and
+        // navigation bars, and its surface is smaller than the screen SDL
+        // draws for (the picture was cut at the top). Fullscreen is SDL's
+        // immersive mode, the bars hidden until swiped in.
+        fullscreen = true;
 #endif
         SdlPresenter presenter(kWindowTitle, Game::kScreenWidth, Game::kScreenHeight, 2, fullscreen);
         presenter.set_gamma(gamma);
