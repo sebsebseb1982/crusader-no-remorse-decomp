@@ -826,7 +826,10 @@ int main(int argc, char** argv) {
                 if (menu_voxels)
                     for (int i = 0; i < 3; ++i) press(0x50, 0);  // down to GAME
                 press(0x1C, 0x0D);                 // the page (CONTROLS first)
-                if (menu_gamepad) press(0x1C, 0x0D);  // CONTROLLER, first on it
+                if (menu_gamepad) {  // CONTROLLER, the second row (KEYBOARD AND MOUSE first)
+                    press(0x50, 0);
+                    press(0x1C, 0x0D);
+                }
                 if (menu_voxels) {  // VOXEL SILENCER switched on: its library generated for 5 s
                     for (int i = 0; i < 4; ++i) press(0x50, 0);
                     press(0x1C, 0x0D);
