@@ -550,7 +550,8 @@ private:
     void close_screen();
     // A question of the game view (13F8:0000) with its sound; `yes` runs when
     // it is answered 1, the menu mode being left otherwise.
-    void ask(std::uint16_t shape, int sfx, std::function<void()> yes);
+    // `caption`, port addition: a text instead of the shape's words.
+    void ask(std::uint16_t shape, int sfx, std::function<void()> yes, const std::string& caption = {});
     // The notice (13F8:0383), the menu mode left when it closes.
     void notify(std::uint16_t shape);
     // World_enter_menu_mode / World_leave_menu_mode (13E8:0E7D / 0EF9).

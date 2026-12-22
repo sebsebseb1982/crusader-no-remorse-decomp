@@ -19,13 +19,20 @@
 // button "Ok" is shape 0x50 at (91, 47). Enter and Escape close it, as the
 // button does.
 //
+// Port addition: a question may have a text of the port in place of its
+// shape's words (set_caption), for F6, "load the autosave?" (issue #66: the
+// shape 0x11 asks for the quick save). Font 14 has the shapes' lettering; it is
+// drawn in their colours, on one line or cut between words.
+//
 // The cursor: frame 0x24, shown (cursor_reset / cursor_show at the end of
 // both constructors); the caller handles it.
 
+#include "core/font.hpp"
 #include "engine/ui/modal_gump.hpp"
 #include "engine/world/render.hpp"
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace crusader {
@@ -81,6 +88,14 @@ public:
     // 13F8:0383 with the "Ok" button (0x50).
     static ShapeDialog notice(ShapeCache& gumps, std::uint16_t shape);
 
+    // Port addition: `text` instead of the shape's words. `fonts` must outlive
+    // the dialog.
+    static constexpr int kCaptionFont = 14;
+    static constexpr int kCaptionWidth = 200;  // the longest line
+    static constexpr int kCaptionLines = 2;    // what fits above the buttons
+    void set_caption(const FontSet& fonts, const std::string& text);
+    const std::vector<std::string>& caption() const { return caption_; }
+
     void draw(Surface8& screen) const override;
     void key(std::uint16_t code) override;
     void mouse_down(int x, int y) override { buttons_.mouse_down(x, y); }
@@ -98,12 +113,15 @@ public:
 private:
     ShapeDialog(ShapeCache& gumps, std::uint16_t shape, bool question);
     void close(int result);
+    void draw_caption(Surface8& screen) const;
 
     ShapeCache* gumps_;
     std::uint16_t shape_;
     bool question_;
     ShapeButton::Rect rect_;
     ShapeButtons buttons_;
+    const FontSet* fonts_ = nullptr;    // set_caption
+    std::vector<std::string> caption_;  // its lines, empty: the shape's words
     bool closed_ = false;
     int result_ = 0;
 };

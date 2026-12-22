@@ -201,6 +201,7 @@ PORT V = PORT V
 GAME DATA = GAME DATA
 UNKNOWN = UNKNOWN
 UNKNOWN LANGUAGE = UNKNOWN LANGUAGE
+LOAD AUTOSAVE? = LOAD AUTOSAVE?
 
 # --- controller actions and buttons (src/core/pad_config.hpp)
 FIRE = FIRE

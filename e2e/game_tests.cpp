@@ -1557,6 +1557,12 @@ void test_menu_texts_fit(const std::filesystem::path& data) {
         const SeedScreen seed(fonts);
         const SeedScreen::Rect start = seed.button(true);
         for (const char* label : {"START", "BACK"}) fits("seed button", SeedScreen::kFont, tr(label), start.x1 - start.x0 + 1 - 2 * 8);
+        // F6's question, cut between words.
+        ShapeDialog autosave_question = ShapeDialog::question(game.gumps(), ShapeDialog::kQuickLoadQuestion);
+        autosave_question.set_caption(fonts, tr("LOAD AUTOSAVE?"));
+        CHECK(!autosave_question.caption().empty() && autosave_question.caption().size() <= ShapeDialog::kCaptionLines);
+        for (const std::string& line : autosave_question.caption())
+            fits("autosave question", ShapeDialog::kCaptionFont, line, ShapeDialog::kCaptionWidth);
         // The news window: its title, "no news", its "back" button (180 wide).
         for (const char* text : {"NEWS", "NO NEWS"}) fits("news", NewsScreen::kFont, tr(text), 460);
         fits("news back", NewsScreen::kFont, tr("BACK"), 180 - 2 * 8);
@@ -5070,6 +5076,85 @@ void test_instant_quick_save(const std::filesystem::path& data) {
         press(game, 0x31, false, 'n');
         CHECK(!game.screen() && game.machine().faults().empty());
     }
+    std::filesystem::remove_all(dir);
+}
+
+// Issue #66: F6 loads the autosave and its question says so, where F4's keeps
+// the original's picture ("quick load?"). SHOTS=<folder>: F6's in each language.
+void test_autosave_question(const std::filesystem::path& data) {
+    const auto dir = std::filesystem::temp_directory_path() / "crusader_autosave_question_test";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    set_languages_dir(CRUSADER_LANGUAGES_DIR);
+    {
+        Game game(data, test_saves(data));
+        game.config().autosave = false;
+        game.config().analogue_movement = false;
+        game.config().instant_quick_save = false;
+        game.load_save(2);
+        game.set_save_dir(dir);
+        settle(game);
+        const auto x = [&] { return game.world().get(1)->x; };
+        const auto question = [&] { return dynamic_cast<const ShapeDialog*>(game.screen()); };
+        const auto move = [&](int dx) {
+            const Item p = *game.world().get(1);
+            game.world().move_item(1, p.x + dx, p.y, p.z);
+        };
+
+        // The autosave and the quick save made at two places.
+        const int auto_x = x();
+        game.save_game(Game::kAutoSave);
+        move(-0x40);
+        const int quick_x = x();
+        CHECK(quick_x != auto_x);
+        game.save_game(Game::kQuickSave);
+
+        for (const char* language : {"en", "fr", "de"}) {
+            select_language(language);
+            press(game, 0x40, false);
+            CHECK(question() && question()->shape() == ShapeDialog::kQuickLoadQuestion && !question()->caption().empty());
+            if (!question()) return;
+            Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+            game.render(screen);
+            if (const char* shots = std::getenv("SHOTS"))
+                write_png(std::filesystem::path(shots) / (std::string("autosave-") + language + ".png"), screen, game.palette());
+            // The letters keep clear of the window's frame (without the cursor).
+            const ShapeButton::Rect r = question()->rect();
+            question()->draw(screen);
+            int letters = 0, outside = 0;
+            for (int y = r.y0 + 3; y < r.y0 + 47; ++y) {
+                for (int px = r.x0 + 3; px <= r.x1 - 3; ++px) {
+                    if (screen.row(y)[px] == 31) continue;
+                    ++letters;
+                    if (px <= r.x0 + 8 || px >= r.x1 - 8 || y <= r.y0 + 5 || y >= r.y0 + 40) ++outside;
+                }
+            }
+            CHECK(letters > 300 && outside == 0);
+            press(game, 0x31, false, 'n');
+            CHECK(!game.screen() && x() == quick_x);
+        }
+        select_language("en");
+
+        // F6, yes: the autosave, then the original's notice ("game loaded").
+        press(game, 0x40, false);
+        CHECK(question() && question()->caption() == std::vector<std::string>({"LOAD", "AUTOSAVE?"}));
+        press(game, 0x15, false, 'y');
+        game.update(kFrameUs);
+        CHECK(x() == auto_x);
+        CHECK(question() && question()->shape() == ShapeDialog::kQuickLoadNotice && question()->caption().empty());
+        press(game, 0x1C, false, 0x0D);
+        CHECK(!game.screen());
+
+        // F4: the quick save, under the original's words.
+        press(game, 0x3E, false);
+        CHECK(question() && question()->shape() == ShapeDialog::kQuickLoadQuestion && question()->caption().empty());
+        press(game, 0x15, false, 'y');
+        game.update(kFrameUs);
+        CHECK(x() == quick_x);
+        press(game, 0x1C, false, 0x0D);
+        CHECK(!game.screen() && game.machine().faults().empty());
+    }
+    select_language("");
     std::filesystem::remove_all(dir);
 }
 
@@ -12979,6 +13064,10 @@ int run_tests(int argc, char** argv) {
         test_instant_quick_save(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--autosave-question") {
+        test_autosave_question(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--fire-on-move") {
         test_fire_on_move(data, argc > 3 ? std::atoi(argv[3]) : -1);
         if (argc <= 3 || std::atoi(argv[3]) == 0) test_fire_on_move_others(data);
@@ -13158,6 +13247,7 @@ int run_tests(int argc, char** argv) {
     test_cheats(data);
     test_function_keys(data);
     test_instant_quick_save(data);
+    test_autosave_question(data);
     test_mouse_in_play(data);
     test_hack_mover(data);
     test_hard_landing(data);

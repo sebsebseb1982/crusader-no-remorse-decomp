@@ -3,12 +3,20 @@
 #include "core/language.hpp"
 #include "engine/ui/gump_keys.hpp"
 
+#include <algorithm>
+
 namespace crusader {
 
 namespace {
 
 constexpr std::uint16_t kYesShape = 0x13, kNoShape = 0x14, kOkShape = 0x50;
 constexpr int kOkX = 91, kButtonY = 47;
+
+// The caption: the shapes' background, and the face and the rounded edges of
+// their letters (GAMEPAL.PAL); font 14 has its face in 13. The first line of
+// two is at y 8, one line at 18, as in the French and the US shapes.
+constexpr std::uint8_t kDialogBlack = 31, kLetterFace = 68, kLetterEdge = 69, kFontFace = 13, kFontEdge = 253;
+constexpr int kCaptionY = 8, kCaptionStep = 15, kSingleCaptionY = 18, kFrameWidth = 3;
 
 struct YesNo {
     int yes_x, no_x;
@@ -106,7 +114,57 @@ ShapeDialog ShapeDialog::notice(ShapeCache& gumps, std::uint16_t shape) { return
 
 void ShapeDialog::draw(Surface8& screen) const {
     if (const ShapeFrame* f = first_frame(*gumps_, shape_)) f->draw(screen, rect_.x0, rect_.y0);
+    if (!caption_.empty()) draw_caption(screen);
     buttons_.draw(screen);
+}
+
+// @orig none: the port's text in a question
+void ShapeDialog::set_caption(const FontSet& fonts, const std::string& text) {
+    fonts_ = &fonts;
+    caption_.clear();
+    const TextWriter writer(fonts, kCaptionFont);
+    for (std::size_t at = 0; at < text.size();) {
+        const std::size_t end = std::min(text.find(' ', at), text.size());
+        const std::string word = text.substr(at, end - at);
+        at = end + 1;
+        if (word.empty()) continue;
+        if (!caption_.empty() && writer.measure(caption_.back() + ' ' + word).width <= kCaptionWidth) {
+            caption_.back() += ' ' + word;
+        } else {
+            caption_.push_back(word);
+        }
+    }
+}
+
+// @orig none: the port's text in a question
+void ShapeDialog::draw_caption(Surface8& screen) const {
+    const auto plot = [&](int x, int y, std::uint8_t colour) {
+        if (x >= 0 && y >= 0 && x < screen.width && y < screen.height) screen.row(y)[x] = colour;
+    };
+    for (int y = rect_.y0 + kFrameWidth; y < rect_.y0 + kButtonY; ++y) {
+        for (int x = rect_.x0 + kFrameWidth; x <= rect_.x1 - kFrameWidth; ++x) plot(x, y, kDialogBlack);
+    }
+    const TextWriter writer(*fonts_, kCaptionFont);
+    int y = rect_.y0 + (caption_.size() == 1 ? kSingleCaptionY : kCaptionY);
+    for (const std::string& line : caption_) {
+        int x = rect_.x0 + (rect_.x1 - rect_.x0 + 1 - writer.measure(line).width) / 2;
+        for (const char c : line) {
+            const auto code = static_cast<unsigned char>(c);
+            if (const ShapeFrame* g = fonts_->glyph(kCaptionFont, code)) {
+                // From the top of a line of capitals to that of this glyph.
+                const int top = y + writer.baseline() - g->yoff;
+                for (int gy = 0; gy < g->height; ++gy) {
+                    for (int gx = 0; gx < g->width; ++gx) {
+                        const int colour = g->pixel(gx, gy);
+                        if (colour == kFontFace) plot(x + gx, top + gy, kLetterFace);
+                        else if (colour == kFontEdge) plot(x + gx, top + gy, kLetterEdge);
+                    }
+                }
+            }
+            x += writer.char_width(code);
+        }
+        y += kCaptionStep;
+    }
 }
 
 // @orig 13F8:0299 13F8:0575

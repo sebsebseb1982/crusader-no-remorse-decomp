@@ -836,7 +836,7 @@ A write error is logged to stderr and does not stop the game.
 
 ### 8.6 Loading
 - **Load screen**: the autosave is a **12th row** (y = 406). The Save screen keeps the original 11 slots, so the autosave cannot be overwritten by hand.
-- **F6** in play: offers to load the autosave, with the same question and notice as F4 (quick load). The key is ignored if the file does not exist, in stasis, or when another NPC is controlled.
+- **F6** in play: offers to load the autosave ("LOAD AUTOSAVE?"), in the same window as F4 (quick load) and with the same notice ("GAME LOADED") after. The key is ignored if the file does not exist, in stasis, or when another NPC is controlled.
 
 ### 8.7 Instant quick save
 **Option:** INSTANT QUICK SAVE (`instantquicksave`, off by default; issue #65)
