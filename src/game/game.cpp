@@ -1628,7 +1628,10 @@ void Game::update(std::uint32_t elapsed_us) {
     if (pending_load_) {
         const int slot = pending_load_;
         pending_load_ = 0;
-        if (std::filesystem::exists(save_dir_ / ("SAVEGAME." + std::to_string(slot)))) load_save(slot);
+        if (std::filesystem::exists(save_dir_ / ("SAVEGAME." + std::to_string(slot)))) {
+            load_save(slot);
+            keyboard_.restart_clock(kernel_->ticks());
+        }
         if (pending_notice_) {
             // F4: the notice once the game is loaded, in the menu mode again.
             const std::uint16_t shape = pending_notice_;
@@ -2451,9 +2454,25 @@ void Game::close_message() {
     kernel_->drop_empty_levels();
 }
 
+// @orig none: port addition (GameConfig::instant_quick_save)
+void Game::load_at_once(int slot) {
+    if (!std::filesystem::exists(save_dir_ / ("SAVEGAME." + std::to_string(slot)))) return;
+    if (audio_) audio_->stop_all();
+    // The hack mover, which shows the cursor, ends with the game left.
+    if (world_->state.cheats.hack_mover) cursor_.hide();
+    pending_load_ = slot;
+}
+
 // @orig 13E8:14B4
 bool Game::function_key(std::uint16_t code) {
     const GameState& s = world_->state;
+    // Port addition: the quick save and loads without their dialogs. No dialog
+    // stops the repeats of the key held any more: only its press counts.
+    const bool instant = played_config().instant_quick_save;
+    if (instant && ((code == gump_key::kF4 && keyboard_.down(0x3E, false) > 1) ||
+                    (code == gump_key::kF5 && keyboard_.down(0x3F, false) > 1) ||
+                    (code == gump_key::kF6 && keyboard_.down(0x40, false) > 1)))
+        return true;
     switch (code) {
     case gump_key::kAltX:
         // Quit? Yes: DS:6810 +0x40 = 1, a blocking fade to black (not
@@ -2512,6 +2531,10 @@ bool Game::function_key(std::uint16_t code) {
         // Load the quick save (slot 12, SAVEGAME.13)? Only while the player
         // is the controlled NPC.
         if (s.cru_stasis || s.controlled_npc != 1) return false;
+        if (instant) {
+            load_at_once(kQuickSave);
+            return true;
+        }
         ask(ShapeDialog::kQuickLoadQuestion, 0x107, [this] {
             if (audio_) audio_->stop_all();
             pending_load_ = kQuickSave;
@@ -2523,6 +2546,10 @@ bool Game::function_key(std::uint16_t code) {
         // the quick save.
         if (s.cru_stasis || s.controlled_npc != 1) return false;
         if (!std::filesystem::exists(save_dir_ / ("SAVEGAME." + std::to_string(kAutoSave)))) return false;
+        if (instant) {
+            load_at_once(kAutoSave);
+            return true;
+        }
         ask(ShapeDialog::kQuickLoadQuestion, 0x107, [this] {
             if (audio_) audio_->stop_all();
             pending_load_ = kAutoSave;
@@ -2533,6 +2560,11 @@ bool Game::function_key(std::uint16_t code) {
         // Quick save? Yes: slot 12 (DS:0C94 = 12) under the name it has,
         // then the notice.
         if (!player_may_act(*world_) || s.cru_stasis) return false;
+        if (instant) {
+            // The autosave's floppy disk instead of the notice.
+            if (save_or_report(kQuickSave)) autosave_icon_us_ = kAutosaveIconUs;
+            return true;
+        }
         ask(ShapeDialog::kQuickSaveQuestion, 0x108, [this] {
             if (save_or_report(kQuickSave)) notify(ShapeDialog::kQuickSaveNotice);
             else leave_menu_mode();

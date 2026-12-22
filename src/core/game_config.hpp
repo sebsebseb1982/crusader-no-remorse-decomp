@@ -93,6 +93,10 @@ public:
     // while he walks or steps aside, not running, instead of only standing
     // or kneeling still (engine/world/moving_fire.hpp).
     bool fire_on_move = false;
+    // Port addition, written only when set: "instantquicksave", the quick save
+    // (F5) and the quick loads (F4, F6) act at once, without the question
+    // before nor the notice after.
+    bool instant_quick_save = false;
     // Port addition, written only when set: "realisticreach", the player does
     // not use, search nor pick up what is behind a wall or a window
     // (engine/world/reach.hpp).

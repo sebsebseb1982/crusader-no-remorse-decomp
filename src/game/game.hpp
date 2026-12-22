@@ -542,6 +542,9 @@ private:
     void close_message();
     // World_on_key's function keys and Alt+X: true when `code` opened a screen.
     bool function_key(std::uint16_t code);
+    // Port addition: F4 and F6 with GameConfig::instant_quick_save. Nothing
+    // without the file.
+    void load_at_once(int slot);
     // Runs `screen` as Gump_run_modal does; `closed` gets it once closed.
     void open_screen(std::unique_ptr<ModalGump> screen, std::function<void(const ModalGump&)> closed);
     void close_screen();
@@ -842,7 +845,7 @@ private:
     std::uint32_t movie_lineage_ = 0;
     std::uint32_t autosave_give_up_ = 0;
     bool run_toggled_ = false;         // GameConfig::toggle_run: running is switched on
-    std::uint32_t autosave_icon_us_ = 0;  // what is left of the floppy disk's display
+    std::uint32_t autosave_icon_us_ = 0;  // what is left of the floppy disk's display (F5 at once too)
     bool original_view_ = false;          // F3: the original game, enhancements off (toggle_original_view)
     std::uint32_t view_label_us_ = 0;     // what is left of the display of its label
     std::vector<std::uint8_t> floppy_;    // its palette indices (0xFF: transparent), built when first drawn

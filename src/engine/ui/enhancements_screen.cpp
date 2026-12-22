@@ -93,9 +93,9 @@ std::string quality_label(int quality) {
 constexpr Entry kEffectsEntries[] = {Entry::Impact,     Entry::Blood,      Entry::Casings,
                                      Entry::BarrelLeaks, Entry::Debris,    Entry::LaserSight,
                                      Entry::LaserColour, Entry::Back};
-constexpr Entry kGameEntries[] = {Entry::Autosave, Entry::AdvancedAi, Entry::FireOnMove, Entry::RealisticReach,
-                                  Entry::FixBugs,  Entry::Language,   Entry::Updates,    Entry::News,
-                                  Entry::VoxelSilencer, Entry::Back};
+constexpr Entry kGameEntries[] = {Entry::Autosave, Entry::InstantQuickSave, Entry::AdvancedAi, Entry::FireOnMove,
+                                  Entry::RealisticReach, Entry::FixBugs, Entry::Language, Entry::Updates,
+                                  Entry::News, Entry::VoxelSilencer, Entry::Back};
 constexpr Entry kBonusEntries[] = {Entry::Minigun, Entry::Railgun, Entry::RemainsLoot, Entry::Back};
 // From 24 to 31 December (EnhancementsScreen::set_christmas_option).
 constexpr Entry kBonusEntriesChristmas[] = {Entry::Minigun, Entry::Railgun, Entry::Christmas, Entry::RemainsLoot,
@@ -183,6 +183,7 @@ std::string EnhancementsScreen::option_name(Entry entry) {
     case Entry::LaserSight: return tr("LASER SIGHT");
     case Entry::LaserColour: return tr("LASER COLOUR");
     case Entry::Autosave: return tr("AUTOSAVE");
+    case Entry::InstantQuickSave: return tr("INSTANT QUICK SAVE");
     case Entry::AdvancedAi: return tr("ADVANCED AI");
     case Entry::FireOnMove: return tr("FIRE ON THE MOVE");
     case Entry::RealisticReach: return tr("REALISTIC REACH");
@@ -382,6 +383,9 @@ void EnhancementsScreen::draw(Surface8& screen) const {
         case Entry::Autosave:
             on = config_->autosave;
             break;
+        case Entry::InstantQuickSave:
+            on = config_->instant_quick_save;
+            break;
         case Entry::AdvancedAi:
             on = config_->advanced_ai;
             break;
@@ -572,6 +576,7 @@ void EnhancementsScreen::activate(int row) {
     case Entry::LaserSight: config_->laser_sight = !config_->laser_sight; break;
     case Entry::LaserColour: config_->laser_colour = (config_->laser_colour + 1) % 3; break;
     case Entry::Autosave: config_->autosave = !config_->autosave; break;
+    case Entry::InstantQuickSave: config_->instant_quick_save = !config_->instant_quick_save; break;
     case Entry::RemainsLoot: config_->remains_loot = !config_->remains_loot; break;
     case Entry::FrontRoll: config_->front_roll = !config_->front_roll; break;
     case Entry::CrouchedSteps: config_->crouched_steps = !config_->crouched_steps; break;

@@ -124,6 +124,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | Row (EN / FR) | Effect | CFG key |
 |---|---|---|
 | AUTOSAVE / SAUVEGARDE AUTO | Toggles the autosave | `autosave` |
+| INSTANT QUICK SAVE / SAUVEG. DIRECTE | F5 saves and F4 / F6 load at once, without the question before nor the notice after (section 8.7); off by default | `instantquicksave` |
 | ADVANCED AI / IA AVANCEE | Enemies spot the player at once, look for where a shot came from, find their way to him, hunt him where they last saw him, take cover, step aside and kneel between two bursts, fall back when wounded and work as a group (section 9c); off by default | `advancedai` |
 | FIRE ON THE MOVE / TIR EN MOUVEMENT | The Silencer fires while he walks: advancing, retreating, stepping aside; not running (section 9d); off by default | `fireonmove` |
 | REALISTIC REACH / PORTEE REALISTE | Nothing is used, searched or picked up through a wall, a window or a closed door (section 9e); off by default | `realisticreach` |
@@ -836,6 +837,16 @@ A write error is logged to stderr and does not stop the game.
 ### 8.6 Loading
 - **Load screen**: the autosave is a **12th row** (y = 406). The Save screen keeps the original 11 slots, so the autosave cannot be overwritten by hand.
 - **F6** in play: offers to load the autosave, with the same question and notice as F4 (quick load). The key is ignored if the file does not exist, in stasis, or when another NPC is controlled.
+
+### 8.7 Instant quick save
+**Option:** INSTANT QUICK SAVE (`instantquicksave`, off by default; issue #65)
+
+In the original, the quick save (F5) and the quick load (F4) each ask a question, then show a notice to close. With this option they act at once:
+
+- **F5** saves, and the autosave's floppy disk shows for a moment instead of the notice. A write error is still reported in a message box.
+- **F4** loads the quick save and **F6** the autosave. Without the file, nothing happens.
+- A key held acts once, and the keys are refused in the same cases as without the option.
+- **Alt+X** (quit) still asks.
 
 ---
 

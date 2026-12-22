@@ -34,7 +34,9 @@
 //   rest of the scenery that breaks bursts into pieces of what it was made
 //   of and held (scenery_debris.hpp), and blasts blow them about;
 // - "jeu": "sauvegarde auto" (GameConfig::autosave): the game saves itself at
-//   the key moments of a mission, "ia avancee" (GameConfig::advanced_ai):
+//   the key moments of a mission, "sauveg. directe"
+//   (GameConfig::instant_quick_save): F4, F5 and F6 without their question
+//   nor their notice, "ia avancee" (GameConfig::advanced_ai):
 //   the enemies hunt the player (hunt.hpp), "tir en mouvement"
 //   (GameConfig::fire_on_move): the player fires while he walks
 //   (moving_fire.hpp), "portee realiste" (GameConfig::realistic_reach):
@@ -106,7 +108,7 @@ public:
         // Effects.
         Impact, Blood, Casings, BarrelLeaks, Debris, LaserSight, LaserColour,
         // Game.
-        Autosave, AdvancedAi, FireOnMove, RealisticReach, FixBugs, Language, Updates, News, VoxelSilencer,
+        Autosave, InstantQuickSave, AdvancedAi, FireOnMove, RealisticReach, FixBugs, Language, Updates, News, VoxelSilencer,
         AnalogueMovement,
         // Bonus.
         Minigun, Railgun, Christmas, RemainsLoot,

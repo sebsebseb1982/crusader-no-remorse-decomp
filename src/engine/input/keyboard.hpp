@@ -65,6 +65,14 @@ public:
     // A held non-extended key may repeat immediately. Zero clears the override.
     // @orig none: analogue movement key repeat
     void set_immediate_repeat(std::uint8_t scancode) { immediate_repeat_ = scancode; }
+    // The timer started again at `now` (a game loaded): the keys still held
+    // count from there, else they would not repeat until it caught up.
+    // @orig none: a quick load without its question (GameConfig::instant_quick_save)
+    void restart_clock(std::uint32_t now) {
+        for (auto& table : keys_)
+            for (KeyState& k : table)
+                if (k.count != 0) k.time = now;
+    }
     // KERNEL.C 33E3 / 1FC1: forgets every key held (and the queue).
     void reset() {
         keys_ = {};

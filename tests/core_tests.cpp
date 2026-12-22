@@ -269,6 +269,14 @@ void check_config() {
     ai.advanced_ai = true;
     check(GameConfig::parse(ai.text()).advanced_ai, "config advancedai on round trip");
     check(!ai.without_enhancements().advanced_ai && !GameConfig::parse("").advanced_ai, "config advancedai off");
+    // "instantquicksave" (port addition): likewise.
+    GameConfig instant = GameConfig::parse("followplayer=false\r\n");
+    check(!instant.instant_quick_save && instant.text().find("instantquicksave") == std::string::npos,
+          "config instantquicksave default off");
+    instant.instant_quick_save = true;
+    check(GameConfig::parse(instant.text()).instant_quick_save, "config instantquicksave on round trip");
+    check(!instant.without_enhancements().instant_quick_save && !GameConfig::parse("").instant_quick_save,
+          "config instantquicksave off");
     // "fireonmove" (port addition): likewise.
     GameConfig moving = GameConfig::parse("followplayer=false\r\n");
     check(!moving.fire_on_move && moving.text().find("fireonmove") == std::string::npos, "config fireonmove default off");

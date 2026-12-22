@@ -4971,6 +4971,108 @@ void test_saved_busy_items(const std::filesystem::path& data) {
     CHECK(false);
 }
 
+// Port addition (GameConfig::instant_quick_save, issue #65): F5 saves and F4 and
+// F6 load at once, without a dialog; a key held acts once.
+void test_instant_quick_save(const std::filesystem::path& data) {
+    const auto dir = std::filesystem::temp_directory_path() / "crusader_instant_save_test";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    std::filesystem::copy_file(test_saves(data) / "SAVEGAME.2", dir / "SAVEGAME.2");
+    const auto quick = dir / ("SAVEGAME." + std::to_string(Game::kQuickSave));
+    const auto automatic = dir / ("SAVEGAME." + std::to_string(Game::kAutoSave));
+    const auto old = std::filesystem::file_time_type::clock::now() - std::chrono::hours(1);
+    {
+        Game game(data, test_saves(data));
+        game.set_save_dir(dir);
+        game.config().autosave = false;
+        game.config().analogue_movement = false;
+        game.config().instant_quick_save = true;
+        game.load_save(2);
+        settle(game);
+        const auto run = [&](int frames) {
+            for (int i = 0; i < frames; ++i) {
+                game.update(kFrameUs);
+                CHECK(!game.screen());
+            }
+        };
+        const auto x = [&] { return game.world().get(1)->x; };
+        const auto move = [&](int dx) {
+            const Item p = *game.world().get(1);
+            game.world().move_item(1, p.x + dx, p.y, p.z);
+        };
+
+        // No quick save yet: F4 and F6 do nothing.
+        const World* before = &game.world();
+        const int start = x();
+        press(game, 0x3E, false);
+        press(game, 0x40, false);
+        run(2);
+        CHECK(&game.world() == before && x() == start && game.world().state.status_bar_visible);
+
+        // F5: the file, the floppy disk, and the game goes on.
+        press(game, 0x3F, false);
+        CHECK(!game.screen() && std::filesystem::exists(quick) && game.autosave_icon_shown());
+        CHECK(game.world().state.status_bar_visible);
+
+        // F5 held: saved once, at the press.
+        game.key(0x3F, false, true, 0, 0);
+        std::filesystem::last_write_time(quick, old);
+        const auto stamp = std::filesystem::last_write_time(quick);
+        run(60);
+        CHECK(std::filesystem::last_write_time(quick) == stamp);
+        game.key(0x3F, false, false, 0, 0);
+
+        // F4: back at the saved place, no notice. Held, it loads once.
+        move(-0x40);
+        CHECK(x() != start);
+        game.key(0x3E, false, true, 0, 0);
+        run(1);
+        CHECK(x() == start && game.world().state.status_bar_visible);
+        move(-0x40);
+        const int moved = x();
+        run(60);
+        CHECK(x() == moved);
+        game.key(0x3E, false, false, 0, 0);
+
+        // F6: the autosave, likewise.
+        std::filesystem::copy_file(quick, automatic);
+        press(game, 0x40, false);
+        run(1);
+        CHECK(x() == start);
+
+        // A walking key held through the load goes on repeating.
+        settle(game);
+        game.key(0x48, true, true, 0, 0);
+        run(20);
+        press(game, 0x3E, false);
+        run(1);
+        const Item loaded = *game.world().get(1);
+        run(60);
+        const Item walked = *game.world().get(1);
+        CHECK(loaded.x != walked.x || loaded.y != walked.y);
+        game.key(0x48, true, false, 0, 0);
+
+        // A failed write is still reported.
+        settle(game);
+        std::filesystem::remove(quick);
+        std::filesystem::create_directories(quick / "in the way");
+        press(game, 0x3F, false);
+        CHECK(game.message() && !game.screen());
+        press(game, 0x1C, false, 0x0D);
+        CHECK(!game.message());
+        std::filesystem::remove_all(quick);
+
+        // Off: the original's question.
+        game.config().instant_quick_save = false;
+        press(game, 0x3F, false);
+        const auto* ask = dynamic_cast<const ShapeDialog*>(game.screen());
+        CHECK(ask && ask->shape() == ShapeDialog::kQuickSaveQuestion && !std::filesystem::exists(quick));
+        press(game, 0x31, false, 'n');
+        CHECK(!game.screen() && game.machine().faults().empty());
+    }
+    std::filesystem::remove_all(dir);
+}
+
 // The autosave (port addition): SAVEGAME.12 is written when a keypad's code
 // matches, a keycard is picked up, a mission starts or a movie ends, only when
 // GameConfig::autosave is on, and F6 loads it back. The keypad's waits for
@@ -12873,6 +12975,10 @@ int run_tests(int argc, char** argv) {
         test_realistic_reach(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--instant-quick-save") {
+        test_instant_quick_save(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--fire-on-move") {
         test_fire_on_move(data, argc > 3 ? std::atoi(argv[3]) : -1);
         if (argc <= 3 || std::atoi(argv[3]) == 0) test_fire_on_move_others(data);
@@ -13051,6 +13157,7 @@ int run_tests(int argc, char** argv) {
     test_message_box(data);
     test_cheats(data);
     test_function_keys(data);
+    test_instant_quick_save(data);
     test_mouse_in_play(data);
     test_hack_mover(data);
     test_hard_landing(data);
