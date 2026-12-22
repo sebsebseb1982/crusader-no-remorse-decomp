@@ -156,6 +156,7 @@ add_library(crusader_engine
   src/engine/world/world_mouse.cpp
   src/engine/world/palette_cycle.cpp
   src/engine/world/pickup_list.cpp
+  src/engine/world/reach.cpp
   src/engine/input/keyboard.cpp
   src/engine/input/mouse_queue.cpp
   src/engine/ui/status_bar.cpp

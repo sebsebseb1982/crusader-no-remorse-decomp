@@ -3716,6 +3716,40 @@ void test_item_selection(const std::filesystem::path& data) {
     CHECK(game.machine().faults().empty());
 }
 
+// Realistic reach (port addition, reach.hpp): a wall or a window between the
+// player and a medikit keeps the selection off it, a low item does not.
+void test_realistic_reach(const std::filesystem::path& data) {
+    enum Between { kNothing, kWindow, kLow };
+    for (const Between between : {kNothing, kWindow, kLow}) {
+        for (const bool option : {false, true}) {
+            Game game(data, test_saves(data));
+            game.config().realistic_reach = option;
+            game.load_save(13);
+            World& w = game.world();
+            settle(game);
+            const Item player = *w.get(1);
+            const ObjId medikit = w.create(0x351, 0);
+            w.pop_to_coords(player.x + 0x60, player.y, player.z);
+            if (between != kNothing) {
+                // GLASS_NS or GLASS_EW, the one thin along x; or a small table.
+                std::uint16_t shape = 0x2D;
+                if (between == kWindow) shape = w.shape_info(0x27B)->footpad_x < w.shape_info(0x27B)->footpad_y ? 0x27B : 0x2F3;
+                const ShapeInfo* info = w.shape_info(shape);
+                CHECK(info->is(ShapeInfo::kSolid));
+                w.create(shape, 0);
+                w.pop_to_coords(player.x + info->footpad_x * 16 + 2, player.y + info->footpad_y * 8, player.z);
+            }
+            press(game, 0x1F, false, 's');
+            const auto& items = w.state.selection.items;
+            const bool found = std::ranges::count(items, medikit) == 1;
+            std::printf("realistic reach %s, %s between: medikit %s\n", option ? "on" : "off",
+                        between == kWindow ? "a window" : between == kLow ? "a table" : "nothing", found ? "selected" : "left out");
+            CHECK(found == !(option && between == kWindow));
+            CHECK(game.machine().faults().empty());
+        }
+    }
+}
+
 // Milestone 6.2: R and the message box (message_gump.hpp).
 void test_message_box(const std::filesystem::path& data) {
     Game game(data, test_saves(data));
@@ -12835,6 +12869,10 @@ int run_tests(int argc, char** argv) {
         test_jump_down_ends_standing(data);
         return failures ? 1 : 0;
     }
+    if (argc > 2 && std::string(argv[2]) == "--realistic-reach") {
+        test_realistic_reach(data);
+        return failures ? 1 : 0;
+    }
     if (argc > 2 && std::string(argv[2]) == "--fire-on-move") {
         test_fire_on_move(data, argc > 3 ? std::atoi(argv[3]) : -1);
         if (argc <= 3 || std::atoi(argv[3]) == 0) test_fire_on_move_others(data);
@@ -13009,6 +13047,7 @@ int run_tests(int argc, char** argv) {
     test_run_turn_to_keypad_diagonal(data);
     test_run_turn_back(data);
     test_item_selection(data);
+    test_realistic_reach(data);
     test_message_box(data);
     test_cheats(data);
     test_function_keys(data);

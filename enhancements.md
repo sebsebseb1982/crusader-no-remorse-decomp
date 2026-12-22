@@ -37,6 +37,7 @@ The changes fall into four groups:
    - [9b. Original game bug fixes](#9b-original-game-bug-fixes)
    - [9c. Advanced AI](#9c-advanced-ai)
    - [9d. Fire on the move](#9d-fire-on-the-move)
+   - [9e. Realistic reach](#9e-realistic-reach)
 10. [Keypad navigation with arrows or gamepad](#10-keypad-navigation-with-arrows-or-gamepad)
    - [10b. Loot from remains (cheat)](#10b-loot-from-remains-cheat)
    - [10c. MG-6 minigun](#10c-mg-6-minigun)
@@ -125,6 +126,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | AUTOSAVE / SAUVEGARDE AUTO | Toggles the autosave | `autosave` |
 | ADVANCED AI / IA AVANCEE | Enemies spot the player at once, look for where a shot came from, find their way to him, hunt him where they last saw him, take cover, step aside and kneel between two bursts, fall back when wounded and work as a group (section 9c); off by default | `advancedai` |
 | FIRE ON THE MOVE / TIR EN MOUVEMENT | The Silencer fires while he walks: advancing, retreating, stepping aside; not running (section 9d); off by default | `fireonmove` |
+| REALISTIC REACH / PORTEE REALISTE | Nothing is used, searched or picked up through a wall, a window or a closed door (section 9e); off by default | `realisticreach` |
 | ORIGINAL BUG FIXES / CORRECTIFS BUGS | Corrects bugs of the original game that can block a mission | `fixoriginalbugs` |
 | LANGUAGE / LANGUE | Cycles the language: AUTO → each folder of `languages` → AUTO; a language's game files need a restart (section 8b) | `language` |
 | UPDATES / MISES A JOUR | The main menu's notice of a newer version of the port (section 12c) | `checkupdates` |
@@ -945,6 +947,19 @@ In the original a shot is an animation of its own: the Silencer fires standing o
 - **Running, he does not fire**, nor rolling, jumping or falling. The minigun and the rail gun, which fire by themselves once started, wait too until he stops running.
 - The rate of fire, the bursts, the rounds, the accuracy, the shotgun's pump and the reloads are those he has standing: the shot's, pump's or reload's animation does not play, but its time goes by.
 - The target is chosen as for any shot. During a side step, which keeps the aiming mode off as in the original, a shot without a target goes where the right stick aims, or straight on.
+
+---
+
+## 9e. Realistic reach
+
+**Option:** REALISTIC REACH (`realisticreach`, off by default; issue #64)
+**Files:** `src/engine/world/reach.*`, `src/engine/world/reach_places.inc`, `src/engine/world/item_selection.cpp`
+
+In the original, the select and pick-up keys (`S`, `G`) only look at the distance: a lever, a computer or a chest on the other side of a wall or a window can be used, which sometimes avoids a dangerous way round. With this option the Silencer also needs a clear way to it.
+
+- **The way is clear** when a straight line from him, at the height of his hands or of his eyes, meets the item before a wall, a window, a closed door, a force field or a floor.
+- **What is lower than his eyes** (a desk, a railing, a crate) does not stop him, nor do people. A stack of crates or a barrel as high as he is does.
+- **Some items stay usable through a wall**, so that the option never stops a mission: the game's maps put a few door switches on the hidden side of the wall nearest to the camera, panels between two walls or medikits under a floor. An item with no place around it to reach it from keeps the original's rule, and so do 65 controls and keycards whose clear side the player does not get to, listed from a survey of every map.
 
 ---
 

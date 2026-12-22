@@ -93,8 +93,9 @@ std::string quality_label(int quality) {
 constexpr Entry kEffectsEntries[] = {Entry::Impact,     Entry::Blood,      Entry::Casings,
                                      Entry::BarrelLeaks, Entry::Debris,    Entry::LaserSight,
                                      Entry::LaserColour, Entry::Back};
-constexpr Entry kGameEntries[] = {Entry::Autosave, Entry::AdvancedAi, Entry::FireOnMove,    Entry::FixBugs, Entry::Language,
-                                  Entry::Updates,  Entry::News,       Entry::VoxelSilencer, Entry::Back};
+constexpr Entry kGameEntries[] = {Entry::Autosave, Entry::AdvancedAi, Entry::FireOnMove, Entry::RealisticReach,
+                                  Entry::FixBugs,  Entry::Language,   Entry::Updates,    Entry::News,
+                                  Entry::VoxelSilencer, Entry::Back};
 constexpr Entry kBonusEntries[] = {Entry::Minigun, Entry::Railgun, Entry::RemainsLoot, Entry::Back};
 // From 24 to 31 December (EnhancementsScreen::set_christmas_option).
 constexpr Entry kBonusEntriesChristmas[] = {Entry::Minigun, Entry::Railgun, Entry::Christmas, Entry::RemainsLoot,
@@ -184,6 +185,7 @@ std::string EnhancementsScreen::option_name(Entry entry) {
     case Entry::Autosave: return tr("AUTOSAVE");
     case Entry::AdvancedAi: return tr("ADVANCED AI");
     case Entry::FireOnMove: return tr("FIRE ON THE MOVE");
+    case Entry::RealisticReach: return tr("REALISTIC REACH");
     case Entry::FixBugs: return tr("ORIGINAL BUG FIXES");
     case Entry::Language: return tr("LANGUAGE");
     case Entry::Updates: return tr("UPDATES");
@@ -386,6 +388,9 @@ void EnhancementsScreen::draw(Surface8& screen) const {
         case Entry::FireOnMove:
             on = config_->fire_on_move;
             break;
+        case Entry::RealisticReach:
+            on = config_->realistic_reach;
+            break;
         case Entry::FixBugs:
             on = config_->fix_original_bugs;
             break;
@@ -572,6 +577,7 @@ void EnhancementsScreen::activate(int row) {
     case Entry::CrouchedSteps: config_->crouched_steps = !config_->crouched_steps; break;
     case Entry::AdvancedAi: config_->advanced_ai = !config_->advanced_ai; break;
     case Entry::FireOnMove: config_->fire_on_move = !config_->fire_on_move; break;
+    case Entry::RealisticReach: config_->realistic_reach = !config_->realistic_reach; break;
     case Entry::FixBugs: config_->fix_original_bugs = !config_->fix_original_bugs; break;
     case Entry::Language: {
         // The next language offered, back to the data's after the last.

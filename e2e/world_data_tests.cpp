@@ -11,7 +11,9 @@
 #include "engine/usecode/world_intrinsics.hpp"
 #include "engine/world/collision.hpp"
 #include "engine/world/gravity.hpp"
+#include "engine/world/item_selection.hpp"
 #include "engine/world/lighting.hpp"
+#include "engine/world/reach.hpp"
 #include "engine/world/render.hpp"
 #include "engine/world/world.hpp"
 #include "test_saves.hpp"
@@ -871,6 +873,56 @@ void test_green_puddle(const std::filesystem::path& data) {
     CHECK(glow && glow->color.y > glow->color.x);
     CHECK(s.puffs(40) > 0);
 }
+
+// Realistic reach (reach.hpp): on every map, the items that stay usable through
+// walls are few, and the known ones are among them.
+void test_realistic_reach(const std::filesystem::path& data) {
+    const auto typeflags = load_typeflags(data / "STATIC/TYPEFLAG.DAT");
+    const auto fixed = FlexArchive::open(data / "STATIC/FIXED.DAT");
+    const auto globs = FlexArchive::open(data / "STATIC/GLOB.FLX");
+    std::size_t usable = 0, through = 0;
+    for (std::size_t map = 1; map < fixed.count(); ++map) {
+        if (fixed.entry(map).empty()) continue;
+        World w(typeflags);
+        w.load_fixed_map(fixed, map);
+        w.expand_glob_eggs(globs);
+        const ObjId player = w.create_npc(1, 0);
+        std::vector<ObjId> items;
+        w.for_each([&](const Item& i) {
+            if (is_npc_id(i.id) || i.parent || (i.flags & (kItemEthereal | kItemContained)) || !selection_takes(w, i)) return;
+            items.push_back(i.id);
+        });
+        const auto at = [&](std::uint16_t shape, int x, int y) {
+            const auto found = std::ranges::find_if(items, [&](ObjId id) {
+                const Item* i = w.get(id);
+                return i->shape == shape && i->x == x && i->y == y;
+            });
+            CHECK(found != items.end());
+            return found != items.end() ? *found : ObjId{0};
+        };
+        usable += items.size();
+        through += std::ranges::count_if(items, [&](ObjId id) { return usable_through_walls(w, player, id); });
+        if (map == 13) {
+            // A panel behind the wall nearest to the camera, in the black.
+            CHECK(usable_through_walls(w, player, at(0xA2, 24607, 14831)));
+            // A door's switch on the hidden side of a corridor's wall (listed).
+            CHECK(usable_through_walls(w, player, at(0x2A3, 29473, 30239)));
+        }
+        if (map == 3) {
+            // An ordinary chest, against a wall: from its room only.
+            const ObjId chest = at(0x550, 29471, 18511);
+            CHECK(!usable_through_walls(w, player, chest));
+            const Item c = *w.get(chest);
+            const auto from = [&](int dx, int dy) { return within_reach(w, player, {c.x + dx, c.y + dy, c.z & 0xFF}, chest); };
+            std::printf("reach: the chest from four sides: %d %d %d %d\n", from(80, 0), from(-80, 0), from(0, 80), from(0, -80));
+            CHECK(from(80, 0) + from(-80, 0) + from(0, 80) + from(0, -80) > 0);
+            CHECK(from(80, 0) + from(-80, 0) + from(0, 80) + from(0, -80) < 4);
+        }
+    }
+    std::printf("reach: %zu usable items on the maps, %zu through walls too\n", usable, through);
+    CHECK(usable > 7000 && through > 100 && through < 300);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -880,6 +932,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     test_original_maps(data);
+    test_realistic_reach(data);
     test_crate_stack_order(data);
     test_wall_lamp_lights(data);
     test_body_lies_flat(data);

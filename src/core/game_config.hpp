@@ -93,6 +93,10 @@ public:
     // while he walks or steps aside, not running, instead of only standing
     // or kneeling still (engine/world/moving_fire.hpp).
     bool fire_on_move = false;
+    // Port addition, written only when set: "realisticreach", the player does
+    // not use, search nor pick up what is behind a wall or a window
+    // (engine/world/reach.hpp).
+    bool realistic_reach = false;
     // Port addition, written when switched off: "nativeresolution", the view
     // takes the whole screen (more scenery around the camera) instead of the
     // original 640 x 480.

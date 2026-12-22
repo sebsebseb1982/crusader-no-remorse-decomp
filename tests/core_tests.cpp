@@ -275,6 +275,12 @@ void check_config() {
     moving.fire_on_move = true;
     check(GameConfig::parse(moving.text()).fire_on_move, "config fireonmove on round trip");
     check(!moving.without_enhancements().fire_on_move && !GameConfig::parse("").fire_on_move, "config fireonmove off");
+    // "realisticreach" (port addition): likewise.
+    GameConfig reach = GameConfig::parse("followplayer=false\r\n");
+    check(!reach.realistic_reach && reach.text().find("realisticreach") == std::string::npos, "config realisticreach default off");
+    reach.realistic_reach = true;
+    check(GameConfig::parse(reach.text()).realistic_reach, "config realisticreach on round trip");
+    check(!reach.without_enhancements().realistic_reach && !GameConfig::parse("").realistic_reach, "config realisticreach off");
     // "preciseaim" (port addition): off by default, written only when set.
     GameConfig precise = GameConfig::parse("irq=7\r\n");
     check(!precise.precise_aim && precise.text().find("preciseaim") == std::string::npos,

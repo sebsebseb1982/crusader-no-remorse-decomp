@@ -4,6 +4,7 @@
 #include "engine/audio/audio.hpp"
 #include "engine/ui/gump_keys.hpp"
 #include "engine/world/inventory.hpp"
+#include "engine/world/reach.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -102,6 +103,13 @@ void selection_click(World& world) {
 }
 
 // @orig 13E8:33D9
+bool selection_takes(const World& world, const Item& item) {
+    if (item.sprite_only || (item.z & 0xFF) == 254 || (item.flags & (kItemContained | kItemFlag1000))) return false;
+    const int family = world.family_of(item.shape);
+    return item.shape == kNotUsable || (family >= 10 && family <= 13) || selectable(world, item);
+}
+
+// @orig 13E8:33D9
 void start_selection(World& world, bool pick_all) {
     auto& sel = world.state.selection;
     sel.pick_all = pick_all;
@@ -119,14 +127,12 @@ void start_selection(World& world, bool pick_all) {
     std::vector<Candidate> found;
     for (ObjId id = kFirstItem; id <= kLastItem; ++id) {
         const Item* item = world.get(id);
-        if (!item || item->sprite_only || (item->z & 0xFF) == 254 || (item->flags & kItemContained)) continue;
-        const ShapeInfo* info = world.shape_info(item->shape);
-        const int family = info ? info->family : 0;
-        if (item->shape != kNotUsable && (family < 10 || family > 13) && !selectable(world, *item)) continue;
+        if (!item || !selection_takes(world, *item)) continue;
         const auto [cx, cy] = centre(world, *item);
         const int distance = std::max(std::abs(cx - px), std::abs(cy - py));
         const int z = item->z & 0xFF;
-        if (z < pz + 0x50 && pz - 0x18 < z && distance < kRange && !(item->flags & kItemFlag1000))
+        if (z < pz + 0x50 && pz - 0x18 < z && distance < kRange &&
+            (!world.realistic_reach() || within_reach(world, kPlayer, id) || usable_through_walls(world, kPlayer, id)))
             found.push_back({id, distance});
     }
     // A bubble sort: nearest first, in item order between equals.

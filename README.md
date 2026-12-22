@@ -40,6 +40,7 @@ This repository contains **no game files**: you need your own copy of the origin
   - Analogue Movement (Controls page) lets the Silencer move and aim at any angle. Use it with Voxel Silencer for continuous movement and turning. See [why analogue movement also needs wall sliding and spider-bomb input handling](docs/VOXEL_SILENCER.md#why-analogue-movement-changes-collision-and-spider-bomb-input).
   - Advanced AI (Game page, off by default): enemies spot you as soon as you are in their line of fire on screen, go and look where a shot came from, find their way to you, hunt you where they last saw you, take cover (at once when you are far), step aside and kneel behind crates between two bursts, fall back when wounded, and work as a group: they raise the alarm and come at you from several sides (`advancedai=true` in `CRUSADER.CFG`). See [enhancements.md](enhancements.md#9c-advanced-ai)
   - Fire on the move (Game page, off by default): the Silencer fires while he walks, forwards, backwards or sideways, with every weapon, instead of only standing still. He does not fire running.
+  - Realistic reach (Game page, off by default): the Silencer no longer uses switches and computers, searches chests or picks items up through walls, windows and closed doors (`realisticreach=true` in `CRUSADER.CFG`). See [enhancements.md](enhancements.md#9e-realistic-reach)
 - Fullscreen toggle: press **Alt+Enter** at any time to switch between windowed and fullscreen. The game starts the next time in the mode you left it in.
 
 ## No Regret moves (front roll, crouched steps)

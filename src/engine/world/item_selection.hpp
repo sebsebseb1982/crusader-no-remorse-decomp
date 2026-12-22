@@ -27,6 +27,9 @@
 // The mode also ends (nothing picked up) when the controlled NPC starts an
 // animation (Actor::I_doAnim: walking, firing...) and on Z (WORLD_13e8_007d).
 //
+// Port addition: with World::realistic_reach, the player must also have a
+// clear way to the item (reach.hpp).
+//
 // Not reproduced: G runs a modal loop (NEWGUMP_1368_0000 and the view's
 // vfunc +4) until the list ends, and calls the camera's vfunc 0 before each
 // pick (meaning unknown); the port picks one item per frame without
@@ -40,6 +43,9 @@
 
 namespace crusader {
 
+// Whether the mode takes this item when it is near enough (the shapes, families
+// and status listed above).
+bool selection_takes(const World& world, const Item& item);
 // 13E8:33D9: `pick_all` for G.
 void start_selection(World& world, bool pick_all);
 // 13E8:3796: the mode ends, nothing picked up.

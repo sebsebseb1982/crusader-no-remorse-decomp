@@ -53,7 +53,7 @@ Entry entry_of(std::string_view line) {
 constexpr std::string_view kEnhancementKeys[] = {
     "followplayer", "directionalmove", "viewzoom", "smoothscaling", "lighting", "volumetricsmoke", "flashlight",
     "ceilinglights", "ambientlight", "nativeresolution", "widescreen169", "autosave", "directionalaim",
-    "drawonaim", "preciseaim", "advancedai", "fireonmove", "togglerun", "impactmarks", "bloodmarks", "goremode", "casings",
+    "drawonaim", "preciseaim", "advancedai", "fireonmove", "realisticreach", "togglerun", "impactmarks", "bloodmarks", "goremode", "casings",
     "barrelleaks", "debris", "glassdebris", "scenerydebris", "lasersight", "lasercolor", "remainsloot", "language",
     "fixoriginalbugs", "vibration", "vibrationintensity", "frontroll", "crouchedsteps", "lightingquality", "christmas",
     "voxelsilencer", "analoguemovement", "minigun", "railgun", "framelimit"
@@ -155,6 +155,7 @@ GameConfig GameConfig::parse(std::string_view text) {
         else if (key == "preciseaim") c.precise_aim = value == "true";
         else if (key == "advancedai") c.advanced_ai = value == "true";
         else if (key == "fireonmove") c.fire_on_move = value == "true";
+        else if (key == "realisticreach") c.realistic_reach = value == "true";
         else if (key == "togglerun") c.toggle_run = value == "true";
         else if (key == "impactmarks") c.impact_marks = value == "true";
         else if (key == "bloodmarks") c.blood_marks = value == "true";
@@ -272,7 +273,7 @@ GameConfig GameConfig::without_enhancements() const {
     out.voxel_silencer = out.analogue_movement = false;
     out.follow_player = false;
     out.directional_move = out.directional_aim = out.draw_on_aim = out.precise_aim = false;
-    out.advanced_ai = out.fire_on_move = false;
+    out.advanced_ai = out.fire_on_move = out.realistic_reach = false;
     out.toggle_run = false;
     out.native_resolution = out.widescreen_16_9 = false;
     out.view_zoom_pct = 0;
@@ -329,6 +330,8 @@ std::string GameConfig::text() const {
     else out.erase("advancedai");
     if (fire_on_move) out.set("fireonmove", "true");
     else out.erase("fireonmove");
+    if (realistic_reach) out.set("realisticreach", "true");
+    else out.erase("realisticreach");
     out.set("togglerun", toggle_run ? "true" : "false");
     out.set("impactmarks", impact_marks ? "true" : "false");
     out.set("bloodmarks", blood_marks ? "true" : "false");

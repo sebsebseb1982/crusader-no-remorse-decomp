@@ -732,6 +732,10 @@ public:
     // player fires while he walks or steps aside (moving_fire.hpp).
     void set_fire_on_move(bool on) { fire_on_move_ = on; }
     bool fire_on_move() const { return fire_on_move_; }
+    // Port addition ("portee realiste" in the enhancements window): the
+    // item selection leaves out what is behind a wall (reach.hpp).
+    void set_realistic_reach(bool on) { realistic_reach_ = on; }
+    bool realistic_reach() const { return realistic_reach_; }
     // @orig none: analogue movement option
     void set_free_player_movement(bool enabled) { free_player_movement_ = enabled; }
     // @orig none: analogue movement option
@@ -972,6 +976,7 @@ private:
     bool precise_aim_ = false;
     bool advanced_ai_ = false;
     bool fire_on_move_ = false;
+    bool realistic_reach_ = false;
     bool free_player_movement_ = false;
     std::optional<PlayerSteering> player_steering_;
     std::optional<float> player_action_heading_;

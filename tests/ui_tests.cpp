@@ -278,7 +278,11 @@ void test_enhancements_pages() {
     choose(screen, Entry::FireOnMove);
     CHECK(config.fire_on_move && !config.advanced_ai);
     choose(screen, Entry::FireOnMove);
-    CHECK(!config.fire_on_move);
+    CHECK(!config.fire_on_move && !config.realistic_reach);
+    choose(screen, Entry::RealisticReach);
+    CHECK(config.realistic_reach && !config.fire_on_move);
+    choose(screen, Entry::RealisticReach);
+    CHECK(!config.realistic_reach);
     // Without its library the option still switches on: the game then
     // generates the library (game/voxel_generator.hpp).
     choose(screen, Entry::VoxelSilencer);
