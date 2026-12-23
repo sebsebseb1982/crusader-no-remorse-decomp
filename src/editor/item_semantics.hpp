@@ -41,6 +41,13 @@ constexpr std::uint16_t kShapeNpcTemplate = 0x002;  // the template inside a mon
 constexpr std::uint16_t kShapeMarker = 0x476;       // chest contents / object switched off
 constexpr std::uint16_t kShapeSteamMarker = 0x3A9;
 constexpr std::uint8_t kStartEgg = 0x1E;             // where a mission starts (teleportToEgg)
+constexpr std::uint8_t kEggDoor = 0x0A;              // trigger egg type 0x90A DOOREGG
+
+// A DOOREGG opens the doors whose quality low is its map number: its link is
+// there, not in its quality.
+inline bool is_door_egg(const LevelItem& item) {
+    return item.shape == kShapeTriggerEgg && item.quality_low() == kEggDoor;
+}
 
 // Usecode class ranges (Usecode_class_of, World::usecode_class).
 constexpr std::uint16_t kClassEggs = 0x900;

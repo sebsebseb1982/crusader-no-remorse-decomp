@@ -5,6 +5,8 @@
 //                              [--screenshot out.bmp [--frames N]]
 //
 // --screenshot writes the window after N frames (60 by default) and quits.
+// --gestures plays mouse and keyboard gestures first, to check the interface:
+// "move X,Y; down; up; key D; wait 5; shot F.bmp", one a frame, at window positions.
 //
 // It reads the game data (never written) and saves the edited files to the
 // mod folder (default mods/mon-niveau); the game plays them with
@@ -29,8 +31,80 @@
 #include <exception>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace {
+
+// --gestures: one step a frame, fed to ImGui in place of the real mouse.
+struct Gestures {
+    std::vector<std::string> steps;
+    std::size_t next = 0;
+    int wait = 0;
+    float x = -1, y = -1;
+    bool active = false;
+    std::string shot;  // to write at the end of this frame
+
+    explicit Gestures(const std::string& text) {
+        std::string step;
+        for (const char c : text + ";") {
+            if (c != ';') {
+                if (c != ' ' || !step.empty()) step += c;
+                continue;
+            }
+            if (!step.empty()) steps.push_back(step);
+            step.clear();
+        }
+        active = !steps.empty();
+    }
+    bool done() const { return next >= steps.size() && wait <= 0; }
+    void feed() {
+        shot.clear();
+        if (!active) return;
+        ImGuiIO& io = ImGui::GetIO();
+        // The pointer before the buttons: the SDL backend has just queued the
+        // real one, and a click goes where the last position before it is.
+        io.AddFocusEvent(true);
+        io.AddMousePosEvent(x, y);
+        if (wait > 0) {
+            --wait;
+        } else if (next < steps.size()) {
+            const std::string& s = steps[next++];
+            const std::string arg = s.find(' ') == std::string::npos ? "" : s.substr(s.find(' ') + 1);
+            if (s.rfind("move", 0) == 0) {
+                char* at = nullptr;
+                x = std::strtof(arg.c_str(), &at);
+                if (*at == ',') y = std::strtof(at + 1, nullptr);
+            }
+            else if (s == "down" || s == "up") io.AddMouseButtonEvent(0, s == "down");
+            else if (s.rfind("wait", 0) == 0) wait = std::atoi(arg.c_str());
+            else if (s.rfind("shot", 0) == 0) shot = arg;
+            else if (s.rfind("key", 0) == 0 && arg.size() == 1 && arg[0] >= 'A' && arg[0] <= 'Z') {
+                io.AddKeyEvent(static_cast<ImGuiKey>(ImGuiKey_A + (arg[0] - 'A')), true);
+                io.AddKeyEvent(static_cast<ImGuiKey>(ImGuiKey_A + (arg[0] - 'A')), false);
+            } else if (s == "undo") {
+                io.AddKeyEvent(ImGuiMod_Ctrl, true);
+                io.AddKeyEvent(ImGuiKey_Z, true);
+                io.AddKeyEvent(ImGuiKey_Z, false);
+                io.AddKeyEvent(ImGuiMod_Ctrl, false);
+            } else if (s == "save") {
+                io.AddKeyEvent(ImGuiMod_Ctrl, true);
+                io.AddKeyEvent(ImGuiKey_S, true);
+                io.AddKeyEvent(ImGuiKey_S, false);
+                io.AddKeyEvent(ImGuiMod_Ctrl, false);
+            }
+        }
+    }
+};
+
+void save_window(SDL_Renderer* renderer, const std::string& path) {
+    int w = 0, h = 0;
+    SDL_GetRendererOutputSize(renderer, &w, &h);
+    if (SDL_Surface* shot = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888)) {
+        SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888, shot->pixels, shot->pitch);
+        SDL_SaveBMP(shot, path.c_str());
+        SDL_FreeSurface(shot);
+    }
+}
 
 // A font with the French letters (œ is outside Latin-1, ImGui's default font).
 void load_font() {
@@ -105,7 +179,7 @@ int generate(const std::filesystem::path& data, const std::filesystem::path& mod
 int main(int argc, char** argv) {
     SDL_SetMainReady();
     crusader::editor::EditorOptions options;
-    std::string screenshot;
+    std::string screenshot, gestures_text;
     int frames = 60;
     long long generate_seed = -1;
     int generate_count = 1, generate_biome = -1;
@@ -127,6 +201,8 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) screenshot = argv[++i];
         else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) frames = std::stoi(argv[++i]);
         else if (std::strcmp(argv[i], "--new-map") == 0) options.new_map = true;
+        else if (std::strcmp(argv[i], "--new-room") == 0) options.new_room = true;
+        else if (std::strcmp(argv[i], "--gestures") == 0 && i + 1 < argc) gestures_text = argv[++i];
         else if (std::strcmp(argv[i], "--prefabs") == 0 && i + 1 < argc) options.prefabs = argv[++i];
         else if (std::strcmp(argv[i], "--center") == 0 && i + 1 < argc) {
             char* at = argv[++i];
@@ -210,7 +286,8 @@ int main(int argc, char** argv) {
     SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
     SDL_Window* window = SDL_CreateWindow(crusader::tr("Crusader - éditeur de niveaux", "Crusader - level editor"),
                                           SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1600, 900,
-                                          SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_MAXIMIZED);
+                                          SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
+                                              (gestures_text.empty() ? SDL_WINDOW_MAXIMIZED : 0));
     SDL_Renderer* renderer =
         window ? SDL_CreateRenderer(window, -1, SDL_RENDERER_PRESENTVSYNC | SDL_RENDERER_ACCELERATED) : nullptr;
     if (!renderer) {
@@ -230,10 +307,11 @@ int main(int argc, char** argv) {
     try {
         crusader::editor::EditorApp app(renderer, options);
         bool running = true;
+        Gestures gestures(gestures_text);
         while (running && !app.quit_requested()) {
             SDL_Event e;
             while (SDL_PollEvent(&e)) {
-                ImGui_ImplSDL2_ProcessEvent(&e);
+                if (!gestures.active) ImGui_ImplSDL2_ProcessEvent(&e);
                 if (e.type == SDL_QUIT ||
                     (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE &&
                      e.window.windowID == SDL_GetWindowID(window))) {
@@ -242,20 +320,17 @@ int main(int argc, char** argv) {
             }
             ImGui_ImplSDLRenderer2_NewFrame();
             ImGui_ImplSDL2_NewFrame();
+            gestures.feed();
             ImGui::NewFrame();
             app.frame();
             ImGui::Render();
             SDL_SetRenderDrawColor(renderer, 20, 20, 24, 255);
             SDL_RenderClear(renderer);
             ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), renderer);
-            if (!screenshot.empty() && --frames <= 0) {
-                int w = 0, h = 0;
-                SDL_GetRendererOutputSize(renderer, &w, &h);
-                if (SDL_Surface* shot = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888)) {
-                    SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ARGB8888, shot->pixels, shot->pitch);
-                    SDL_SaveBMP(shot, screenshot.c_str());
-                    SDL_FreeSurface(shot);
-                }
+            if (!gestures.shot.empty()) save_window(renderer, gestures.shot);
+            if (gestures.active && gestures.done() && screenshot.empty()) running = false;
+            if (!screenshot.empty() && gestures.done() && --frames <= 0) {
+                save_window(renderer, screenshot);
                 running = false;
             }
             SDL_RenderPresent(renderer);

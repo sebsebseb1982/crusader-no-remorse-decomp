@@ -21,12 +21,28 @@ crusader-no-remorse data --mod mods/base-secrete --map 3 --egg 0x1E
 
 ## Getting started
 
-1. *Map > New map*: a 3 × 3 cell floor and the mission start.
-2. Place scenery from the *Shapes* and *Globs* tabs, NPCs from the *Eggs* tab.
-3. *Eggs* tab > **Mission start** moves the start where you click; **Teleporter pair** places a teleporter and its destination, already linked.
-4. Select a switch, press **L** and click the doors or force fields it should drive.
-5. Watch the status bar: a red or orange counter means the **level check** found something that would not work; click it.
-6. **F5** to play.
+1. *Map > New map with a room*: a closed room and the mission start.
+2. *Rooms* tab: drag another room onto the map, against the first one. The two share a wall and an automatic door joins them. Change its size, its furniture or its guards until you like it.
+3. Drag scenery in from the *Shapes*, *Globs* and *Prefabs* tabs, NPCs from the *Eggs* tab.
+4. *Eggs* tab > **Mission start** moves the start where you click; **Teleporter pair** places a teleporter and its destination, already linked.
+5. Select a switch, press **L** and click the doors or force fields it should drive.
+6. Watch the status bar: a red or orange counter means the **level check** found something that would not work; click it.
+7. **F5** to play.
+
+## Rooms
+
+The *Rooms* tab builds a level out of whole rooms instead of tiles and walls. Pick a **look** (the floors and walls of a group of original maps), then drag one of these onto the map:
+
+- **a new room**, drawn on the fly from a seed: its size in floor tiles, the kind of furniture, how much of it, the number of guards, and doors on the sides you tick. *Another one* changes the seed. The furniture comes from an original room of the same look, laid out for the size you ask, and always leaves a way through;
+- **a room of the original maps**, with or without its NPCs. Its openings are walled up, and the links of its switches and doors that stay inside it are renumbered. A switch that acted on something outside the room loses its link: link it again with **L**.
+
+Close to another room, the dragged one snaps onto its walls (the outline turns green; hold **Alt** to place it freely). The wall they share is kept once and an automatic door joins them (*Door to the room beside it* turns that off).
+
+The room you have just placed can still be **tweaked**: drag its middle handle to move it, its side handles to resize it, or change any setting in the tab, and the map follows. Each of these changes draws the furniture again, so do them before you decorate. Any other edit fixes the room, whose items then become ordinary ones. Ctrl+Z removes it in one go.
+
+**Open a door** (**D**): click a straight wall, of your own or of an original map, to open an automatic door, a closed one (to link to a switch or a card reader) or a plain passage. The status bar tells you when furniture stands in the way. If the wall comes from a glob, that glob is replaced by its pieces at that place only.
+
+The walls nearest the viewer are drawn black, as on the original maps, so that you see into the room. The red and white look has no black walls in the original game: its near walls hide part of the room.
 
 ## Guided tools
 
@@ -139,7 +155,8 @@ Once the NPC has appeared, both links are cleared. A place that does not appear 
 
 ### New level
 
-- *Map > New map*: a free slot in `FIXED.DAT`, 3 × 3 cells of the most common floor in mission 1, and the start egg 0x1E.
+- *Map > New map with a room*: a free slot in `FIXED.DAT`, a room of the *Rooms* tab's look and the start egg 0x1E in it.
+- *Map > New map (bare floor)*: a free slot in `FIXED.DAT`, 3 × 3 cells of the most common floor in mission 1, and the start egg 0x1E.
 - *Map > Copy this map to a free slot*: starts from an original map.
 
 Note that a copied map keeps its mission eggs (`MISS1EGG`…) and its teleports, which often point to other maps.
@@ -152,7 +169,9 @@ Note that a copied map keeps its mission eggs (`MISS1EGG`…) and its teleports,
 | Next object under the pointer | repeated Alt+click |
 | Rectangle selection | drag on empty space |
 | Move | drag the selection (snapped to the grid; Alt: no snapping), arrows, PgUp / PgDn for z |
-| Place an object | pick a brush (Shapes, Globs, Eggs), then click; right click or Esc to drop it |
+| Place an object | drag it from its tab into the view; or click it there, then click in the view as many times as you like (right click or Esc to stop) |
+| Move, resize the room just placed | drag its handles |
+| Open a door in a wall | D, then click a wall; Esc when done |
 | Link to the selected object | L, then click the objects; Esc when done |
 | Scroll, zoom | right click or middle button and drag, arrows with no selection; mouse wheel |
 | Center on the selection | F |
@@ -161,7 +180,7 @@ Note that a copied map keeps its mission eggs (`MISS1EGG`…) and its teleports,
 | Undo, redo | Ctrl+Z, Ctrl+Y |
 | Save, test | Ctrl+S, F5 |
 
-*Z cut* hides everything above it, so you can work on one floor without the ceilings. *Working z* is the height at which new objects are placed. The *View* menu shows or hides the editor markers (eggs are not drawn in the game), invisible objects, globs, zones and links.
+*Z cut* hides everything above it, so you can work on one floor without the ceilings. *Working z* is the height at which new objects are placed; with *Drop onto what is below*, they are set down on the table, crate or floor under the pointer instead. The *View* menu shows or hides the editor markers (eggs are not drawn in the game), invisible objects, globs, zones and links.
 
 ## Limits
 

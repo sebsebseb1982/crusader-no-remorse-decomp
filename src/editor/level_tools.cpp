@@ -25,12 +25,13 @@ std::set<std::uint8_t> used_link_qualities(const Level& level, const LevelInfo& 
         const std::uint8_t fam = info.family(i.shape);
         if (is_linked_item(i, info)) used.insert(i.quality_low());
         if (fam == kFamTriggerEgg && i.quality_high() != 0) used.insert(i.quality_high());
+        if (is_door_egg(i) && i.map_number != 0) used.insert(i.map_number);
     }
     return used;
 }
 
-std::uint8_t first_free(const std::set<std::uint8_t>& used, std::uint8_t skip) {
-    for (int v = 1; v < 256; ++v) {
+std::uint8_t first_free(const std::set<std::uint8_t>& used, std::uint8_t skip, int first = 1) {
+    for (int v = std::max(first, 1); v < 256; ++v) {
         if (v != skip && !used.count(static_cast<std::uint8_t>(v))) return static_cast<std::uint8_t>(v);
     }
     return 0;
@@ -66,8 +67,8 @@ std::uint8_t free_arrival_id(const Level& level, const LevelInfo& info) {
     return first_free(used, kStartEgg);
 }
 
-std::uint8_t free_link_quality(const Level& level, const LevelInfo& info) {
-    return first_free(used_link_qualities(level, info), 0);
+std::uint8_t free_link_quality(const Level& level, const LevelInfo& info, int first) {
+    return first_free(used_link_qualities(level, info), 0, first);
 }
 
 int relink_pasted(std::vector<LevelItem>& items, const Level& target, const LevelInfo& info, int source_map,
@@ -76,17 +77,26 @@ int relink_pasted(std::vector<LevelItem>& items, const Level& target, const Leve
     // Links.
     std::set<std::uint8_t> used = used_link_qualities(target, info);
     std::map<std::uint8_t, int> carried;
+    // The link an item carries, 0 for none: a DOOREGG's is its map number.
+    auto link_of = [&](const LevelItem& i) -> std::uint8_t {
+        if (is_door_egg(i)) return i.map_number;
+        return is_linked_item(i, info) ? i.quality_low() : std::uint8_t{0};
+    };
     for (const LevelItem& i : items) {
-        if (is_linked_item(i, info)) ++carried[i.quality_low()];
+        if (link_of(i)) ++carried[link_of(i)];
     }
+    // The numbers that the pasted items keep are taken too.
+    std::set<std::uint8_t> taken = used;
+    for (const auto& [link, n] : carried) taken.insert(link);
     std::map<std::uint8_t, std::uint8_t> links;
     for (const LevelItem& i : items) {
-        if (!is_linked_item(i, info) || links.count(i.quality_low()) || !used.count(i.quality_low())) continue;
-        if (source_map == target_map && carried[i.quality_low()] < 2) continue;
-        const std::uint8_t q = first_free(used, 0);
+        const std::uint8_t link = link_of(i);
+        if (!link || links.count(link) || !used.count(link)) continue;
+        if (source_map == target_map && carried[link] < 2) continue;
+        const std::uint8_t q = first_free(taken, 0);
         if (q == 0) break;
-        used.insert(q);
-        links[i.quality_low()] = q;
+        taken.insert(q);
+        links[link] = q;
         ++changed;
     }
     // Arrival ids.
@@ -111,6 +121,8 @@ int relink_pasted(std::vector<LevelItem>& items, const Level& target, const Leve
         const std::uint8_t fam = info.family(i.shape);
         if (is_linked_item(i, info)) {
             if (auto it = links.find(i.quality_low()); it != links.end()) set_low(i, it->second);
+        } else if (is_door_egg(i)) {
+            if (auto it = links.find(i.map_number); it != links.end()) i.map_number = it->second;
         } else if (fam == kFamTriggerEgg) {
             if (auto it = links.find(i.quality_high()); it != links.end()) {
                 i.quality = static_cast<std::uint16_t>(it->second << 8 | i.quality_low());

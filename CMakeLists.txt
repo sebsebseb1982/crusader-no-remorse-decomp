@@ -198,6 +198,7 @@ add_library(crusader_editor_core
   src/editor/generator/campaign.cpp
   src/editor/generator/manifest.cpp
   src/editor/generator/pieces.cpp
+  src/editor/generator/room_kit.cpp
   src/editor/generator/mission.cpp)
 target_link_libraries(crusader_editor_core PUBLIC crusader_core)
 
@@ -311,9 +312,9 @@ if(CRUSADER_BUILD_EDITOR)
   endif()
 
   if(WIN32)
-    add_executable(crusader-editor src/editor/editor_main.cpp src/editor/editor_app.cpp src/game/res/crusader.rc)
+    add_executable(crusader-editor src/editor/editor_main.cpp src/editor/editor_app.cpp src/editor/editor_rooms.cpp src/game/res/crusader.rc)
   else()
-    add_executable(crusader-editor src/editor/editor_main.cpp src/editor/editor_app.cpp)
+    add_executable(crusader-editor src/editor/editor_main.cpp src/editor/editor_app.cpp src/editor/editor_rooms.cpp)
   endif()
   target_link_libraries(crusader-editor PRIVATE crusader_editor_core crusader_engine imgui)
   set_target_properties(crusader-editor PROPERTIES OUTPUT_NAME crusader-no-remorse-editor)

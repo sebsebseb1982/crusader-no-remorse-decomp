@@ -44,6 +44,7 @@
 #include "engine/world/teleport.hpp"
 #include "editor/generator/manifest.hpp"
 #include "editor/generator/mission.hpp"
+#include "editor/generator/room_kit.hpp"
 #include "editor/level.hpp"
 #include "editor/project.hpp"
 #include "game/game.hpp"
@@ -498,6 +499,75 @@ void test_editor_mod(const std::filesystem::path& data) {
     const std::int32_t z = player ? player->z : -1;
     for (int f = 0; f < 120; ++f) game.update(kFrameUs);
     CHECK(player && w.get(1)->z == z && z >= ez);  // standing on the pad, not falling
+    std::filesystem::remove_all(mod);
+}
+
+// Two rooms of the editor's room kit side by side (docs/EDITEUR.md, "Rooms"):
+// the player walks through the door that joins them, east then south, and the
+// wall beside the door stops him.
+void test_editor_rooms(const std::filesystem::path& data) {
+    namespace gen = editor::gen;
+    const auto mod = std::filesystem::temp_directory_path() / "crusader_game_tests_rooms";
+    const gen::GameData kit = gen::GameData::load(data);
+    editor::LevelInfo info;
+    info.family = [&](std::uint16_t s) { return s < kit.shapes.size() ? kit.shapes[s].family : std::uint8_t{0}; };
+    info.has_class = [&](std::uint16_t c) { return c >= kit.scripted.size() || kit.scripted[c]; };
+    const gen::GlobSource globs = [&](std::uint16_t g) -> const editor::Glob& { return kit.globs.at(g); };
+    CHECK(kit.biomes.size() >= 3);
+    for (int look = 0; look < 3; ++look) {
+        for (const bool east : {true, false}) {
+            for (const bool at_door : {true, false}) {
+                std::filesystem::remove_all(mod);
+                gen::RoomSpec spec;
+                spec.biome = look;
+                spec.furniture = 0;
+                gen::KitRoom first = gen::generate_room(kit, {}, spec), second = gen::generate_room(kit, {}, spec);
+                first.move(8192 - first.x0, 8192 - first.y0, 0);
+                second.move((east ? first.x1 + 48 : first.x0) - second.x0, (east ? first.y0 : first.y1 + 48) - second.y0, 0);
+                editor::Level level;
+                gen::place_room(level, kit, globs, info, first, {}, true);
+                const auto [dx, dy] = gen::snap_room(gen::level_walls(level, kit, globs), second);
+                second.move(dx, dy, 0);
+                CHECK(gen::place_room(level, kit, globs, info, second, {}, true).doors == 1);
+                const std::uint16_t shape = east ? 0x046 : 0x0A9;
+                const auto door = std::find_if(level.items.begin(), level.items.end(),
+                                               [&](const editor::LevelItem& i) { return i.shape == shape; });
+                CHECK(door != level.items.end());
+                if (door == level.items.end()) continue;
+                // 200 units before the door, or beside its zone.
+                const std::int32_t across = (east ? door->x : door->y) - 200;
+                const std::int32_t along = (east ? door->y : door->x) - 48 + 24 + (at_door ? 0 : 256);
+                editor::LevelItem egg;
+                egg.uid = editor::new_uid();
+                egg.shape = 0x194, egg.frame = 1, egg.quality = 0x1E;
+                egg.x = east ? across : along, egg.y = east ? along : across;
+                level.items.push_back(egg);
+                int slot = 0;
+                {
+                    editor::Project project(data, mod);
+                    slot = static_cast<int>(project.free_map());
+                    project.store_map(static_cast<std::size_t>(slot), level);
+                    project.save();
+                }
+                Game game(data, test_saves(data), mod);
+                game.set_start(slot, 0x1E);
+                game.new_game(3);
+                for (int f = 0; f < 90; ++f) game.update(kFrameUs);
+                World& w = game.world();
+                if (auto r = w.npc_record(1); !r.empty()) r[npc::kDirection] = east ? 4 : 8;
+                game.key(0x48, true, true, 0);
+                for (int f = 0; f < 360; ++f) game.update(kFrameUs);
+                game.key(0x48, true, false, 0);
+                const Item* player = w.get(1);
+                const bool there = player && w.current_map() == slot && player->z < 16 &&
+                                   (east ? player->x > second.x0 + 64 : player->y > second.y0 + 64);
+                std::printf("editor rooms: look %d, %s, %s: player at (%d, %d, %d), the door at %d\n", look,
+                            east ? "east" : "south", at_door ? "through the door" : "at the wall", player ? player->x : -1,
+                            player ? player->y : -1, player ? player->z : -1, east ? door->x : door->y);
+                CHECK(there == at_door);
+            }
+        }
+    }
     std::filesystem::remove_all(mod);
 }
 
@@ -12889,6 +12959,7 @@ int run_tests(int argc, char** argv) {
     }
     if (argc > 2 && std::string(argv[2]) == "--editor-mod") {
         test_editor_mod(data);
+        test_editor_rooms(data);
         std::printf(failures ? "%d failure(s)\n" : "all checks passed\n", failures);
         return failures ? 1 : 0;
     }
@@ -13325,6 +13396,7 @@ int run_tests(int argc, char** argv) {
     test_enemies(data);
     test_new_game(data);
     test_editor_mod(data);
+    test_editor_rooms(data);
     test_movies(data);
     test_back_to_base(data);
     test_movie_ignores_held_use_key(data);

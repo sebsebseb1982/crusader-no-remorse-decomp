@@ -25,6 +25,7 @@ constexpr float kLeftWidth = 340.0f;
 constexpr float kRightWidth = 380.0f;
 constexpr float kStatusHeight = 26.0f;
 constexpr std::size_t kUndoLimit = 200;
+constexpr float kHandleRadius = 12.0f;
 
 constexpr ImU32 kColSelected = IM_COL32(255, 220, 0, 255);
 constexpr ImU32 kColPrimary = IM_COL32(255, 255, 255, 255);
@@ -90,6 +91,7 @@ EditorApp::EditorApp(SDL_Renderer* renderer, EditorOptions options)
         new_empty_map();
         save();
     }
+    if (options_.new_room) new_room_map();
     if (options_.select_shape >= 0) {
         for (const LevelItem& i : level_.items) {
             if (i.shape == options_.select_shape) {
@@ -108,6 +110,10 @@ EditorApp::~EditorApp() {
     }
     for (auto& [k, t] : glob_textures_) {
         if (t.first) SDL_DestroyTexture(t.first);
+    }
+    if (hand_picture_ && hand_picture_->second.texture) SDL_DestroyTexture(hand_picture_->second.texture);
+    for (auto& [k, p] : room_pictures_) {
+        if (p.texture) SDL_DestroyTexture(p.texture);
     }
     if (view_texture_) SDL_DestroyTexture(view_texture_);
 }
@@ -151,6 +157,7 @@ void EditorApp::load_resources() {
 
 void EditorApp::open_map(int map) {
     commit_map();
+    settle_room();
     map_ = map;
     level_ = project_->load_map(static_cast<std::size_t>(map));
     level_dirty_ = false;
@@ -337,7 +344,7 @@ void EditorApp::generate_level() {
         message(tr("Plus d'emplacement de carte libre.", "No free map slot left."));
         return;
     }
-    if (!generator_data_) generator_data_ = std::make_unique<gen::GameData>(gen::GameData::load(project_->data()));
+    game_data();
     gen::Options o;
     o.seed = static_cast<std::uint32_t>(generate_seed_);
     o.biome = generate_biome_;
@@ -390,6 +397,7 @@ void EditorApp::copy_map_to_free_slot() {
 // Undo
 
 void EditorApp::push_undo() {
+    settle_room();
     undo_.push_back(level_);
     if (undo_.size() > kUndoLimit) undo_.pop_front();
     redo_.clear();
@@ -397,6 +405,7 @@ void EditorApp::push_undo() {
 
 void EditorApp::note_change(const LevelItem& before) {
     if (!edit_open_) {
+        settle_room();
         Level snapshot = level_;
         if (LevelItem* i = snapshot.find(before.uid)) *i = before;
         undo_.push_back(std::move(snapshot));
@@ -410,6 +419,7 @@ void EditorApp::note_change(const LevelItem& before) {
 
 void EditorApp::undo() {
     if (undo_.empty()) return;
+    settle_room();
     redo_.push_back(std::move(level_));
     level_ = std::move(undo_.back());
     undo_.pop_back();
@@ -418,6 +428,7 @@ void EditorApp::undo() {
 
 void EditorApp::redo() {
     if (redo_.empty()) return;
+    settle_room();
     undo_.push_back(std::move(level_));
     level_ = std::move(redo_.back());
     redo_.pop_back();
@@ -662,7 +673,7 @@ void EditorApp::rebuild_world() {
         message(std::string(tr("Vue incomplète : ", "Incomplete view: ")) + e.what());
     }
     world_items_ = world_->item_count();
-    view_dirty_ = true;
+    view_dirty_ = walls_dirty_ = true;
     run_checks();
 }
 
@@ -869,10 +880,41 @@ void EditorApp::draw_overlays() {
     // The brush, where a click would put it.
     const ImVec2 m = ImGui::GetIO().MousePos;
     const bool in_view = m.x >= view_x_ && m.y >= view_y_ && m.x < view_x_ + view_w_ && m.y < view_y_ + view_h_;
-    if (brush_.kind != BrushKind::None && in_view && !ImGui::GetIO().WantCaptureMouse) {
-        auto [wx, wy] = to_world(m.x, m.y, work_z_);
-        wx = snap(wx);
-        wy = snap(wy);
+    if (brush_.kind == BrushKind::Room && in_view && pointer_over_view()) {
+        const gen::KitRoom& room = kit_room(room_in_hand_);
+        const Picture& p = room_picture(room_in_hand_);
+        bool snapped = false;
+        const auto [x, y] = room_place_at(m.x, m.y, room, walls(), work_z_, &snapped);
+        const ScreenPoint o = to_screen(x, y, work_z_);
+        if (p.texture) {
+            dl->AddImage(tex_id(p.texture), ImVec2(o.x - p.ox * zoom_, o.y - p.oy * zoom_),
+                         ImVec2(o.x + (p.w - p.ox) * zoom_, o.y + (p.h - p.oy) * zoom_), ImVec2(0, 0), ImVec2(1, 1),
+                         IM_COL32(255, 255, 255, 200));
+        }
+        const std::int32_t w = room.x1 - room.x0, h = room.y1 - room.y0;
+        const ScreenPoint a = to_screen(x, y, work_z_), b = to_screen(x + w, y, work_z_), c = to_screen(x + w, y + h, work_z_),
+                          d = to_screen(x, y + h, work_z_);
+        dl->AddQuad(ImVec2(a.x, a.y), ImVec2(b.x, b.y), ImVec2(c.x, c.y), ImVec2(d.x, d.y),
+                    snapped ? kColTeleport : kColGhost, snapped ? 3.0f : 1.5f);
+    } else if (brush_.kind == BrushKind::Door && in_view && pointer_over_view()) {
+        if (const auto spot = door_under(m.x, m.y)) {
+            const std::int32_t far = spot->centre + gen::kDoorSpan / 2 - 1;
+            LevelItem ghost;
+            ghost.shape = spot->along_x ? 0x0A9 : 0x046;  // MDOOR_N, MDOOR_E
+            ghost.x = spot->along_x ? far : spot->line;
+            ghost.y = spot->along_x ? spot->line : far;
+            ghost.z = spot->z;
+            int w, h, xo, yo;
+            if (SDL_Texture* t = frame_texture(ghost.shape, 0, &w, &h, &xo, &yo)) {
+                const ScreenPoint p = to_screen(ghost.x, ghost.y, ghost.z);
+                dl->AddImage(tex_id(t), ImVec2(p.x - xo * zoom_, p.y - yo * zoom_),
+                             ImVec2(p.x + (w - xo) * zoom_, p.y + (h - yo) * zoom_));
+            }
+            draw_box(ghost, kColTeleport, 2.0f);
+        }
+    } else if (brush_.kind != BrushKind::None && in_view && pointer_over_view()) {
+        const Point3 at = drop_point(m.x, m.y);
+        const std::int32_t wx = at.x, wy = at.y, wz = at.z;
         if (brush_.kind == BrushKind::Prefab) {
             if (brush_.value < prefabs_.size()) {
                 const Prefab& p = prefabs_[brush_.value].prefab;
@@ -882,7 +924,7 @@ void EditorApp::draw_overlays() {
                     LevelItem ghost = i;
                     ghost.x = i.x - p.anchor_x + wx;
                     ghost.y = i.y - p.anchor_y + wy;
-                    ghost.z = i.z - p.anchor_z + work_z_;
+                    ghost.z = i.z - p.anchor_z + wz;
                     draw_box(ghost, kColGhost, 1.0f);
                 }
             }
@@ -903,12 +945,12 @@ void EditorApp::draw_overlays() {
             const LevelItem* pending = level_.find(pair_departure_);
             if (brush_.kind == BrushKind::TeleportPair) shape = kShapeTeleportEgg, frame = pending ? 1 : 0;
             if (brush_.kind == BrushKind::TeleportPair && pending) {
-                const ScreenPoint a = to_screen(pending->x, pending->y, pending->z), b = to_screen(wx, wy, work_z_);
+                const ScreenPoint a = to_screen(pending->x, pending->y, pending->z), b = to_screen(wx, wy, wz);
                 dl->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y), kColTeleport, 2.0f);
             }
             int w, h, xo, yo;
             if (SDL_Texture* t = frame_texture(shape, frame, &w, &h, &xo, &yo)) {
-                const ScreenPoint p = to_screen(wx, wy, work_z_);
+                const ScreenPoint p = to_screen(wx, wy, wz);
                 dl->AddImage(tex_id(t), ImVec2(p.x - xo * zoom_, p.y - yo * zoom_),
                              ImVec2(p.x + (w - xo) * zoom_, p.y + (h - yo) * zoom_), ImVec2(0, 0), ImVec2(1, 1),
                              kColGhost);
@@ -917,12 +959,54 @@ void EditorApp::draw_overlays() {
             ghost.shape = shape;
             ghost.x = wx;
             ghost.y = wy;
-            ghost.z = work_z_;
+            ghost.z = wz;
             draw_box(ghost, kColGhost, 1.0f);
+        }
+    }
+    // The active room: its floor's outline and its handles.
+    if (active_room_ && !brush_dragged_) {
+        const gen::KitRoom& r = active_room_->room;
+        const ScreenPoint a = to_screen(r.x0, r.y0, r.z), b = to_screen(r.x1, r.y0, r.z), c = to_screen(r.x1, r.y1, r.z),
+                          d = to_screen(r.x0, r.y1, r.z);
+        dl->AddQuad(ImVec2(a.x, a.y), ImVec2(b.x, b.y), ImVec2(c.x, c.y), ImVec2(d.x, d.y), kColSelected, 2.0f);
+        for (const auto& [handle, at] : room_handles()) {
+            const ScreenPoint p = to_screen(at.x, at.y, at.z);
+            const bool hot = room_handle_ == handle ||
+                             (!room_handle_ && std::hypot(m.x - p.x, m.y - p.y) <= kHandleRadius && pointer_over_view());
+            const ImU32 fill = hot ? kColPrimary : kColSelected;
+            dl->AddCircleFilled(ImVec2(p.x, p.y), kHandleRadius, IM_COL32(0, 0, 0, 200));
+            dl->AddCircle(ImVec2(p.x, p.y), kHandleRadius, fill, 0, 2.0f);
+            // Arrows along what it moves: both axes, or the side's own.
+            for (const auto& [ux, uy] : {std::pair{1.0f, 0.5f}, {-1.0f, -0.5f}, {-1.0f, 0.5f}, {1.0f, -0.5f}}) {
+                if (handle == 2 && ux * uy < 0) continue;
+                if (handle == 3 && ux * uy > 0) continue;
+                const float n = 7.0f, k = 3.0f;
+                const ImVec2 tip(p.x + ux * n, p.y + uy * n);
+                dl->AddLine(ImVec2(p.x, p.y), tip, fill, 1.5f);
+                dl->AddTriangleFilled(ImVec2(tip.x + ux * k, tip.y + uy * k), ImVec2(tip.x - uy * k, tip.y + ux * k),
+                                      ImVec2(tip.x + uy * k, tip.y - ux * k), fill);
+            }
         }
     }
     // What the current tool expects, at the top of the view.
     std::string banner;
+    if (active_room_ && brush_.kind == BrushKind::None && !link_source_) {
+        banner = active_room_->source.generated
+                     ? tr("Salle posée : tirez ses poignées (déplacer, agrandir) ou changez-la dans l'onglet Salles. "
+                          "Toute autre modification la fixe ; Ctrl+Z l'enlève.",
+                          "Room placed: pull its handles (move, resize) or change it in the Rooms tab. Any other edit "
+                          "settles it; Ctrl+Z takes it away.")
+                     : tr("Salle posée : tirez sa poignée pour la déplacer. Toute autre modification la fixe ; Ctrl+Z "
+                          "l'enlève.",
+                          "Room placed: pull its handle to move it. Any other edit settles it; Ctrl+Z takes it away.");
+    } else if (brush_.kind == BrushKind::Room) {
+        banner = tr("Salle : posez-la à côté d'une autre pour qu'elles partagent un mur et une porte (Alt : sans "
+                    "aimantation).",
+                    "Room: put it beside another one and they share a wall and a door (Alt: no snapping).");
+    } else if (brush_.kind == BrushKind::Door) {
+        banner = tr("Porte : cliquez un mur droit. Échap ou clic droit : terminer.",
+                    "Door: click a straight wall. Esc or right click: done.");
+    }
     if (link_source_) {
         banner = tr("Mode liaison : cliquez les objets à lier à l'objet encadré en blanc (même qualité basse) ; un "
                     "objet déjà lié se délie. Échap ou clic droit : terminer.",
@@ -1007,8 +1091,22 @@ void EditorApp::handle_view_input() {
         }
     }
 
+    // A brush dragged from a palette: dropped where the button is released.
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        if (brush_dragged_) {
+            if (pointer_over_view()) {
+                const Point3 at = drop_point(m.x, m.y);
+                place_brush(at.x, at.y, at.z);
+            }
+            // (A teleporter pair still waits for its arrival.)
+            if (!(brush_.kind == BrushKind::TeleportPair && pair_departure_)) brush_ = {};
+        }
+        brush_dragged_ = drag_cancelled_ = false;
+    }
+
+    const bool on_handle = handle_room_input(in_view);
     // Left button: place, select, move, rubber band.
-    if (in_view && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+    if (in_view && !on_handle && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
         press_x_ = m.x;
         press_y_ = m.y;
         if (link_source_) {
@@ -1022,8 +1120,8 @@ void EditorApp::handle_view_input() {
                 }
             }
         } else if (brush_.kind != BrushKind::None) {
-            auto [wx, wy] = to_world(m.x, m.y, work_z_);
-            place_brush(snap(wx), snap(wy));
+            const Point3 at = drop_point(m.x, m.y);
+            place_brush(at.x, at.y, at.z);
         } else {
             std::vector<std::uint32_t> hits = pick_at(m.x, m.y);
             std::uint32_t target = 0;
@@ -1149,6 +1247,10 @@ void EditorApp::handle_view_input() {
                 }
                 brush_ = {};
                 pair_departure_ = 0;
+                drag_cancelled_ = brush_dragged_;
+                brush_dragged_ = false;
+            } else if (active_room_) {
+                settle_room();
             } else {
                 selection_.clear();
                 primary_ = 0;
@@ -1158,6 +1260,7 @@ void EditorApp::handle_view_input() {
             if (const LevelItem* p = level_.find(primary_)) center_on(p->x, p->y, p->z);
         }
         if (ImGui::IsKeyPressed(ImGuiKey_L, false) && !io.KeyCtrl && primary_) start_link_mode(primary_);
+        if (ImGui::IsKeyPressed(ImGuiKey_D, false) && !io.KeyCtrl) brush_ = {BrushKind::Door, 0, 0, 0};
     }
 
     // The item under the pointer, for its tooltip.
@@ -1203,12 +1306,46 @@ void EditorApp::hover_tooltip() {
 // ---------------------------------------------------------------------------
 // Edits
 
-void EditorApp::place_brush(std::int32_t x, std::int32_t y) {
+void EditorApp::place_brush(std::int32_t x, std::int32_t y, std::int32_t z) {
+    if (brush_.kind == BrushKind::Room) {
+        const ImVec2 m = ImGui::GetIO().MousePos;
+        const auto [rx, ry] = room_place_at(m.x, m.y, kit_room(room_in_hand_), walls(), work_z_, nullptr);
+        const RoomSource source = room_in_hand_;
+        brush_ = {};
+        place_room_at(source, rx, ry, work_z_);
+        return;
+    }
+    if (brush_.kind == BrushKind::Door) {
+        const ImVec2 m = ImGui::GetIO().MousePos;
+        const auto spot = door_under(m.x, m.y);
+        if (!spot) {
+            message(tr("Pas de mur droit assez long ici pour une porte (96 unités).",
+                       "No straight wall long enough for a door here (96 units)."));
+            return;
+        }
+        push_undo();
+        const auto kind = static_cast<gen::DoorKind>(brush_.value);
+        const gen::DoorResult r = gen::cut_door(level_, game_data(), glob_source(), level_info(), *spot, kind);
+        if (r.door) select_only(r.door);
+        else selection_.clear(), primary_ = 0;
+        level_dirty_ = world_dirty_ = true;
+        std::string text = kind == gen::DoorKind::kOpening ? tr("Passage ouvert.", "Opening made.")
+                           : kind == gen::DoorKind::kClosed
+                               ? tr("Porte fermée posée : sélectionnez un interrupteur, L, puis cliquez la porte.",
+                                    "Closed door placed: select a switch, press L, then click the door.")
+                               : tr("Porte automatique posée.", "Automatic door placed.");
+        if (!r.clear_before || !r.clear_behind) {
+            text += tr(" Attention : un côté n'est pas dégagé (objet devant, ou pas de sol).",
+                       " Beware: one side is not clear (something in the way, or no floor).");
+        }
+        message(text);
+        return;
+    }
     LevelItem item;
     item.uid = new_uid();
     item.x = std::clamp(x, 0, 0xFFFF);
     item.y = std::clamp(y, 0, 0xFFFF);
-    item.z = work_z_;
+    item.z = z;
     if (brush_.kind == BrushKind::MissionStart) {
         // One mission start per map: an existing one moves.
         push_undo();
@@ -1241,7 +1378,7 @@ void EditorApp::place_brush(std::int32_t x, std::int32_t y) {
     if (brush_.kind == BrushKind::Prefab) {
         if (brush_.value < prefabs_.size()) {
             const Prefab& p = prefabs_[brush_.value].prefab;
-            place_group(p.items, {p.anchor_x, p.anchor_y, p.anchor_z}, p.source_map, std::pair{item.x, item.y}, work_z_);
+            place_group(p.items, {p.anchor_x, p.anchor_y, p.anchor_z}, p.source_map, std::pair{item.x, item.y}, z);
         }
         return;
     }
@@ -1303,6 +1440,7 @@ void EditorApp::place_brush(std::int32_t x, std::int32_t y) {
             item.x = (item.x & ~0x1FF) | 0x1FF;
             item.y = (item.y & ~0x1FF) | 0x1FF;
             item.quality = brush_.value;
+            item.z = work_z_;  // a floor, not on top of what stands there
             break;
         case BrushKind::TriggerEgg:
             item.shape = kShapeTriggerEgg;
@@ -1329,6 +1467,8 @@ void EditorApp::place_brush(std::int32_t x, std::int32_t y) {
         case BrushKind::TeleportPair:
         case BrushKind::MonsterPair:
         case BrushKind::Prefab:
+        case BrushKind::Room:
+        case BrushKind::Door:
             return;
     }
     push_undo();
@@ -1682,11 +1822,11 @@ void EditorApp::save_prefab(const std::string& name) {
 
 void EditorApp::tab_prefabs() {
     ImGui::TextWrapped("%s", tr("Des groupes d'objets enregistrés pour être reposés : sélectionnez des objets, puis "
-                                "Édition > Enregistrer la sélection comme prefab. Cliquez un prefab, puis dans la vue "
-                                "(au z de travail) ; ses liens sont renumérotés.",
+                                "Édition > Enregistrer la sélection comme prefab. Glissez un prefab dans la vue, ou "
+                                "cliquez-le puis cliquez dans la vue ; ses liens sont renumérotés.",
                                 "Groups of items saved to be placed again: select items, then Edit > Save the "
-                                "selection as a prefab. Click a prefab, then in the view (at the work z); its links "
-                                "are renumbered."));
+                                "selection as a prefab. Drag a prefab into the view, or click it, then in the view; its "
+                                "links are renumbered."));
     ImGui::TextDisabled("%s", std::filesystem::absolute(options_.prefabs).string().c_str());
     if (ImGui::SmallButton(tr("Recharger", "Reload"))) load_prefabs();
     ImGui::BeginChild("prefabs", ImVec2(0, 0), ImGuiChildFlags_Borders);
@@ -1698,6 +1838,7 @@ void EditorApp::tab_prefabs() {
         if (ImGui::Selectable(label.c_str(), brush_.kind == BrushKind::Prefab && brush_.value == k)) {
             brush_ = {BrushKind::Prefab, 0, 0, static_cast<std::uint16_t>(k)};
         }
+        palette_drag({BrushKind::Prefab, 0, 0, static_cast<std::uint16_t>(k)});
         if (ImGui::BeginPopupContextItem()) {
             if (ImGui::MenuItem(tr("Supprimer ce prefab", "Delete this prefab"))) remove = static_cast<int>(k);
             ImGui::EndPopup();
@@ -1917,6 +2058,7 @@ void EditorApp::main_menu() {
         if (ImGui::MenuItem(tr("Lier en cliquant", "Link by clicking"), "L", false, p && links_by_quality(*p))) {
             start_link_mode(primary_);
         }
+        if (ImGui::MenuItem(tr("Percer une porte", "Open a door in a wall"), "D")) brush_ = {BrushKind::Door, 0, 0, 0};
         if (ImGui::MenuItem(tr("Enregistrer la sélection comme prefab...", "Save the selection as a prefab..."), nullptr,
                             false, !selection_.empty())) {
             want_save_prefab_ = true;
@@ -1932,7 +2074,8 @@ void EditorApp::main_menu() {
             want_open_map_ = true;
             open_map_choice_ = map_;
         }
-        if (ImGui::MenuItem(tr("Nouvelle carte", "New map"))) new_empty_map();
+        if (ImGui::MenuItem(tr("Nouvelle carte avec une salle", "New map with a room"))) new_room_map();
+        if (ImGui::MenuItem(tr("Nouvelle carte (sol nu)", "New map (bare floor)"))) new_empty_map();
         if (ImGui::MenuItem(tr("Générer un niveau (Crusader: No Limit)...", "Generate a level (Crusader: No Limit)..."))) {
             want_generate_ = true;
             generate_seed_ = static_cast<int>(SDL_GetTicks() % 100000) + 1;
@@ -1996,8 +2139,13 @@ void EditorApp::left_panel() {
                    "Hides higher items: edit a floor without the ceilings."));
     ImGui::SetNextItemWidth(160);
     ImGui::SliderInt(tr("z de travail", "Work z"), &work_z_, 0, 255);
-    help_marker(tr("Hauteur où les nouveaux objets sont posés (PgPréc/PgSuiv sans sélection).",
-                   "Height where new items go (PgUp/PgDn without a selection)."));
+    help_marker(tr("Hauteur où les nouveaux objets, globs et salles sont posés (PgPréc/PgSuiv sans sélection).",
+                   "Height where new items, globs and rooms go (PgUp/PgDn without a selection)."));
+    ImGui::Checkbox(tr("Poser sur ce qui est dessous", "Drop onto what is below"), &land_on_top_);
+    help_marker(tr("Un objet posé dans la vue prend la hauteur du sol ou du dessus de caisse sous le pointeur ; décoché, "
+                   "ou au-dessus du vide, celle du z de travail.",
+                   "An item dropped in the view takes the height of the floor or crate top under the pointer; "
+                   "unticked, or over the void, that of the work z."));
     static const int grids[] = {1, 8, 16, 32, 64, 128, 256, 512};
     int g = 0;
     while (g < 7 && grids[g] != grid_) ++g;
@@ -2007,7 +2155,11 @@ void EditorApp::left_panel() {
                    "désactive l'aimantation.",
                    "Snapping step in usecode units. A floor tile is 32 x 32; hold Alt while dragging to disable it."));
     ImGui::Separator();
-    if (ImGui::BeginTabBar("tabs")) {
+    if (ImGui::BeginTabBar("tabs", ImGuiTabBarFlags_FittingPolicyScroll)) {
+        if (ImGui::BeginTabItem(tr("Salles", "Rooms"))) {
+            tab_rooms();
+            ImGui::EndTabItem();
+        }
         if (ImGui::BeginTabItem(tr("Objets", "Items"))) {
             tab_objects();
             ImGui::EndTabItem();
@@ -2100,8 +2252,8 @@ void EditorApp::tab_shapes() {
         }
         shape_thumbnail(brush_.shape, brush_.frame, 96);
     } else {
-        ImGui::TextDisabled("%s", tr("Cliquez une forme, puis dans la vue pour la poser.",
-                                     "Click a shape, then in the view to place it."));
+        ImGui::TextDisabled("%s", tr("Glissez une forme dans la vue, ou cliquez-la\npuis cliquez dans la vue (pose en série).",
+                                     "Drag a shape into the view, or click it\nthen click in the view (to place several)."));
     }
     std::vector<std::uint16_t> list;
     for (std::uint16_t s = 1; s < shapes_flex_->count() && s < typeflags_.size(); ++s) {
@@ -2133,6 +2285,7 @@ void EditorApp::tab_shapes() {
                 const ImVec2 p = ImGui::GetCursorScreenPos();
                 const bool selected = brush_.kind == BrushKind::Shape && brush_.shape == s;
                 if (ImGui::InvisibleButton("b", ImVec2(cell, cell))) brush_ = {BrushKind::Shape, s, 0, 0};
+                palette_drag({BrushKind::Shape, s, selected ? brush_.frame : std::uint8_t{0}, 0});
                 ImDrawList* dl = ImGui::GetWindowDrawList();
                 dl->AddRectFilled(p, ImVec2(p.x + cell, p.y + cell),
                                   selected ? IM_COL32(90, 90, 30, 255)
@@ -2171,7 +2324,7 @@ void EditorApp::tab_globs() {
         }
     }
     ImGui::TextDisabled("%zu globs. %s", list.size(),
-                        tr("Clic : pinceau ; double clic : éditer.", "Click: brush; double click: edit."));
+                        tr("Glisser, ou clic : pinceau ; double clic : éditer.", "Drag, or click: brush; double click: edit."));
     ImGui::BeginChild("globs");
     const float cell = 96.0f;
     const int columns = std::max(1, static_cast<int>(ImGui::GetContentRegionAvail().x / (cell + 8)));
@@ -2191,6 +2344,7 @@ void EditorApp::tab_globs() {
                 if (ImGui::InvisibleButton("b", ImVec2(cell, cell))) {
                     brush_ = {BrushKind::Glob, 0, 0, static_cast<std::uint16_t>(gi)};
                 }
+                palette_drag({BrushKind::Glob, 0, 0, static_cast<std::uint16_t>(gi)});
                 if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                     glob_edit_index_ = static_cast<int>(gi);
                     glob_edit_ = project_->glob(gi);
@@ -2216,13 +2370,14 @@ void EditorApp::tab_globs() {
 }
 
 void EditorApp::tab_eggs() {
-    ImGui::TextWrapped("%s", tr("Les niveaux d'origine sont pilotés par des œufs : choisissez-en un puis cliquez dans "
-                                "la vue. Les paramètres se règlent ensuite dans Propriétés.",
-                                "The original levels are driven by eggs: pick one, then click in the view. Set "
+    ImGui::TextWrapped("%s", tr("Les niveaux d'origine sont pilotés par des œufs : glissez-en un dans la vue, ou "
+                                "cliquez-le puis la vue. Les paramètres se règlent ensuite dans Propriétés.",
+                                "The original levels are driven by eggs: drag one into the view, or click it, then the view. Set "
                                 "its parameters in Properties afterwards."));
     static std::uint8_t arrival_id = kStartEgg, departure_id = 1;
     ImGui::SeparatorText(tr("Outils guidés", "Guided tools"));
     if (ImGui::Button(tr("Départ de mission", "Mission start"))) brush_ = {BrushKind::MissionStart, 0, 0, 0};
+    palette_drag({BrushKind::MissionStart, 0, 0, 0});
     help_marker(tr("Cliquez ensuite dans la vue : l'œuf d'arrivée 0x1E, où la mission commence, y est posé (ou déplacé "
                    "s'il existe). F5 et les nouvelles parties sur cette carte commencent dessus.",
                    "Then click in the view: the arrival egg 0x1E, where the mission starts, goes there (or moves there "
@@ -2235,6 +2390,7 @@ void EditorApp::tab_eggs() {
         brush_ = {BrushKind::TeleportPair, 0, 0, 0};
         pair_departure_ = 0;
     }
+    if (palette_drag({BrushKind::TeleportPair, 0, 0, 0})) pair_departure_ = 0;
     help_marker(tr("Premier clic : où le joueur part (une zone de déclenchement) ; second clic : où il arrive. "
                    "L'éditeur donne à la paire un id libre et relie les deux œufs.",
                    "First click: where the player leaves (a trigger area); second click: where they arrive. The "
@@ -2250,6 +2406,7 @@ void EditorApp::tab_eggs() {
     if (ImGui::Button(tr("Arrivée (id)", "Arrival (id)"))) {
         brush_ = {BrushKind::TeleportArrival, 0, 0, static_cast<std::uint16_t>(arrival_id)};
     }
+    palette_drag({BrushKind::TeleportArrival, 0, 0, static_cast<std::uint16_t>(arrival_id)});
     ImGui::SameLine();
     if (ImGui::SmallButton(tr("id libre", "free id"))) {
         if (const std::uint8_t id = free_arrival_id(level_, level_info())) arrival_id = id;
@@ -2264,6 +2421,7 @@ void EditorApp::tab_eggs() {
     if (ImGui::Button(tr("Départ vers l'id", "Departure to id"))) {
         brush_ = {BrushKind::TeleportDeparture, 0, 0, static_cast<std::uint16_t>(departure_id)};
     }
+    palette_drag({BrushKind::TeleportDeparture, 0, 0, static_cast<std::uint16_t>(departure_id)});
     help_marker(tr("Zone qui téléporte le joueur vers l'œuf d'arrivée de cet id, sur cette carte ou une autre.",
                    "Area that teleports the player to the arrival egg of this id, on this map or another."));
 
@@ -2276,6 +2434,7 @@ void EditorApp::tab_eggs() {
         if (ImGui::Selectable(label.c_str(), brush_.kind == BrushKind::TriggerEgg && brush_.value == t)) {
             brush_ = {BrushKind::TriggerEgg, 0, 0, t};
         }
+        palette_drag({BrushKind::TriggerEgg, 0, 0, t});
     }
     ImGui::EndChild();
 
@@ -2290,7 +2449,7 @@ void EditorApp::tab_eggs() {
                        "By default an NPC is a MONSTER pair (its place and its kind, linked), as most NPCs of the "
                        "original maps; a monster egg (shape 0x24F) makes it when the player comes near."));
     }
-    ImGui::TextDisabled("%s", tr("Cliquez un type, puis dans la vue.", "Click a type, then in the view."));
+    ImGui::TextDisabled("%s", tr("Glissez un type dans la vue, ou cliquez-le puis la vue.", "Drag a type into the view, or click it, then the view."));
     const BrushKind npc_brush = use_eggs ? BrushKind::MonsterEgg : BrushKind::MonsterPair;
     ImGui::BeginChild("npcs", ImVec2(0, 0), ImGuiChildFlags_Borders);
     for (int t = 0; t < dtable::NpcTypes::kRecords; ++t) {
@@ -2302,6 +2461,7 @@ void EditorApp::tab_eggs() {
         if (ImGui::Selectable(label, brush_.kind == npc_brush && brush_.value == t)) {
             brush_ = {npc_brush, 0, 0, static_cast<std::uint16_t>(t)};
         }
+        palette_drag({npc_brush, 0, 0, static_cast<std::uint16_t>(t)});
         if (ImGui::BeginItemTooltip()) {
             shape_thumbnail(shape, 0, 96);
             ImGui::EndTooltip();
@@ -2364,13 +2524,13 @@ void EditorApp::right_panel() {
                                     "PgPréc/PgSuiv : déplacer la sélection ; F : centrer ; Suppr : supprimer ; "
                                     "Échap : lâcher le pinceau ; Ctrl+C / Ctrl+X / Ctrl+V : copier, couper, coller "
                                     "sous le pointeur (aussi vers une autre carte) ; L : lier en cliquant.\n\n"
-                                    "Pour commencer : onglet Œufs > Départ de mission, puis F5 pour tester.",
+                                    "Pour commencer : Carte > Nouvelle carte avec une salle, glissez-en d'autres depuis l'onglet Salles, puis F5 pour tester.",
                                     "Nothing selected.\n\nClick: select; Ctrl/Shift+click: add; Alt+click: next item "
                                     "under the pointer; drag: move, or select by rectangle; right or middle drag: "
                                     "scroll; wheel: zoom; arrows, PgUp/PgDn: move the selection; F: centre; Del: "
                                     "delete; Esc: drop the brush; Ctrl+C / Ctrl+X / Ctrl+V: copy, cut, paste under "
                                     "the pointer (to another map too); L: link by clicking.\n\n"
-                                    "To begin: Eggs tab > Mission start, then F5 to test."));
+                                    "To begin: Map > New map with a room, drag others in from the Rooms tab, then F5 to test."));
     } else if (selection_.size() > 1) {
         ImGui::Text("%zu %s", selection_.size(), tr("objets sélectionnés", "items selected"));
         if (ImGui::Button(tr("Supprimer", "Delete"))) delete_selection();
@@ -3139,7 +3299,7 @@ void EditorApp::modal_popups() {
         want_generate_ = false;
     }
     if (ImGui::BeginPopupModal("Crusader: No Limit###generate_level", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        if (!generator_data_) generator_data_ = std::make_unique<gen::GameData>(gen::GameData::load(project_->data()));
+        game_data();
         ImGui::TextUnformatted(tr("Un niveau procédural sur une carte libre : salles, couloirs, portes, verrous et\n"
                                   "leurs clés, ascenseurs entre deux étages, gardes, départ et téléporteur de sortie\n"
                                   "(qui ramène au départ).",

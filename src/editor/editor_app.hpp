@@ -8,6 +8,7 @@
 #include "core/xform.hpp"
 #include "core/dtable.hpp"
 #include "editor/generator/campaign.hpp"
+#include "editor/generator/room_kit.hpp"
 #include "editor/item_semantics.hpp"
 #include "editor/level.hpp"
 #include "editor/level_tools.hpp"
@@ -39,6 +40,7 @@ struct EditorOptions {
     int select_shape = -1;           // selects the first item of this shape at start
     int center_x = -1, center_y = -1, center_z = 0;  // centres the view there at start (--center)
     bool new_map = false;            // starts with Map > New map (then saves)
+    bool new_room = false;           // starts with Map > New map with a room
     std::filesystem::path prefabs = "prefabs";  // the prefabs folder (Prefabs tab)
 };
 
@@ -71,6 +73,8 @@ private:
         TeleportPair,
         MonsterPair,  // an NPC's MONSTER place and kind (value: NPC type)
         Prefab,       // value: index in prefabs_
+        Room,         // room_in_hand_ (Rooms tab)
+        Door,         // value: gen::DoorKind; opens a door in the wall clicked
     };
     struct Brush {
         BrushKind kind = BrushKind::None;
@@ -89,6 +93,61 @@ private:
     void copy_map_to_free_slot();
     // Map > Generate a level: a procedural level on a free map (docs/GENERATEUR.md).
     void generate_level();
+
+    // Map > New map from a room: a first room with the mission start in it,
+    // still to be tweaked.
+    void new_room_map();
+
+    // --- Rooms (generator/room_kit.hpp).
+    // A room to place: a generated one, or one of the original maps' (its
+    // place in rooms_of_look).
+    struct RoomSource {
+        bool generated = true;
+        gen::RoomSpec spec;
+        int look = 0;
+        std::size_t index = 0;
+        bool guards = false;
+        bool operator==(const RoomSource&) const = default;
+    };
+    // The room just placed, which its handles and the Rooms tab still change:
+    // it is placed again on the level as it was before (`base`). Any other
+    // edit settles it.
+    struct ActiveRoom {
+        RoomSource source;
+        Level base;
+        std::vector<gen::WallPiece> walls;  // of `base`
+        std::int32_t x = 0, y = 0, z = 0;   // its inside's near corner to the origin (x0, y0)
+        bool start = false;                 // the mission start stands in it
+        gen::KitRoom room;                  // as placed
+        gen::RoomReport report;
+    };
+    // A picture of a group of items, with the pixel where `origin` falls.
+    struct Picture {
+        SDL_Texture* texture = nullptr;
+        int w = 0, h = 0, ox = 0, oy = 0;
+    };
+    const gen::GameData& game_data();
+    gen::GlobSource glob_source();
+    const std::vector<gen::RoomPiece>& rooms_of_look(int look);
+    const gen::KitRoom& kit_room(const RoomSource& source);
+    Picture render_items(const std::vector<LevelItem>& items, const Point3& origin);
+    const Picture& room_picture(const RoomSource& source);
+    // Where the room in hand goes with the pointer there (x0, y0), on the
+    // walls beside it unless Alt is held.
+    std::pair<std::int32_t, std::int32_t> room_place_at(float mx, float my, const gen::KitRoom& room,
+                                                        const std::vector<gen::WallPiece>& walls, std::int32_t z,
+                                                        bool* snapped);
+    void place_room_at(const RoomSource& source, std::int32_t x, std::int32_t y, std::int32_t z);
+    void apply_active_room();
+    void settle_room() { active_room_.reset(), room_handle_ = 0; }
+    void take_room(const RoomSource& source);  // in hand
+    // The active room's handles: 1 its middle (move), 2 and 3 its east and
+    // south sides (size, generated rooms).
+    std::vector<std::pair<int, Point3>> room_handles() const;
+    bool handle_room_input(bool in_view);  // true when the mouse is the handles'
+    void tab_rooms();
+    // The door tool: the place for a door under the pointer.
+    std::optional<gen::DoorSpot> door_under(float mx, float my);
 
     // --- Undo.
     void push_undo();
@@ -115,7 +174,14 @@ private:
     std::vector<std::uint32_t> pick_at(float mx, float my);
 
     // --- Edits.
-    void place_brush(std::int32_t x, std::int32_t y);
+    void place_brush(std::int32_t x, std::int32_t y, std::int32_t z);
+    // After a palette's item: dragging it takes `brush`, dropped in the view
+    // once when the button is released. True when the drag starts.
+    bool palette_drag(const Brush& brush);
+    // Where the brush lands with the pointer there: on the surface under it
+    // (land_on_top_), else at the work z; snapped to the grid.
+    Point3 drop_point(float mx, float my) const;
+    bool pointer_over_view() const;  // over the map, no window above it
     void delete_selection();
     void duplicate_selection();
     void move_selection(std::int32_t dx, std::int32_t dy, std::int32_t dz);
@@ -254,6 +320,25 @@ private:
     bool box_selecting_ = false;
 
     Brush brush_;
+    bool brush_dragged_ = false;    // held by the mouse button since the palette
+    bool drag_cancelled_ = false;   // until the button is released
+    bool land_on_top_ = true;
+
+    // Rooms.
+    RoomSource room_in_hand_;
+    gen::RoomSpec room_spec_{};          // the Rooms tab's settings
+    bool room_guards_ = true;            // original rooms: with their NPCs
+    bool room_connect_ = true;           // a door to the room beside it
+    std::optional<ActiveRoom> active_room_;
+    int room_handle_ = 0;                // the handle held, 0 for none
+    std::pair<std::int32_t, std::int32_t> handle_grab_{};
+    std::map<int, std::vector<gen::RoomPiece>> look_rooms_;
+    std::optional<std::pair<RoomSource, gen::KitRoom>> kit_cache_;
+    std::optional<std::pair<RoomSource, Picture>> hand_picture_;
+    std::map<std::pair<int, std::size_t>, Picture> room_pictures_;  // original rooms, by look
+    std::vector<gen::WallPiece> walls_;  // of level_, for the rooms' and the door tool's use
+    bool walls_dirty_ = true;
+    const std::vector<gen::WallPiece>& walls();
     std::uint32_t pair_departure_ = 0;  // TeleportPair: the departure placed, waiting for its arrival
     std::uint32_t link_source_ = 0;     // link mode
     std::uint32_t hovered_ = 0;         // item under the pointer

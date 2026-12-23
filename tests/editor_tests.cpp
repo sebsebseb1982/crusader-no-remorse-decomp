@@ -204,6 +204,19 @@ void check_level_tools() {
     std::vector<LevelItem> door = {level.items[4]};
     check(relink_pasted(door, level, info, 5, 5) == 0 && door[0].quality_low() == 1, "lone door keeps its link");
     check(relink_pasted(door, level, info, 5, 7) == 1 && door[0].quality_low() == 3, "lone door renumbered elsewhere");
+    // An automatic door: its DOOREGG names it by its map number, and follows it.
+    Level doors;
+    doors.items = {item_at(0x301, 0, 0x0004), item_at(kShapeTriggerEgg, 0, kEggDoor, 4)};
+    check(is_door_egg(doors.items[1]) && free_link_quality(doors, info) == 1 && free_link_quality(doors, info, 4) == 5,
+          "a DOOREGG's link is taken");
+    std::vector<LevelItem> automatic = doors.items;
+    check(relink_pasted(automatic, doors, info, 5, 5) == 1 && automatic[0].quality_low() == 1 &&
+              automatic[1].map_number == 1 && automatic[1].quality_low() == kEggDoor,
+          "a pasted automatic door keeps its egg");
+    // Its new number is not one that another pasted link keeps.
+    std::vector<LevelItem> two = {doors.items[0], doors.items[1], item_at(0x300, 0, 0x0001), item_at(0x301, 0, 0x0001)};
+    relink_pasted(two, doors, info, 5, 7);
+    check(two[0].quality_low() == 2 && two[2].quality_low() == 1, "pasted links stay apart");
 
     // MONSTER pairs: the bytes of the NPC, split between place and kind point.
     auto [place, kind] = make_monster_pair(100, 200, 8, 6, 0x21);

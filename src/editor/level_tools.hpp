@@ -42,13 +42,15 @@ std::map<std::uint8_t, int> arrival_ids(const Level& level, const LevelInfo& inf
 // 0x1E left out; 0 when every id is taken.
 std::uint8_t free_arrival_id(const Level& level, const LevelInfo& info);
 // The smallest quality low (1..255) that no linked item of the map uses, nor
-// any trigger egg as its parameter (quality high); 0 when none is left.
-std::uint8_t free_link_quality(const Level& level, const LevelInfo& info);
+// any trigger egg as its parameter (quality high) or, for a DOOREGG, as its
+// doors' link (map number); 0 when none is left. `first`: the lowest wanted
+// (1 to 31 are also the key cards' numbers).
+std::uint8_t free_link_quality(const Level& level, const LevelInfo& info, int first = 1);
 
 // Pasting `items` (copied from map `source_map`) into `target` (map
 // `target_map`): each quality low that links pasted items and that the target
 // already uses gets a free number (the same new number for every pasted item
-// that had it, trigger egg parameters included), so the pasted group stays
+// that had it, trigger egg parameters and DOOREGGs included), so the pasted group stays
 // linked within itself and apart from the map's own links. On its own map, a
 // link carried by a single pasted item is kept: a door copied beside another
 // still answers the same switch. Pasted arrivals
