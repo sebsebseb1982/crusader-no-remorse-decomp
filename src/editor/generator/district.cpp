@@ -16,6 +16,7 @@ namespace {
 
 constexpr std::int32_t kCell = 16;
 constexpr int kPlayer = 3;            // cells
+constexpr std::uint16_t kShapeRelay = 0x4B1;
 constexpr std::int32_t kTall = 80;    // the player's height
 constexpr std::uint16_t kShapeLiftPlate = 0x12F;  // ELEVPLAT
 constexpr std::uint16_t kShapeLiftPad = 0x4CD;    // TRIGPAD
@@ -239,6 +240,15 @@ DistrictNav::DistrictNav(const GameData& data, const std::vector<LevelItem>& ite
             if (i.quality_low() == b.link && is_control(name(i.shape)) && trigger_target(i) == it.shape &&
                 std::abs(i.x - it.x) <= kTriggerRange && std::abs(i.y - it.y) <= kTriggerRange) {
                 b.controls.push_back(k);
+            }
+            // A switch that takes away walls of the other direction too: a relay
+            // beside it has their shape.
+            if (b.wall && i.shape == kShapeRelay && i.quality_low() == b.link && trigger_target(i) == it.shape && (i.map_number & 7) == 7) {
+                for (std::size_t c = 0; c < items.size(); ++c) {
+                    const LevelItem& by = items[c];
+                    if (by.quality_low() == b.link && is_control(name(by.shape)) && is_energy_wall(name(trigger_target(by))) && std::abs(by.x - i.x) <= 160 && std::abs(by.y - i.y) <= 160 &&
+                        std::abs(by.x - it.x) <= kTriggerRange && std::abs(by.y - it.y) <= kTriggerRange && std::find(b.controls.begin(), b.controls.end(), c) == b.controls.end()) b.controls.push_back(c);
+                }
             }
         }
     }

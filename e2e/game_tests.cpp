@@ -2291,6 +2291,13 @@ void test_no_limit_menu(const std::filesystem::path& data) {
     CHECK(game.no_limit_seed() == 42 && game.world().current_map() == map);
     CHECK(std::filesystem::last_write_time(mod / "STATIC/FIXED.DAT") == written);
     CHECK(std::filesystem::exists(mod / "SAVEGAME" / "SAVEGAME.1"));
+    // No seed at all: the next one of the run, whose places the last mission
+    // did not have.
+    press(game, 0x01, false, 0x1B);
+    for (int k = 0; k < 3; ++k) press(game, 0x1C, false, 0x0D);
+    CHECK(!game.menu());
+    game.update(kFrameUs);
+    CHECK(game.no_limit_seed() == 43 && game.mod() == dir / "mission-43");
     // "New game" (clicked: the menu has "no limit" selected): the game's own
     // maps and saves again.
     press(game, 0x01, false, 0x1B);

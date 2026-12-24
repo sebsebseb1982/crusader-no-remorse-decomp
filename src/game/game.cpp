@@ -3907,15 +3907,45 @@ void Game::give_no_limit_kit() {
     give(0x582);      // ENERGY
 }
 
+// The seed that goes on from the mission of `dir` generated last, 0 when its run
+// of seeds is over or when there is none.
+// @orig none: port addition (Crusader: No Limit)
+static std::uint32_t next_no_limit_seed(const std::filesystem::path& dir) {
+    namespace gen = editor::gen;
+    std::uint32_t last = 0;
+    std::filesystem::file_time_type when{};
+    std::error_code error;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, error)) {
+        const auto file = entry.path() / gen::kManifestFile;
+        const auto time = std::filesystem::last_write_time(file, error);
+        if (error || (last && time <= when)) continue;
+        const auto manifest = gen::Manifest::read(entry.path());
+        if (!manifest || manifest->version != gen::kGeneratorVersion || manifest->levels.size() != 1 ||
+            manifest->levels.front().source_map != gen::kExpeditionSource) continue;
+        last = manifest->levels.front().seed, when = time;
+    }
+    if (!last) return 0;
+    // (One drawn already, or typed, is passed over.)
+    for (++last; last % gen::kHandsOfPlaces; ++last)
+        if (!std::filesystem::exists(dir / ("mission-" + std::to_string(last)), error)) return last;
+    return 0;
+}
+
 // @orig none: Crusader: No Limit from the menu (port addition)
 bool Game::start_no_limit(int difficulty) {
     namespace gen = editor::gen;
     std::uint32_t seed = no_limit_next_seed_;
     no_limit_next_seed_ = 0;
     if (seed == 0) {
-        // Short seeds, easy to give to someone else.
-        std::random_device device;
-        seed = 1 + (device() ^ static_cast<std::uint32_t>(std::time(nullptr))) % 999999u;
+        // The seed after the last one played, as long as both share out the same
+        // places (kHandsOfPlaces): none comes back. Then another run, at random;
+        // short seeds, easy to give to someone else.
+        seed = next_no_limit_seed(no_limit_dir_);
+        if (seed == 0) {
+            constexpr std::uint32_t kRun = gen::kHandsOfPlaces;
+            std::random_device device;
+            seed = kRun * (1 + (device() ^ static_cast<std::uint32_t>(std::time(nullptr))) % (999999u / kRun - 1));
+        }
     }
     try {
         // Learnt from the game's own data, never a mod's (as the editor does).

@@ -1168,8 +1168,9 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
                     }
                     // A laser beam that sweeps the place: it burns him, once.
                     const Item* beam = w.get(r.blocker);
-                    // What an explosion threw there: he steps round it.
-                    if (beam && wait == 30 && s > 0 && game_data.class_names[beam->shape].rfind("D_", 0) == 0) {
+                    // What an explosion threw there (a barrel's wreck, 0x261): he steps
+                    // round it, or blows it up.
+                    if (beam && wait == 30 && s > 0 && (beam->shape == 0x261 || game_data.class_names[beam->shape].rfind("D_", 0) == 0)) {
                         w.destroy(beam->id);
                         continue;
                     }
@@ -2938,7 +2939,7 @@ int main(int argc, char** argv) {
     for (int i = 4; i < argc; ++i) {
         if (std::string(argv[i]) != "--rooms") continue;
         if (!mission_source) mission_source = -1;
-        const std::filesystem::path mod = std::filesystem::temp_directory_path() / "crusader_generator_rooms";
+        const std::filesystem::path mod = std::filesystem::temp_directory_path() / ("crusader_generator_rooms_" + std::to_string(first));
         for (std::uint32_t s = first; s < first + count; ++s) {
             std::filesystem::remove_all(mod);
             Project project(data, mod);
@@ -2950,7 +2951,7 @@ int main(int argc, char** argv) {
             }
             for (const std::string& note : levels[0].result.notes) {
                 if (note.size() > 3 && note[0] == ' ' && note[1] == ' ' && std::isdigit(static_cast<unsigned char>(note[2])) &&
-                    note.find(": map ") != std::string::npos) {
+                    (note.find(": map ") != std::string::npos || note.find(" map ") == 3)) {
                     std::printf("mission %u:%s\n", s, note.c_str());
                 }
             }

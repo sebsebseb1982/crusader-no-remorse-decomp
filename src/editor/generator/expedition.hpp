@@ -27,6 +27,10 @@ struct GameData;
 // an expedition, whose zones come from all the maps.
 constexpr int kExpeditionSource = 1000;
 
+// The seeds of a run of this many, from a multiple of it on, share out the
+// places of the original maps: played one after the other, none comes twice.
+constexpr int kHandsOfPlaces = 8;
+
 struct ExpeditionOptions {
     std::uint32_t seed = 1;
     int map = 0, next_map = 0;
