@@ -152,7 +152,7 @@ struct Stage {
     std::int32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // the zone
     NavSpot in, out;
     double squares = 0, furniture = 0;
-    int threats = 0, npcs = 0, workers = 0, called = 0, storeys = 1;
+    int threats = 0, npcs = 0, workers = 0, called = 0, spiders = 0, storeys = 1;
     int always = 0;                          // of the npcs: those there at any difficulty
     std::map<std::uint16_t, double> look;
     int converted = 0, removed = 0, cards = 0, native = 0, locked = 0, switches = 0, boxes = 0, fields = 0, posted = 0;
@@ -1163,10 +1163,11 @@ void Builder::find_targets(Stage& s) {
         const std::int32_t w = (m ? b.footpad_y : b.footpad_x) * 16, d = (m ? b.footpad_x : b.footpad_y) * 16;
         std::vector<NavSpot> from;
         for (const NavSpot& at : s.walk.spots) {
-            // (48 units between his box and its own at most.)
+            // (48 units between his box and its own at most; for a shot, energy walls
+            // that he can turn off are up again soon.)
             if (at.x < i.x - w - 48 || at.x - 48 > i.x + 48 || at.y < i.y - d - 48 || at.y - 48 > i.y + 48) continue;
             if (std::abs(at.z - i.z) > 24 || from.size() >= 12) continue;
-            if (std::any_of(from.begin(), from.end(), [&](const NavSpot& o) { return dist2(o.x, o.y, at.x, at.y) < 40 * 40; }) || !s.nav->clear_way(at, k, &s.walk) || !s.nav->clear_way(at, k, &s.walk, true)) continue;
+            if (std::any_of(from.begin(), from.end(), [&](const NavSpot& o) { return dist2(o.x, o.y, at.x, at.y) < 40 * 40; }) || !s.nav->clear_way(at, k, &s.walk) || !s.nav->clear_way(at, k, nullptr, true)) continue;
             from.push_back(at);
         }
         if (from.size() >= 4) s.targets.push_back({i, std::move(from)});
@@ -1582,6 +1583,21 @@ void Builder::thin_out(Stage& s, int cap, int rank) {
         ++called;
     }
     s.workers = workers, s.called = called;
+    // The hatches that spider bombs run out of, each time something of their
+    // link acts (150 a bomb, 50 through the first shield): none in the first
+    // two zones nor by the arrival, then one, then two, the first he comes by;
+    // the others stay shut.
+    std::vector<LevelItem*> hatches;
+    for (LevelItem& i : items) if (cls(i.shape) == "SPIDPAD" && i.quality_low()) hatches.push_back(&i);
+    std::sort(hatches.begin(), hatches.end(), [&](const LevelItem* a, const LevelItem* b) {
+        const auto da = dist2(a->x, a->y, s.in.x, s.in.y), db = dist2(b->x, b->y, s.in.x, s.in.y);
+        return da != db ? da < db : a->uid < b->uid;
+    });
+    const int allowed = rank < 2 ? 0 : rank < 5 ? 1 : 2;
+    for (LevelItem* i : hatches) {
+        if (s.spiders < allowed && dist2(i->x, i->y, s.in.x, s.in.y) >= 480 * 480) ++s.spiders;
+        else i->quality = 0;
+    }
 }
 
 bool Builder::pick(std::vector<Stage>& stages, int wanted) {
@@ -1975,7 +1991,7 @@ Result Builder::build() {
         const int locks = static_cast<int>(s.uses.size());
         r.notes.push_back("  " + std::to_string(k) + " " + s.district.name() + ": " + std::to_string(static_cast<int>(s.squares + 0.5)) + " squares, " +
                           std::to_string(s.storeys) + " storeys, " + std::to_string(s.npcs) + " fighters (threat " + std::to_string(s.threats) + "), " +
-                          std::to_string(s.called) + " more on call, " + std::to_string(s.workers) + " workers, " + std::to_string(static_cast<int>(s.furniture)) + " things a square, way of " +
+                          std::to_string(s.called) + " more on call, " + std::to_string(s.workers) + " workers, " + std::to_string(s.spiders) + " spider hatches, " + std::to_string(static_cast<int>(s.furniture)) + " things a square, way of " +
                           std::to_string(st.way.size() / 32) + " squares' width, " + std::to_string(locks) + " things to use on the way, " +
                           std::to_string(s.sealed.size()) + " doors kept shut, " + std::to_string(s.locked) + " readers added, " + std::to_string(s.switches) + " switches added, " + std::to_string(s.boxes) + " alarm boxes added, " + std::to_string(s.fields) + " energy fields, " + std::to_string(s.cards) + " cards laid, " + std::to_string(s.converted) + " doors made automatic, " + std::to_string(s.veiled) + " rooms dark till their door, " +
                           std::to_string(s.removed) + " energy walls gone, at (" + std::to_string(room.x0) + ".." + std::to_string(room.x1) + ", " +

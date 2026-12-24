@@ -122,7 +122,7 @@ On the original maps nine posts in ten do not make their NPC by themselves (bit 
 - some posts left on call, for what still calls them;
 - a few workers.
 
-The first two zones have guards and soldiers; the hard kinds then come in under a sum that grows. Those that kill at a stroke (the enforcer's UV-9 takes 250 points, through any shield; the player has 150) are one or two a zone, from difficulty 3 on.
+The first two zones have guards and soldiers, and their hatches of spider bombs (`SPIDPAD`: 150 points a bomb, each time their link acts) stay shut (version 45; one opens from the third on, two from the sixth); the hard kinds then come in under a sum that grows. Those that kill at a stroke (the enforcer's UV-9 takes 250 points, through any shield; the player has 150) are one or two a zone, from difficulty 3 on.
 
 By the pad out lie what the player would have bought between two missions: a weapon after the first zone, the plasma shield before the hard ones, then a heavier weapon and the graviton shield. The clips laid further on are for the weapons he can have.
 
@@ -145,6 +145,7 @@ generator_data_tests data FIRST N --expedition              # walked and fought 
 generator_data_tests data SEED 1 --expedition --review DIR  # views along the way of each zone
 generator_data_tests data FIRST N --compare DIR [--views N] --expedition  # each zone beside its original map, same camera
 generator_data_tests data FIRST N --expedition --number 6   # the same, as a sixth mission
+generator_data_tests data FIRST N --expedition --duel       # played by a bot that shoots back, zone by zone
 generator_data_tests data SEED 1 --expedition --maps 2,28 --review DIR  # zones of these maps only
 generator_data_tests data 1 1 --districts MAP                   # the districts and zones of a map
 mapview data MAP --atlas out.png                            # a whole map in one picture
@@ -154,13 +155,24 @@ mapview data MAP --atlas out.png                            # a whole map in one
 
 For each seed: the editor's level check, no black object, the same level twice; then in the engine, on the level without its guards, a walk from the first pad to the last, step by step with the player's own move, taking the cards and using the readers, switches, lifts and alarm boxes on the way, each with a clear way to it as the game's *realistic reach* option asks, no dark left over his head; the machines of the objective shot at with the first weapon, from where he comes up to them; then, with the guards, a slow pass along the same way, where every zone must have somebody and the player be shot at in two zones or more. ctest `generator_expedition_tests` runs seeds 1 to 20.
 
+The walk also tells what the scenery alone does to him (`hurt:` lines): until version 45 the way went straight over floor mines, 8 units high, as over a stair.
+
+**The duel** (`--duel`, version 45): a bot walks the same way at the second difficulty with the kit of the mode, or from the second mission on with a heavy weapon, the graviton shield and three medikits. It stands still to shoot at each enemy that it sees, takes supplies, weapons and what the bodies hold, and uses a medikit under 60 points. It never takes cover: a player does better, and only the comparisons count. Deaths in 100 of those who enter each zone:
+
+| Mission | Missions won | Zone 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|
+| 1 (288 seeds) | 55 | 1 | 2 | 9 | 23 | 34 |
+| 2 (96) | 48 | 3 | 8 | 7 | 22 | 46 |
+| 4 (96) | 46 | 8 | 7 | 16 | 17 | 40 |
+| 8 (96) | 25 | 13 | 8 | 30 | 39 | 47 |
+
 Version 40, seeds 1 to 192: all pass.
 
 Version 37, seeds 1 to 200 and 700,001 to 700,200: all 400 pass. A mission has 4 or 5 zones, 24 to 98 squares (median 51), 15 to 78 fighters there from the start (37) and 2,300 to 7,800 items (4,700); the way needs 0 to 17 things picked up or used (4; none in one mission in ten); one zone in ten has two storeys. 43 zones of 18 maps were used. The level is made in under a second.
 
 ### Known limits
 
-- The pass with the guards does not shoot back: it proves that they are there and fight, not that a mission is well balanced. That is for people to judge by playing.
+- How well a mission is balanced is for people to judge by playing; `--duel` only compares.
 - The zones come from 57 places: past 8 missions they come back, by another way in or carved otherwise.
 - An `UPPLATE` holds its door open only while somebody stands on it: such a door is made automatic.
 - A lift that comes down on its pad leaves the player 10 units over the floor: he stumbles off it, as in the original.

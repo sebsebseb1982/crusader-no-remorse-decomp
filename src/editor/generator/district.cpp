@@ -197,6 +197,8 @@ DistrictNav::DistrictNav(const GameData& data, const std::vector<LevelItem>& ite
         // The tops of walls, of columns and tall machines are no floors.
         if (s.footpad_z >= 8) o.stand = false;
         if (hurts) o.z1 = std::max<std::int16_t>(o.z1, static_cast<std::int16_t>(i.z + 2)), o.z0 = static_cast<std::int16_t>(i.z + 1);
+        // (A mine is not stepped over either: 8 high, it would be a stair.)
+        if (starts(n, "FLORMINE")) o.z1 = static_cast<std::int16_t>(i.z + 24);
         each_cell(x0, y0, x1, y1, [&](std::size_t c) { solids_[c].push_back(o); });
         if (i.shape != kShapeLiftPlate) continue;
         // A lift: the pad on it sends it to its other end, between z 1 and

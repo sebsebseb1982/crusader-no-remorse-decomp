@@ -28,7 +28,10 @@
 #include "engine/ui/computer_gump.hpp"
 #include "engine/ui/keypad_gump.hpp"
 #include "engine/world/actor_anim.hpp"
+#include "engine/world/aim_mode.hpp"
+#include "engine/world/attack.hpp"
 #include "engine/world/collision.hpp"
+#include "engine/world/combat_control.hpp"
 #include "engine/world/gravity.hpp"
 #include "engine/world/inventory.hpp"
 #include "engine/world/item_selection.hpp"
@@ -52,6 +55,7 @@
 #include <map>
 #include <queue>
 #include <memory>
+#include <optional>
 #include <random>
 #include <set>
 #include <string>
@@ -77,6 +81,7 @@ std::filesystem::path review_dir, compare_dir;
 int review_views = 6;
 // --bot: a bot plays each mission to its end instead of the checks (milestone 7).
 bool bot_mode = false;
+bool duel_mode = false;
 
 #define CHECK(cond)                                                                  \
     do {                                                                             \
@@ -1128,6 +1133,9 @@ bool shoot_objective(const std::filesystem::path& data, const std::filesystem::p
                 if (const AnimFrame* one = action->frame(dir, f); one && one->fires_weapon()) muzzle = one;
             if (!muzzle) continue;
             for (int shot = 0; shot < 30 && whole(t); ++shot) {
+                // (Straight ahead: the first shot puts the crosshair up, and
+                // the next ones would go where it stays.)
+                leave_aim_mode(game.kernel(), w);
                 fire_weapon(game.kernel(), w, anims, 1, muzzle->muzzle_a * 16, muzzle->muzzle_b * 16, muzzle->muzzle_z * 8, dir, 1, true);
                 run_frames(game, 6);
             }
@@ -1147,7 +1155,7 @@ bool shoot_objective(const std::filesystem::path& data, const std::filesystem::p
     }
     std::printf("  objective: %d of %zu machines broken, %d asked\n", done, objective.targets.size(), objective.count);
     if (done < objective.count) std::fprintf(stderr, "seed %u: the objective cannot be met: %d broken, %d asked\n", seed, done, objective.count);
-    return done >= objective.count;
+    return done == static_cast<int>(objective.targets.size());
 }
 
 // An expedition played through its scripts: the player is taken step by step
@@ -1155,19 +1163,218 @@ bool shoot_objective(const std::filesystem::path& data, const std::filesystem::p
 // game running all the while, so that what he touches and enters acts: doors
 // open before him, plates and pads fire, lifts carry him, the card picked up
 // opens its reader's door, and each teleporter leads to the next zone.
+//
+// --duel: the same way with the enemies, as an ordinary player goes: what the
+// mode gives him to start with, his own hit points, difficulty 2. He stops
+// for each enemy that he sees and can shoot at, the fire key held, takes the
+// supplies round the way and what the bodies hold, uses a medikit when low. Dead, he stands
+// up again: how often, zone by zone, tells how hard the mission is.
+struct Duel {
+    struct Zone {
+        int deaths = 0, lost = 0, kills = 0, healed = 0, frames = 0;
+    };
+    std::vector<Zone> zones;
+    int shots_dry = 0;  // left without a round
+    int mission = 1;    // from the second on, with what the one before left him
+};
+
+class Duellist {
+public:
+    Duellist(Game& game, Duel& duel) : game_(game), w_(game.world()), duel_(duel) {
+        std::vector<std::pair<std::uint16_t, int>> kit{{0x32E, 0}, {0x33D, 25}, {0x3A2, 0}, {0x52E, 0}};
+        if (duel.mission > 1) kit = {{0x32E, 0}, {0x33D, 10}, {0x334, 0}, {dtable::weapon(0x334).ammo_type(), 6}, {0x3A3, 0}, {0x530, 0}, {0x351, 3}};
+        for (const auto& [shape, count] : kit) {
+            const Item p = *w_.get(1);
+            const ObjId id = w_.create(shape, 0);
+            if (count) set_quality_and_combine(w_, id, static_cast<std::uint16_t>(count));
+            add_item_cru(w_, w_.pop_to_coords(p.x, p.y, p.z), false);
+        }
+        w_.set_npc_word(1, 0x57, 0x960);
+        hp_ = w_.npc_hp(1);
+        duel_.zones.resize(1);
+        choose_weapon();
+    }
+    void zone(std::size_t k) { duel_.zones.resize(k + 1); }
+    // The frames go by: what he lost meanwhile, and his deaths.
+    void run(int n) {
+        for (int f = 0; f < n; f += 2) {
+            run_frames(game_, 2);
+            Duel::Zone& z = duel_.zones.back();
+            z.frames += 2;
+            const int hp = w_.npc_hp(1);
+            if (hp < hp_) z.lost += hp_ - hp;
+            z.healed += hp > hp_ + 40;
+            if (hp < hp_ && std::getenv("DUEL_TRACE")) std::printf("    hit: -%d, zone %zu, foe 0x%03X, %s\n", hp_ - hp, duel_.zones.size(), w_.get(foe_) ? w_.get(foe_)->shape : 0, w_.npc_word(1, 0x57) ? "energy" : "no energy");
+            if (w_.is_dead(1) || hp == 0) {
+                ++z.deaths;
+                dead_ = true;
+                return;
+            }
+            hp_ = hp;
+        }
+    }
+    bool dead() const { return dead_; }
+    // Whom he sees and can hit, the nearest.
+    ObjId enemy() const {
+        const Item* p = w_.get(1);
+        ObjId best = 0;
+        int nearest = 1 << 30;
+        for (int id = 2; id < 256; ++id) {
+            const auto npc = static_cast<ObjId>(id);
+            const Item* n = w_.get(npc);
+            if (!n || w_.is_dead(npc) || w_.npc_hp(npc) == 0) continue;
+            if (const auto s = spared_.find(npc); s != spared_.end() && (s->second.first > 3 || s->second.second == steps_)) continue;
+            static constexpr std::uint16_t kRobots[] = {0x4C8, 0x338, 0x2CB, 0x4E6, 0x383, 0x385};
+            if (!w_.active_weapon(npc) && std::find(std::begin(kRobots), std::end(kRobots), n->shape) == std::end(kRobots)) continue;
+            const int dx = n->x - p->x, dy = n->y - p->y, dz = n->z - p->z;
+            if (std::abs(dx - dy) / 2 > 310 || std::abs((dx + dy) / 4 - dz) > 230) continue;  // (out of the screen)
+            const int far = std::max(std::abs(dx), std::abs(dy));
+            if (far >= nearest || !fire_distance(w_, game_.animations(), 1, npc, direction_16(p->x, p->y, n->x, n->y))) continue;
+            best = npc, nearest = far;
+        }
+        return best;
+    }
+    void fight() {
+        ++steps_;
+        pick_up();
+        for (ObjId foe = enemy(); foe && !dead_; foe = enemy()) {
+            const int hp = w_.npc_hp(foe);
+            foe_ = foe;
+            if (std::getenv("DUEL_TRACE")) {
+                const Item *p = w_.get(1), *n = w_.get(foe);
+                const Item *gun = w_.get(w_.active_weapon(1)), *his = w_.get(w_.active_weapon(foe));
+                std::printf("    foe %u (0x%03X, weapon 0x%03X) at (%d, %d, %d), %d hp, from (%d, %d, %d), %d hp, weapon 0x%03X, %d rounds, %d clips\n", foe, n->shape, his ? his->shape : 0,
+                            n->x - p->x, n->y - p->y, n->z - p->z, hp, p->x, p->y, p->z, w_.npc_hp(1), gun ? gun->shape : 0, gun ? gun->quality : -1, carried(0x33D));
+            }
+            // (Six bursts that miss, his shots going in 16 directions only: he
+            // tries again from elsewhere, four times at most.)
+            int lowest = hp, missed = 0;
+            for (int turn = 0; turn < 48 && missed < 6 && !dead_ && w_.get(foe) && !w_.is_dead(foe); ++turn) {
+                if (const int left = w_.npc_hp(foe); left < lowest) lowest = left, missed = 0;
+                else ++missed;
+                const Item *p = w_.get(1), *n = w_.get(foe);
+                heal();
+                leave_aim_mode(game_.kernel(), w_);
+                for (int k = 0; k < 5 && !loaded(); ++k) {
+                    game_.key(0x11, false, true, 0, 'w');
+                    game_.key(0x11, false, false, 0, 0);
+                    run(20);
+                    if (k == 4) ++duel_.shots_dry;
+                }
+                if (auto r = w_.npc_record(1); !r.empty() && !actor_busy(game_.kernel(), 1)) r[npc::kDirection] = direction_16(p->x, p->y, n->x, n->y);
+                game_.key(0x39, false, true, 0, ' ');
+                run(14);
+                game_.key(0x39, false, false, 0, 0);
+                run(1);
+            }
+            if (dead_) break;
+            if (w_.is_dead(foe)) ++duel_.zones.back().kills;
+            else if (std::getenv("DUEL_TRACE")) std::printf("    spared %u (0x%03X), %d -> %d hp\n", foe, w_.get(foe) ? w_.get(foe)->shape : 0, hp, w_.npc_hp(foe));
+            ++spared_[foe].first, spared_[foe].second = steps_;
+        }
+    }
+
+private:
+    int carried(std::uint16_t shape) const {
+        int n = 0;
+        w_.for_each([&](const Item& i) { if (i.parent == 1 && i.shape == shape) n += std::max<int>(1, i.quality); });
+        return n;
+    }
+    // A round in the weapon, or a clip for it.
+    bool loaded() const {
+        const Item* gun = w_.get(w_.active_weapon(1));
+        return gun && (CombatControl::rounds(w_, 1) > 0 || carried(dtable::weapon(gun->shape).ammo_type()));
+    }
+    void heal() {
+        if (w_.npc_hp(1) > 60 || !carried(0x351)) return;
+        game_.key(0x32, false, true, 0, 'm');
+        game_.key(0x32, false, false, 0, 0);
+        run(30);
+    }
+    void pick_up() {
+        const Item p = *w_.get(1);
+        std::vector<ObjId> there;
+        w_.for_each([&](const Item& i) {
+            const ShapeInfo* b = w_.shape_info(i.shape);
+            const bool good = (b && b->family >= 10 && b->family <= 12) || i.shape == 0x351 || i.shape == 0x52F || i.shape == 0x530 || (i.shape >= 0x3A2 && i.shape <= 0x3A4);
+            if (i.parent == 0 && good && std::abs(i.x - p.x) < 900 && std::abs(i.y - p.y) < 900 && std::abs(i.z - p.z) < 48) there.push_back(i.id);
+        });
+        // What the bodies and the crates hold, near enough to go and search them.
+        w_.for_each([&](const Item& i) {
+            const Item* body = i.parent > 1 ? w_.get(i.parent) : nullptr;
+            const ShapeInfo* b = w_.shape_info(i.shape);
+            if (body && b && b->family >= 10 && b->family <= 12 && (body->id >= 256 || w_.is_dead(body->id)) && std::abs(body->x - p.x) < 500 && std::abs(body->y - p.y) < 500 && std::abs(body->z - p.z) < 48) there.push_back(i.id);
+        });
+        bool gun = false;
+        for (const ObjId id : there) {
+            if (!tried_.insert(id).second) continue;  // (one he has already lies there still)
+            const std::uint16_t shape = w_.get(id)->shape;
+            gun = gun || (shape != 0x32E && w_.shape_info(shape)->family == 10);
+            if (std::getenv("DUEL_TRACE") && w_.get(id)->shape != 0x32E) std::printf("    takes 0x%03X x%d\n", w_.get(id)->shape, w_.get(id)->quality);
+            add_item_cru(w_, id, false);
+        }
+        if (gun) choose_weapon();
+    }
+    // The hardest hitting of those he has rounds for.
+    void choose_weapon() {
+        const auto strength = [&](const Item* gun) {
+            static constexpr std::uint16_t kOrder[] = {0x32E, 0x32F, 0x332, 0x333, 0x38B, 0x334, 0x38C, 0x38D, 0x386};
+            const auto at = gun ? std::find(std::begin(kOrder), std::end(kOrder), gun->shape) : std::end(kOrder);
+            return at == std::end(kOrder) ? -1 : static_cast<int>(at - std::begin(kOrder));
+        };
+        int best = -1;
+        for (int turn = 0; turn < 16; ++turn) {
+            const Item* gun = w_.get(w_.active_weapon(1));
+            const int s = loaded() ? strength(gun) : -1;
+            best = std::max(best, s);
+            if (turn >= 8 && s == best) break;
+            game_.key(0x11, false, true, 0, 'w');
+            game_.key(0x11, false, false, 0, 0);
+            run(2);
+        }
+        if (std::getenv("DUEL_TRACE") && w_.get(w_.active_weapon(1))) std::printf("    armed with 0x%03X\n", w_.get(w_.active_weapon(1))->shape);
+    }
+
+    Game& game_;
+    World& w_;
+    Duel& duel_;
+    std::set<ObjId> tried_;
+    std::map<ObjId, std::pair<int, int>> spared_;  // how often, and when last
+    int steps_ = 0;
+    int hp_ = 0;
+    ObjId foe_ = 0;
+    bool dead_ = false;
+};
+
 bool walk_expedition(const std::filesystem::path& data, const gen::GameData& game_data, const std::filesystem::path& mod, const gen::GeneratedLevel& generated,
-                     std::uint32_t seed) {
+                     std::uint32_t seed, Duel* duel = nullptr) {
     const gen::Result& level = generated.result;
     // Its own saves folder: the autosaves of several seeds played side by
     // side would meet in the tests' one.
     std::filesystem::create_directories(mod / "SAVEGAME");
     Game game(data, mod / "SAVEGAME", mod);
     game.set_start(generated.map, 0x1E);
-    game.new_game(1);
+    game.new_game(duel ? 2 : 1);
     run_frames(game, 120);
     World& w = game.world();
     int frames = 0;
+    struct Hurt { std::size_t zone; int x, y, z, lost, times; };
+    std::vector<Hurt> hurts;
+    std::size_t zone = 0;
+    std::optional<Duellist> player;
+    if (duel) player.emplace(game, *duel), player->zone(0);
     const auto run = [&](int n) {
+        if (player) {
+            frames += n;
+            player->run(n);
+            return;
+        }
+        // What the scenery alone does to him: mines, blasts, steam, floors.
+        if (const int hp = w.npc_hp(1); hp < 150 && hp > 0 && frames > 0) {
+            const Item me = *w.get(1);
+            if (hurts.empty() || hurts.back().zone != zone || std::abs(hurts.back().x - me.x) + std::abs(hurts.back().y - me.y) > 96) hurts.push_back({zone, me.x, me.y, me.z, 0, 0});
+            hurts.back().lost += 150 - hp, ++hurts.back().times;
+        }
         w.set_npc_word(1, 0x00, 150);
         for (int k = 0; k < 4 && game.screen(); ++k) {
             game.key(0x01, false, true, 0);
@@ -1194,6 +1401,8 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
     for (std::size_t k = 0; k < level.stages.size(); ++k) {
         const auto& st = level.stages[k];
         const Item* p = w.get(1);
+        zone = k;
+        if (player) player->zone(k);
         if (w.current_map() != generated.map || !p || std::abs(p->x - st.in.x) > 32 || std::abs(p->y - st.in.y) > 32) {
             std::fprintf(stderr, "seed %u: zone %zu: the player is at (%d, %d, %d) of map %d, not at its start (%d, %d, %d)\n", seed, k,
                          p ? p->x : 0, p ? p->y : 0, p ? p->z : 0, w.current_map(), st.in.x, st.in.y, st.in.z);
@@ -1235,6 +1444,8 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
             // (The pad takes him as soon as he touches it.)
             if (s + 12 > st.way.size() && taken()) break;
             const gen::Spot& to = st.way[s];
+            if (player && s % 3 == 0) player->fight();
+            if (player && player->dead()) return true;
             p = w.get(1);
             const auto there = [&] { p = w.get(1); return p->x == to.x && p->y == to.y; };
             p = w.get(1);
@@ -1453,6 +1664,14 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
         run(30);
     }
     for (const auto& f : game.machine().faults()) { (void)f; ++bad; }
+    for (const Hurt& h : hurts) {
+        std::string what;
+        w.for_each([&](const Item& i) {
+            const std::string& n = i.shape < game_data.class_names.size() ? game_data.class_names[i.shape] : std::string();
+            if (!i.parent && (n.rfind("FLORMINE", 0) == 0 || n.rfind("STEAM", 0) == 0 || n.rfind("DEATHFL", 0) == 0 || n.rfind("FFFLOOR", 0) == 0 || i.shape == 0x4B1) && std::abs(i.x - h.x) < 200 && std::abs(i.y - h.y) < 200 && std::abs(i.z - h.z) < 60 && what.find(n) == std::string::npos) what += " " + n;
+        });
+        std::printf("  hurt: zone %zu, %d points in %d time(s) at (%d, %d, %d):%s\n", h.zone, h.lost, h.times, h.x, h.y, h.z, what.c_str());
+    }
     std::printf("  walked through: %zu zones, %d frames, %d alarm(s) switched off, %d laser(s), thrown back %d time(s), %d trouble(s)\n", level.stages.size(), frames, alarms, lasers, thrown, bad);
     return bad == 0;
 }
@@ -1681,6 +1900,19 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             }
             for (const auto& t : levels[0].result.objective.targets) if (hidden(t.x - 16, t.y - 16, t.z + 30)) ++machines, std::printf("  behind the black: 0x%03X at (%d, %d, %d)\n", t.shape, t.x, t.y, t.z);
             CHECK(people == 0 && machines == 0);
+        }
+        if (duel_mode) {
+            game_data_names = [&](std::uint16_t s) { return s < game_data.class_names.size() ? game_data.class_names[s] : std::string(); };
+            Duel duel;
+            duel.mission = mission_number;
+            walk_expedition(data, game_data, mod, levels[0], seed, &duel);
+            std::printf("  duel:");
+            for (const Duel::Zone& z : duel.zones) std::printf(" %d killed %d lost %d healed %d s%s;", z.kills, z.lost, z.healed, z.frames / 60, z.deaths ? " DEAD" : "");
+            std::printf(" of %zu zones\n", levels[0].result.stages.size());
+            std::filesystem::remove_all(mod);
+            std::filesystem::remove_all(calm);
+            std::filesystem::remove_all(armed);
+            return;
         }
         CHECK(walk_expedition(data, game_data, calm, levels[0], seed));
         game_data_names = [&](std::uint16_t s) { return s < game_data.class_names.size() ? game_data.class_names[s] : std::string(); };
@@ -3088,6 +3320,7 @@ int main(int argc, char** argv) {
             gen::review_expedition_maps(maps);
         }
         if (std::string(argv[i]) == "--bot" || std::string(argv[i + 1]) == "--bot") bot_mode = true;
+        if (std::string(argv[i]) == "--duel" || std::string(argv[i + 1]) == "--duel") duel_mode = true;
         if (std::string(argv[i]) == "--views") review_views = std::stoi(argv[i + 1]);
         if (std::string(argv[i]) == "--upstairs" || std::string(argv[i + 1]) == "--upstairs") gen::no_limit_upstairs_override = 1;
     }
