@@ -1458,6 +1458,27 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
             p = w.get(1);
             const auto there = [&] { p = w.get(1); return p->x == to.x && p->y == to.y; };
             p = w.get(1);
+            // A lift that he sent off as he came by the first time: called back
+            // before he stands where it comes down.
+            if (std::abs(p->z - to.z) <= 9) {
+                const auto plate = [&]() -> const Item* {
+                    const Item* found = nullptr;
+                    w.for_each([&](const Item& i) { if (i.shape == 0x12F && to.x > i.x - 160 && to.x - 47 <= i.x && to.y > i.y - 160 && to.y - 47 <= i.y) found = &i; });
+                    return found;
+                };
+                if (const Item* lift = plate(); lift && to.z == 8 && lift->z > 16 && !(p->x > lift->x - 160 && p->x - 47 <= lift->x && p->y > lift->y - 160 && p->y - 47 <= lift->y)) {
+                    ObjId call = 0;
+                    const int link = lift->quality & 0xFF;
+                    w.for_each([&](const Item& i) {
+                        const LevelItem as{0, i.x, i.y, i.z, i.shape, i.frame, i.flags, i.quality, i.npc_number, i.map_number};
+                        if ((i.quality & 0xFF) == link && i.shape != 0x4CD && i.shape != 0x4B1 && trigger_target(as) == 0x12F && std::abs(i.z - p->z) < 90 && std::abs(i.x - p->x) < 512 &&
+                            std::abs(i.y - p->y) < 512) call = i.id;
+                    });
+                    if (call) use_item(w, call);
+                    for (int f = 0; call && f < 60 && plate() && plate()->z > 1; ++f) run(10);
+                    p = w.get(1);
+                }
+            }
             if (s > 0 && std::abs(p->x - to.x) + std::abs(p->y - to.y) > 64 && std::getenv("WALK_TRACE")) {
                 const gen::Spot& before = st.way[s - 1];
                 std::fprintf(stderr, "  taken away at step %zu: from (%d, %d, %d) to (%d, %d, %d)\n", s, before.x, before.y, before.z, p->x, p->y, p->z);
@@ -1576,6 +1597,10 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
                 if (dark() && ++in_dark > 3) {
                     p = w.get(1);
                     std::fprintf(stderr, "seed %u: zone %zu: in the dark at step %zu, (%d, %d, %d)\n", seed, k, s, p->x, p->y, p->z);
+                    w.for_each([&](const Item& i) {
+                        if (std::abs(i.x - p->x) > 420 || std::abs(i.y - p->y) > 420 || (i.shape != 0x21A && i.shape != 0x003 && i.shape != 0x00F && i.shape != 0x4B1 && !(i.shape == 0x011 && (i.quality & 0xFF) == 1))) return;
+                        std::fprintf(stderr, "      0x%03X q%X n%u m%X fl%X (%d,%d,%d)\n", i.shape, i.quality, i.npc_number, i.map_number, i.flags, i.x, i.y, i.z);
+                    });
                     CHECK(!"the dark over a room goes when he comes in");
                     ++trouble;
                 }

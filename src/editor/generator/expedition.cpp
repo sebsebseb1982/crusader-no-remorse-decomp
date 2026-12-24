@@ -1039,6 +1039,37 @@ void Builder::hide_rooms(Stage& s) {
             if (o == -1 || room[k] == -2) o = room[k];
         }
     }
+    // The floor that nobody walks, cut off by walls: between a wall and a
+    // slanting one, under the roof of a block.
+    std::vector<int> pocket(ground.size(), -1);
+    std::vector<std::vector<std::pair<int, int>>> pockets;
+    for (int r0_ = 0; r0_ < h; ++r0_) {
+        for (int c0_ = 0; c0_ < w; ++c0_) {
+            if ((ground[cell(c0_, r0_)] & 3) != 1 || whose[cell(c0_, r0_)] != -1 || pocket[cell(c0_, r0_)] != -1) continue;
+            const int id = static_cast<int>(pockets.size());
+            std::vector<std::pair<int, int>> in{{c0_, r0_}};
+            pocket[cell(c0_, r0_)] = id;
+            bool shut = true;
+            for (std::size_t q = 0; q < in.size(); ++q) {
+                for (const auto& [dc, dr] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                    const int c = in[q].first + dc, r = in[q].second + dr;
+                    if (c < 0 || r < 0 || c >= w || r >= h || (ground[cell(c, r)] & 3) != 1 || pocket[cell(c, r)] == id) continue;
+                    if (whose[cell(c, r)] != -1) shut = false;
+                    else pocket[cell(c, r)] = id, in.push_back({c, r});
+                }
+            }
+            if (!shut || in.size() > 1024) in.clear();
+            pockets.push_back(std::move(in));
+        }
+    }
+    // The roofs (floors nobody walks) as high as the tiles, that would show.
+    std::set<std::pair<int, int>> roofs;
+    for (const LevelItem& i : s.district.items) {
+        if (i.shape >= data.shapes.size() || is_cover(i.shape) || i.z < 88) continue;
+        const ShapeInfo& b = data.shapes[i.shape];
+        if (b.footpad_z != 0 || b.footpad_x < 2 || b.footpad_y < 2 || b.is(ShapeInfo::kEditor)) continue;
+        for (int q = 0; q < b.footpad_x * b.footpad_y; ++q) roofs.insert({(i.x >> 4) - c0 - q % b.footpad_x, (i.y >> 4) - r0 - q / b.footpad_x});
+    }
     for (std::size_t id = 0; id < rooms.size(); ++id) {
         const Dark& d = rooms[id];
         if (d.start || d.lift || d.doors.empty() || d.spots.size() < 60) continue;
@@ -1064,6 +1095,14 @@ void Builder::hide_rooms(Stage& s) {
         }
         // (Not one that opens on another over a railing, nor a hall.)
         if (!alone || cells.size() > 8 * 1024 || cells.size() < 64 || !rng.chance(75)) continue;
+        // The pockets beside it are as dark.
+        for (std::size_t q = 0; q < cells.size(); ++q) {
+            for (int n = 0; n < 49; ++n) {
+                const int c = cells[q].first + n % 7 - 3, r = cells[q].second + n / 7 - 3;
+                if (c < 0 || r < 0 || c >= w || r >= h || area[cell(c, r)] || pocket[cell(c, r)] < 0) continue;
+                for (const auto& [pc, pr] : pockets[static_cast<std::size_t>(pocket[cell(c, r)])]) if (!area[cell(pc, pr)]) area[cell(pc, pr)] = 1, cells.push_back({pc, pr});
+            }
+        }
         // What a tile may lie on: the floor, the posts and partitions in it, and
         // the walls round it that are no other place's (their lit tops would
         // draw the room's outline in the dark).
@@ -1080,16 +1119,20 @@ void Builder::hide_rooms(Stage& s) {
                     return false;
                 };
                 bool may = area[cell(c, r)] || !ground[cell(c, r)];
+                // (Over the void, it hides what lies 12 cells behind.)
+                if (!ground[cell(c, r)] && c >= 12 && r >= 12 && (ground[cell(c - 12, r - 12)] & 3) == 1 && !area[cell(c - 12, r - 12)]) may = false;
                 if (!may && (ground[cell(c, r)] & 2)) {
-                    may = (side(1, 0) && side(-1, 0)) || (side(0, 1) && side(0, -1));
-                    bool by = false, other = false;
-                    for (int q = 0; q < 49 && !may; ++q) {
-                        const int cc = c + q % 7 - 3, rr = r + q / 7 - 3;
+                    // (Two rooms often have a wall each, side by side: the
+                    // nearer place is the one it belongs to.)
+                    int by = 4, other = 4;
+                    for (int q = 0; q < 49; ++q) {
+                        const int cc = c + q % 7 - 3, rr = r + q / 7 - 3, far = std::max(std::abs(q % 7 - 3), std::abs(q / 7 - 3));
                         if (cc < 0 || rr < 0 || cc >= w || rr >= h) continue;
-                        by = by || area[cell(cc, rr)];
-                        other = other || whose[cell(cc, rr)] == -2 || (!area[cell(cc, rr)] && (ground[cell(cc, rr)] & 3) == 1);
+                        if (area[cell(cc, rr)]) by = std::min(by, far);
+                        else if (whose[cell(cc, rr)] == -2 || (ground[cell(cc, rr)] & 3) == 1) other = std::min(other, far);
                     }
-                    if (!may && by && !other) may = true, tops.push_back({c, r});
+                    may = other > 1 && ((side(1, 0) && side(-1, 0)) || (side(0, 1) && side(0, -1)));
+                    if (!may && by < other) may = true, tops.push_back({c, r});
                 }
                 sum(c + 1, r + 1) = sum(c, r + 1) + sum(c + 1, r) - sum(c, r) + !may;
             }
@@ -1102,16 +1145,31 @@ void Builder::hide_rooms(Stage& s) {
         std::sort(cells.begin(), cells.end(), [](const auto& a, const auto& b) { return std::tie(a.second, a.first) < std::tie(b.second, b.first); });
         std::size_t bare = 0;
         const std::size_t floors = cells.size();
+        // Floor that ends on the void, without a wall before it, is hidden by
+        // tiles as far past its edge.
+        for (std::size_t n = 0; n < floors; ++n) {
+            const auto [c, r] = cells[n];
+            bool behind = c + 12 >= w || r + 12 >= h || ground[cell(c + 12, r + 12)];
+            for (int q = 1; q < 12 && !behind; ++q) behind = (ground[cell(c + q, r + q)] & 2) != 0;
+            if (!behind) tops.push_back({c + 12, r + 12});
+        }
         cells.insert(cells.end(), tops.begin(), tops.end());
+        std::vector<std::uint8_t> want(ground.size());
+        for (const auto& [c, r] : cells) want[cell(c, r)] = 1;
         for (std::size_t n = 0; n < cells.size(); ++n) {
             const auto [c, r] = cells[n];
             if (dark[cell(c, r)]) continue;
             int tc = -1, tr = -1, size = 0;
+            // The one that hides the most (they go one a frame: the fewer the
+            // better), the large before the small.
+            int most = 0;
             for (int side : {16, 8}) {
-                for (int q = 0; q < 2 * side - 1 && !size; ++q) {
-                    for (int dr = std::max(0, q - side + 1); dr <= std::min(q, side - 1) && !size; ++dr) {
-                        if (fits(c - (q - dr), r - dr, side)) tc = c - (q - dr), tr = r - dr, size = side;
-                    }
+                for (int q = 0; q < side * side && most < side * side; ++q) {
+                    const int fc = c - q % side, fr = r - q / side;
+                    if (!fits(fc, fr, side)) continue;
+                    int fresh = 0;
+                    for (int a = 0; a < side * side; ++a) fresh += want[cell(fc + a % side, fr + a / side)] && !dark[cell(fc + a % side, fr + a / side)];
+                    if (fresh > most) most = fresh, tc = fc, tr = fr, size = side;
                 }
                 if (size) break;
             }
@@ -1122,7 +1180,17 @@ void Builder::hide_rooms(Stage& s) {
             for (int q = 0; q < size * size; ++q) dark[cell(tc + q % size, tr + q / size)] = 1;
             tiles.push_back(item(size == 16 ? 0x21A : 0x003, 0, (c0 + tc + size) * 16 - 1, (r0 + tr + size) * 16 - 1, low / 8 * 8 + 96));
         }
-        if (bare * 50 > floors || tiles.size() > 80) continue;
+        for (std::size_t n = 0, laid = tiles.size(); n < laid; ++n) {
+            // (Higher, a tile hides a cell further: not the top of a lit wall.)
+            const int side = tiles[n].shape == 0x21A ? 16 : 8;
+            for (int part = 0; part < (side == 16 ? 4 : 1); ++part) {
+                const int c = (tiles[n].x >> 4) - c0 - part % 2 * 8, r = (tiles[n].y >> 4) - r0 - part / 2 * 8;
+                bool roof = false;
+                for (int q = 0; q < 64 && !roof; ++q) roof = roofs.count({c - q % 8, r - q / 8}) != 0;
+                if (roof && fits(c - 8, r - 8, 8)) tiles.push_back(item(0x003, 0, (c0 + c) * 16 + 15, (r0 + r) * 16 + 15, tiles[n].z + 8));
+            }
+        }
+        if (bare * 50 > floors || tiles.size() > 64) continue;
         // (All within a TRIGGER's reach of each door.)
         if (std::any_of(d.doors.begin(), d.doors.end(), [&](int b) {
                 const auto& door = s.nav->barriers()[static_cast<std::size_t>(b)];
