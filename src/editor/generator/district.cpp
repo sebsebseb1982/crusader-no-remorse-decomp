@@ -189,6 +189,8 @@ DistrictNav::DistrictNav(const GameData& data, const std::vector<LevelItem>& ite
         o.stand = s.is(ShapeInfo::kSolid) && !hurts && !starts(n, "ROLL") && !starts(n, "CONV");
         o.block = true;
         if (i.shape == 0x003 || i.shape == 0x00F || i.shape == 0x21A || data.black_floors.count({i.shape, i.frame})) o.stand = false;
+        // The tops of walls, of columns and tall machines are no floors.
+        if (s.footpad_z >= 8) o.stand = false;
         if (hurts) o.z1 = std::max<std::int16_t>(o.z1, static_cast<std::int16_t>(i.z + 2)), o.z0 = static_cast<std::int16_t>(i.z + 1);
         each_cell(x0, y0, x1, y1, [&](std::size_t c) { solids_[c].push_back(o); });
         if (i.shape != kShapeLiftPlate) continue;

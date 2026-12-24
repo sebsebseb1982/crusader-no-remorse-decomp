@@ -103,8 +103,8 @@ The rooms were the designers', but not what makes them a level: the corridors, t
 
 1. **Pick**: a map (`kMaps`, weighted by what each has to give), a district, a zone of it with 3 enemies or more. One too large is **carved**: from a place, door after door, until there is enough; the doors around stay shut, so another seed walks another part of the building.
 2. **Ways in and out**: the designers' own pads when there are some, else a pad like the map's own; the other pads go, so that a pad in sight leads somewhere.
-3. **Doors**: each keeps its reader, panel or switch when the player can come to it (and the card is laid in the part he reaches first, when the map's is not there). A door that nothing opens any more becomes automatic. Now and then a card reader is added by an automatic door.
-4. **Scrub**: only what is seen from where the player walks stays; the scripts of the mission, the black covers and what could shut the way later go.
+3. **Doors**: each keeps its reader, panel or switch when the player can come to it (and the card is laid in the part he reaches first, when the map's is not there). A door that nothing opens any more becomes automatic. Now and then a card reader is added by an automatic door. An energy wall whose switch stayed behind gets another (`add_switch`), on a wall that faces the camera, somewhere the player can come before it. A zone where nothing is to be used gets a card reader at one of its doors, or an energy wall across a narrow passage with its switch (`add_lock`, `add_wall`): in seeds 1 to 200 the zones without anything to use went from 53 to 31 in 100.
+4. **Scrub**: only what is seen from where the player walks stays; the scripts of the mission, the black covers and what could shut the way later go. Version 38, from the review of the pictures (`--review`): a wall stays when the room runs along a third of it (one that only touches it with its end drew a lit bar in the dark), a black wall also when it hides the back of a wall that stays; things and furniture stay on this side of the walls only, with a floor of their storey under them, or on a piece of furniture that stays; upstairs, no black wall nor post of a storey that is not there; past the floor's edge, what does not hold to the ground piece by piece goes. The tops of walls and of tall machines are no floor (a way went over them).
 5. **People** (`thin_out`): see below.
 6. **Order**: the least defended zone first. Supplies lie off the way.
 
@@ -125,7 +125,7 @@ By the pad out lie what the player would have bought between two missions: a wea
 ```sh
 generator_data_tests data FIRST N --expedition              # walked and fought in, seed by seed
 generator_data_tests data SEED 1 --expedition --review DIR  # views along the way of each zone
-generator_data_tests data --districts MAP                   # the districts and zones of a map
+generator_data_tests data 1 1 --districts MAP                   # the districts and zones of a map
 mapview data MAP --atlas out.png                            # a whole map in one picture
 ```
 

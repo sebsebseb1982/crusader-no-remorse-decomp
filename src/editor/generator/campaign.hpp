@@ -15,12 +15,15 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace crusader::editor::gen {
+
+struct ZoneCache;  // expedition.cpp
 
 // The original data the generator learns from (never the mod's files).
 struct GameData {
@@ -51,6 +54,9 @@ struct GameData {
     // Flat pieces drawn black (the void between two rooms): the engine lets
     // the player stand on them, a level must not lead him there.
     std::set<std::pair<std::uint16_t, std::uint8_t>> black_floors;
+    // The zones of the original maps already looked at (they depend on these
+    // data only): one thread at a time.
+    mutable std::shared_ptr<ZoneCache> zones;
     bool is_black_loose(std::uint16_t shape, std::uint8_t frame) const { return black_loose.count({shape, frame}) != 0; }
     static GameData load(const std::filesystem::path& data);
 };

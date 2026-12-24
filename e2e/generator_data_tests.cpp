@@ -37,6 +37,7 @@
 #include "test_saves.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -1269,6 +1270,10 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
                 run(60);
                 if (std::getenv("WALK_TRACE")) {
                     std::printf("  zone %zu step %zu: used 0x%03X at (%d, %d, %d), id %u, cards %08X, alert %d\n", k, s, u.shape, u.item.x, u.item.y, u.item.z, id, w.state.keycards, w.state.alert_active);
+                    // What bears its link now.
+                    const Item* it = id ? w.get(id) : nullptr;
+                    const int link = it ? it->quality & 0xFF : 0;
+                    if (link) w.for_each([&](const Item& i) { if ((i.quality & 0xFF) == link && !i.parent && std::abs(i.x - p->x) < 3300 && std::abs(i.y - p->y) < 3300) std::printf("     now 0x%03X:%u q%X m%X fl%X (%d,%d,%d)\n", i.shape, i.frame, i.quality, i.map_number, i.flags, i.x, i.y, i.z); });
                     for (const LevelItem& i : level.level.items) if (i.x == u.item.x && i.y == u.item.y) std::printf("     level 0x%03X:%u q%X n%u m%X f%X\n", i.shape, i.frame, i.quality, i.npc_number, i.map_number, i.flags);
                 }
             }
@@ -1481,7 +1486,9 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             std::filesystem::remove_all(fresh);
             Project again(data, fresh);
             std::string error;
+            const auto t0 = std::chrono::steady_clock::now();
             const auto twice = gen::generate_mission_levels(again, game_data, seed, source_of(seed), error);
+            std::printf("  drawn in %lld ms\n", static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
             bool same = twice.size() == 1 && twice[0].result.level.items.size() == level.level.items.size();
             for (std::size_t k = 0; same && k < level.level.items.size(); ++k) {
                 const LevelItem &a = level.level.items[k], &b = twice[0].result.level.items[k];

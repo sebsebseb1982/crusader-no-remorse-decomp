@@ -10,13 +10,26 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <tuple>
 
 namespace crusader::editor::gen {
+
+// The islands of a map, as the generator takes them, and the zones of each.
+struct ZoneCache {
+    struct Island {
+        District district;
+        bool walked = false;
+        std::vector<DistrictNav::Reach> zones;  // those with enemies in them
+    };
+    std::map<int, std::vector<Island>> maps;
+};
 
 namespace {
 
 constexpr std::uint16_t kPad = 0x1DB, kCab = 0x21E, kCard = 0x111, kEgg = 0x194;
 constexpr std::uint16_t kReaderNS = 0x31D, kReaderEW = 0x31E;
+constexpr std::uint16_t kSwitchNS = 0x2A3, kSwitchEW = 0x061;  // 2 x 1 x 4, 1 x 2 x 4 cells
+constexpr std::uint16_t kEwallNS = 0x32A, kEwallEW = 0x329;    // 6 x 0, 0 x 6 cells
 constexpr std::uint16_t kMedikit = 0x351, kClip = 0x33D, kBattery = 0x3A2;
 constexpr std::int32_t kApart = 3264;   // between zones: past TRIGGER's reach (3,200), links never meet
 constexpr std::int32_t kMargin = 1024;  // what is seen past a zone's edge goes with it
@@ -101,7 +114,7 @@ struct Stage {
     double squares = 0;
     int threats = 0, npcs = 0, workers = 0, called = 0, storeys = 1;
     std::map<std::uint16_t, double> look;
-    int converted = 0, removed = 0, cards = 0, native = 0, locked = 0;
+    int converted = 0, removed = 0, cards = 0, native = 0, locked = 0, switches = 0;
     std::set<std::uint32_t> sealed;          // doors that stay shut: the zone's bounds in its building
     std::vector<NavSpot> route;              // from in to out, by what it needs
     std::vector<std::pair<std::size_t, std::size_t>> uses;  // (place in route, item in the district's items)
@@ -125,6 +138,9 @@ private:
     int fighters(const Stage& s, const DistrictNav::Reach& zone, int most) const;
     bool open_ways(Stage& s);
     bool plan_route(Stage& s) const;
+    bool add_lock(Stage& s);
+    bool add_switch(Stage& s, const std::vector<std::size_t>& walls);
+    bool add_wall(Stage& s);
     void scrub(Stage& s);
     void thin_out(Stage& s, int cap, int rank);
     bool pick(std::vector<Stage>& stages, int wanted);
@@ -281,7 +297,7 @@ bool Builder::choose(Stage& s, const DistrictNav::Reach& zone) {
         if (const int id = s.walk.find(at); id >= 0 && s.walk.steps[static_cast<std::size_t>(id)] >= least * 3 / 4) pads.push_back(id);
     }
     if (!pads.empty()) end = pads[static_cast<std::size_t>(rng.below(static_cast<int>(pads.size())))];
-    if (s.walk.steps[static_cast<std::size_t>(end)] < 70) return false;
+    if (s.walk.steps[static_cast<std::size_t>(end)] < 160) return false;
     s.in = in;
     s.out = s.walk.spots[static_cast<std::size_t>(end)];
     // The pads: the designers' own where there is one, else one like theirs,
@@ -417,6 +433,14 @@ bool Builder::open_ways(Stage& s) {
         if (done) continue;
         const LevelItem door = items[b.item];
         if (b.wall) {
+            // Its switch stayed behind: another one, on a wall he can reach.
+            if (s.switches < 2 && s.walk.squares() >= 2) {
+                std::vector<std::size_t> walls;
+                for (const auto& o : barriers) {
+                    if (o.wall && std::abs(o.z - b.z) <= 8 && o.x0 <= b.x1 + 16 && o.x1 >= b.x0 - 16 && o.y0 <= b.y1 + 16 && o.y1 >= b.y0 - 16) walls.push_back(o.item);
+                }
+                if (seen.insert(door.uid).second && rng.chance(75) && add_switch(s, walls)) continue;
+            }
             items.erase(items.begin() + static_cast<std::ptrdiff_t>(b.item));
             ++s.removed;
             continue;
@@ -440,6 +464,162 @@ bool Builder::open_ways(Stage& s) {
         ++s.converted;
     }
     return false;
+}
+
+// The switch of energy walls that lost theirs, or of new ones: on a wall
+// that faces the camera, where the player can come before he crosses them.
+bool Builder::add_switch(Stage& s, const std::vector<std::size_t>& walls) {
+    std::vector<LevelItem>& items = s.district.items;
+    const LevelItem wall = items[walls.front()];
+    for (std::size_t w : walls) if (items[w].shape != wall.shape) return false;
+    const int link = free_link(items, 200, 33);
+    if (!link) return false;
+    struct Place {
+        std::int64_t score;
+        bool along_x;
+        std::int32_t x, y, z;
+    };
+    std::vector<Place> list;
+    for (int id : places(s, 24)) {
+        const NavSpot& at = s.walk.spots[static_cast<std::size_t>(id)];
+        const std::int32_t mx = at.x - 23, my = at.y - 23, z = at.z + 40;
+        if (std::abs(mx - wall.x) > 2800 || std::abs(my - wall.y) > 2800) continue;
+        // Not next to what it cuts, nor in the first steps.
+        if (dist2(mx, my, wall.x, wall.y) < 256 * 256 || !s.nav->in_view(at)) continue;
+        for (const bool along_x : {true, false}) {
+            // The wall behind it, the first solid towards the north or the west.
+            const std::int32_t x = along_x ? (mx / 16) * 16 + 15 : 0, y = along_x ? 0 : (my / 16) * 16 + 15;
+            std::int32_t face = (along_x ? my : mx) / 16 * 16 + 15;
+            int far = 0;
+            while (far < 7 && !s.nav->solid_at(along_x ? x : face, along_x ? face : y, z)) face -= 16, ++far;
+            if (far == 7) continue;
+            bool fits = true;
+            for (std::int32_t a : {0, -16}) {
+                for (std::int32_t h : {-32, -16, 0, 16, 31, 40}) fits = fits && s.nav->solid_at(along_x ? x + a : face, along_x ? face : y + a, z + h);
+                for (std::int32_t d : {16, 32, 48, 64}) {
+                    for (std::int32_t h : {-28, 0, 16, 31}) fits = fits && !s.nav->solid_at(along_x ? x + a : face + d, along_x ? face + d : y + a, z + h);
+                }
+            }
+            if (!fits) continue;
+            const Place p{static_cast<std::int64_t>(s.walk.steps[static_cast<std::size_t>(id)]) + rng.below(60), along_x, along_x ? x : face + 16, along_x ? face + 16 : y, z};
+            // Nothing hangs there yet, nor a door opens there.
+            const auto clash = [&](const LevelItem& i) {
+                if (i.shape >= data.shapes.size() || std::abs(i.x - p.x) > 320 || std::abs(i.y - p.y) > 320) return false;
+                const ShapeInfo& b = data.shapes[i.shape];
+                if (b.is(ShapeInfo::kEditor)) return false;
+                const bool door = cls(i.shape).find("DOOR") != std::string::npos;
+                const std::int32_t w = std::max<int>(1, b.footpad_x) * 16, d = std::max<int>(1, b.footpad_y) * 16, g = door ? 112 : 0;
+                // (The wall itself lies behind; the floor below.)
+                return i.x - w - g < p.x && i.x + g > p.x - (along_x ? 32 : 16) && i.y - d - g < p.y && i.y + g > p.y - (along_x ? 16 : 32) &&
+                       i.z < p.z + 32 && i.z + std::max<int>(b.footpad_z * 8, 24) > p.z;
+            };
+            if (std::none_of(items.begin(), items.end(), clash)) list.push_back(p);
+        }
+    }
+    std::sort(list.begin(), list.end(), [](const Place& a, const Place& b) { return a.score != b.score ? a.score > b.score : a.x != b.x ? a.x < b.x : a.y < b.y; });
+    // One of the farther half: he goes and looks for it.
+    for (int tries = 0; tries < 4 && !list.empty(); ++tries) {
+        const auto k = static_cast<std::size_t>(rng.below(std::max<int>(1, static_cast<int>(list.size()) / 2)));
+        const Place p = list[k];
+        list.erase(list.begin() + static_cast<std::ptrdiff_t>(k));
+        LevelItem user = item(p.along_x ? kSwitchNS : kSwitchEW, 0, p.x, p.y, p.z);
+        set_trigger_target(user, wall.shape);
+        user.map_number = static_cast<std::uint8_t>(user.map_number | 7);
+        user.quality = static_cast<std::uint16_t>(1 << 8 | link);
+        items.push_back(user);
+        const DistrictNav nav(data, items);
+        if (nav.touches(s.walk, items.size() - 1)) {
+            for (std::size_t w : walls) items[w].quality = static_cast<std::uint16_t>((items[w].quality & 0xFF00) | link);
+            ++s.switches;
+            return true;
+        }
+        items.pop_back();
+    }
+    return false;
+}
+
+// An energy wall across a narrow passage of the way, that the designers left
+// open: where walls stand at both its ends, one, two or three wide.
+bool Builder::add_wall(Stage& s) {
+    struct Gap {
+        std::int32_t x, y, z;  // its far end
+        int cells;
+        bool along_x;
+    };
+    std::vector<Gap> gaps;
+    std::set<std::tuple<std::int32_t, std::int32_t, bool>> met;
+    for (std::size_t k = s.route.size() / 4; k < s.route.size() * 9 / 10; ++k) {
+        const NavSpot& at = s.route[k];
+        if (!s.nav->across(at).empty()) continue;
+        const std::int32_t mx = (at.x - 23) / 16 * 16 + 15, my = (at.y - 23) / 16 * 16 + 15;
+        for (const bool along_x : {true, false}) {
+            const auto solid = [&](std::int32_t a, std::int32_t h) { return s.nav->solid_at(along_x ? a : mx, along_x ? my : a, at.z + h); };
+            const std::int32_t mid = along_x ? mx : my;
+            std::int32_t lo = mid, hi = mid;
+            while (mid - lo < 288 && !solid(lo - 16, 40)) lo -= 16;
+            while (hi - mid < 288 && !solid(hi + 16, 40)) hi += 16;
+            const int cells = (hi - lo) / 16 + 1;
+            if (cells != 6 && cells != 12 && cells != 18) continue;
+            bool fits = true;
+            for (std::int32_t h : {8, 24, 40, 56, 72, 84}) {
+                fits = fits && solid(lo - 16, h) && solid(hi + 16, h);
+                for (std::int32_t a = lo; a <= hi && fits; a += 16) fits = !solid(a, h);
+            }
+            if (!fits || !met.insert({along_x ? hi : mx, along_x ? my : hi, along_x}).second) continue;
+            gaps.push_back({along_x ? hi : mx, along_x ? my : hi, at.z, cells, along_x});
+        }
+    }
+    const std::vector<LevelItem> before = s.district.items;
+    const int locked = s.locked, cards = s.cards, converted = s.converted, removed = s.removed, switches = s.switches;
+    for (int tries = 0; tries < 8 && !gaps.empty(); ++tries) {
+        const auto k = static_cast<std::size_t>(rng.below(static_cast<int>(gaps.size())));
+        const Gap g = gaps[k];
+        gaps.erase(gaps.begin() + static_cast<std::ptrdiff_t>(k));
+        std::vector<LevelItem>& items = s.district.items;
+        std::vector<std::size_t> walls;
+        for (int c = 0; c < g.cells; c += 6) {
+            items.push_back(item(g.along_x ? kEwallNS : kEwallEW, 0, g.x - (g.along_x ? c * 16 : 0), g.y - (g.along_x ? 0 : c * 16), g.z));
+            walls.push_back(items.size() - 1);
+        }
+        s.nav = std::make_unique<DistrictNav>(data, items);
+        s.walk = s.nav->reach(s.in);
+        // It must bar the way: no other goes round it.
+        if (s.walk.find(s.out) < 0 && s.walk.squares() >= 2 && add_switch(s, walls) && open_ways(s) && !s.uses.empty()) return true;
+        items = before;
+        s.locked = locked, s.cards = cards, s.converted = converted, s.removed = removed, s.switches = switches;
+        if (!open_ways(s)) return false;
+    }
+    return true;
+}
+
+// A zone whose doors all open by themselves is a walk: one of those on the
+// way gets a card reader, and its card lies somewhere before it; or an energy
+// wall bars a passage.
+bool Builder::add_lock(Stage& s) {
+    const bool wall_first = rng.chance(40);
+    if (wall_first && (!add_wall(s) || !s.uses.empty())) return !s.uses.empty();
+    std::vector<int> doors;
+    const auto& barriers = s.nav->barriers();
+    for (std::size_t k = 0; k < s.route.size(); ++k) {
+        // (Not at the first steps: the card needs somewhere to lie.)
+        if (k * 6 < s.route.size()) continue;
+        for (int b : s.nav->across(s.route[k])) {
+            const auto& door = barriers[static_cast<std::size_t>(b)];
+            if (!door.wall && std::find(doors.begin(), doors.end(), b) == doors.end()) doors.push_back(b);
+        }
+    }
+    const std::vector<LevelItem> items = s.district.items;
+    const int locked = s.locked, cards = s.cards, converted = s.converted, removed = s.removed, switches = s.switches;
+    for (int tries = 0; tries < 5 && !doors.empty(); ++tries) {
+        const auto k = static_cast<std::size_t>(rng.below(static_cast<int>(doors.size())));
+        const int door = doors[k];
+        doors.erase(doors.begin() + static_cast<std::ptrdiff_t>(k));
+        if (lock(s, door) && open_ways(s) && !s.uses.empty()) return true;
+        s.district.items = items;
+        s.locked = locked, s.cards = cards, s.converted = converted, s.removed = removed, s.switches = switches;
+        if (!open_ways(s)) return false;
+    }
+    return wall_first || add_wall(s);
 }
 
 // The way from the start to the exit, step by step: first to what opens the
@@ -541,6 +721,7 @@ void Builder::scrub(Stage& s) {
     constexpr int kPad16 = 80;
     const int c0 = s.x0 / 16 - kPad16, r0 = s.y0 / 16 - kPad16, w = (s.x1 - s.x0) / 16 + 2 * kPad16, h = (s.y1 - s.y0) / 16 + 2 * kPad16;
     std::vector<std::uint8_t> ground(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));  // 1 floor, 2 wall, 4 seen
+    std::vector<std::uint32_t> levels(ground.size());  // the heights of its floors, by 8 units
     const auto cells = [&](const LevelItem& i, int grow, auto&& f) {
         const ShapeInfo& b = data.shapes[i.shape];
         const bool m = i.flags & kFlagMirrored;
@@ -554,6 +735,10 @@ void Builder::scrub(Stage& s) {
         const ShapeInfo& b = data.shapes[i.shape];
         if (!b.is(ShapeInfo::kSolid) || is_cover(i.shape) || data.black_floors.count({i.shape, i.frame})) continue;
         if (b.footpad_z == 0 && b.footpad_x >= 4 && b.footpad_y >= 4) cells(i, 0, [](std::uint8_t& c) { c |= 1; });
+        if (b.footpad_x >= 4 && b.footpad_y >= 4) {
+            const int top = std::clamp((i.z + b.footpad_z * 8) / 8, 0, 31);
+            cells(i, 0, [&](std::uint8_t& c) { levels[static_cast<std::size_t>(&c - ground.data())] |= 1u << top; });
+        }
         const std::string& n = cls(i.shape);
         if (b.footpad_z >= 8 && (b.is(ShapeInfo::kFixed) || n.find("DOOR") != std::string::npos) && (b.footpad_x <= 2 || b.footpad_y <= 2)) cells(i, 0, [](std::uint8_t& c) { c |= 2; });
     }
@@ -564,6 +749,7 @@ void Builder::scrub(Stage& s) {
             const int cc = at.x / 16 - c0 - c % 3, rr = at.y / 16 - r0 - c / 3;
             std::uint8_t& g = ground[static_cast<std::size_t>(rr * w + cc)];
             if (!(g & 4)) g |= 4, queue.push_back({cc, rr});
+            levels[static_cast<std::size_t>(rr * w + cc)] |= 1u << std::clamp(at.z / 8, 0, 31);
         }
     }
     for (std::size_t q = 0; q < queue.size(); ++q) {
@@ -578,6 +764,41 @@ void Builder::scrub(Stage& s) {
         bool yes = false;
         cells(i, grow, [&](std::uint8_t& c) { yes = yes || (c & 4); });
         return yes;
+    };
+    // Walls: a long piece that only its end brings to the room runs on in the
+    // dark, its lit top a bar in the void; unless the player walks along it.
+    std::set<std::pair<int, int>> walked;
+    for (const auto& [key, id] : s.walk.index) {
+        const NavSpot& at = s.walk.spots[static_cast<std::size_t>(id)];
+        for (int c = 0; c < 9; ++c) walked.insert({at.x / 16 - c0 - c % 3, at.y / 16 - r0 - c / 3});
+    }
+    const auto is_wall = [&](const LevelItem& i) {
+        const ShapeInfo& b = data.shapes[i.shape];
+        return b.is(ShapeInfo::kFixed) && b.footpad_z > 0 && std::min(b.footpad_x, b.footpad_y) <= 2;
+    };
+    const auto wall_in_sight = [&](const LevelItem& i) {
+        const ShapeInfo& b = data.shapes[i.shape];
+        const bool m = i.flags & kFlagMirrored;
+        const int fx = std::max<int>(1, m ? b.footpad_y : b.footpad_x), fy = std::max<int>(1, m ? b.footpad_x : b.footpad_y);
+        const int length = std::max(fx, fy);
+        if (length < 4) return in_sight(i, 2);
+        int lit = 0, along = 0;
+        for (int k = 0; k < length; ++k) {
+            bool yes = false, by = false;
+            for (int d = -2; d < std::min(fx, fy) + 2; ++d) {
+                const int c = i.x / 16 - c0 - (fx >= fy ? k : d), r = i.y / 16 - r0 - (fx >= fy ? d : k);
+                if (c < 0 || r < 0 || c >= w || r >= h) continue;
+                yes = yes || (ground[static_cast<std::size_t>(r * w + c)] & 4);
+                by = by || walked.count({c, r});
+            }
+            lit += yes, along += by;
+        }
+        return along > 2 || lit * 10 >= length * 3;
+    };
+    const auto is_black = [&](const LevelItem& i) {
+        const auto b = data.black_frames.find(i.shape);
+        return i.shape == 0x003 || i.shape == 0x00F || data.black_wall_frames.count({i.shape, i.frame}) || data.black_floors.count({i.shape, i.frame}) ||
+               (b != data.black_frames.end() && b->second == i.frame);
     };
     const auto floor_in_sight = [&](const LevelItem& i) {
         int seen_cells = 0;
@@ -616,7 +837,68 @@ void Builder::scrub(Stage& s) {
         }
         return false;
     };
-    std::vector<LevelItem> kept;
+    // A black wall right before a wall that is kept: it hides its back.
+    std::vector<bool> lit(ground.size());
+    for (const LevelItem& i : s.district.items) {
+        if (i.shape >= data.shapes.size() || !is_wall(i) || is_black(i) || data.shapes[i.shape].footpad_z < 8 || !wall_in_sight(i)) continue;
+        cells(i, 0, [&](std::uint8_t& c) { lit[static_cast<std::size_t>(&c - ground.data())] = true; });
+    }
+    const auto masks = [&](const LevelItem& i) {
+        const ShapeInfo& b = data.shapes[i.shape];
+        int n = 0;
+        cells(i, 2, [&](std::uint8_t& c) { n += lit[static_cast<std::size_t>(&c - ground.data())]; });
+        return n * 2 >= std::max(b.footpad_x, b.footpad_y);
+    };
+    // Upstairs: the black walls and lone posts of a storey that is not there
+    // would stand over the walls of this one.
+    std::int32_t low = kMapSize;
+    for (const NavSpot& at : s.walk.spots) low = std::min(low, at.z);
+    const auto storey_there = [&](const LevelItem& i) {
+        bool yes = false;
+        cells(i, 3, [&](std::uint8_t& c) {
+            if (!(c & 4)) return;
+            for (int l = std::max(0, i.z / 8 - 3); l <= std::min(31, i.z / 8 + 3); ++l) yes = yes || (levels[static_cast<std::size_t>(&c - ground.data())] >> l & 1);
+        });
+        return yes;
+    };
+    std::vector<bool> upper(ground.size());  // the lit walls upstairs
+    std::vector<std::uint32_t> tops(ground.size());  // the tops of all walls, by 8 units
+    for (const LevelItem& i : s.district.items) {
+        if (i.shape >= data.shapes.size() || !is_wall(i) || !wall_in_sight(i) || (i.z >= low + 72 && is_black(i) && !storey_there(i))) continue;
+        const int top = std::clamp((i.z + data.shapes[i.shape].footpad_z * 8) / 8, 0, 31);
+        cells(i, 0, [&](std::uint8_t& c) { tops[static_cast<std::size_t>(&c - ground.data())] |= 1u << top; });
+    }
+    for (const LevelItem& i : s.district.items) {
+        if (i.shape >= data.shapes.size() || i.z < low + 72 || !is_wall(i) || is_black(i) || !wall_in_sight(i)) continue;
+        const ShapeInfo& b = data.shapes[i.shape];
+        if (b.footpad_z >= 6 && std::max(b.footpad_x, b.footpad_y) >= 4) cells(i, 0, [&](std::uint8_t& c) { upper[static_cast<std::size_t>(&c - ground.data())] = true; });
+    }
+    const auto stray = [&](const LevelItem& i) {
+        const ShapeInfo& b = data.shapes[i.shape];
+        if (i.z < low + 72 || !is_wall(i) || storey_there(i)) return false;
+        if (b.footpad_z < 6) {
+            // A cap: of what stands there.
+            if (std::max(b.footpad_x, b.footpad_y) >= 4) return false;
+            bool on = false;
+            cells(i, 0, [&](std::uint8_t& c) { on = on || (tops[static_cast<std::size_t>(&c - ground.data())] >> std::clamp(i.z / 8, 0, 31) & 1); });
+            return !on;
+        }
+        if (is_black(i)) return true;
+        if (std::max(b.footpad_x, b.footpad_y) >= 4) return false;
+        bool by = false;
+        cells(i, 1, [&](std::uint8_t& c) { by = by || upper[static_cast<std::size_t>(&c - ground.data())]; });
+        return !by;
+    };
+    // Things of a lower storey whose floor is not seen: a flame in the void.
+    const auto floor_under = [&](const LevelItem& i) {
+        bool yes = false;
+        cells(i, 1, [&](std::uint8_t& c) { yes = yes || ((c & 4) && (levels[static_cast<std::size_t>(&c - ground.data())] & ((2ull << std::clamp(i.z / 8 + 2, 0, 31)) - 1))); });
+        return yes;
+    };
+    std::set<std::uint32_t> needed;
+    for (const LevelItem& i : s.used) needed.insert(i.uid);
+    for (const LevelItem& i : s.district.items) if (i.shape == kPad) needed.insert(i.uid);
+    std::vector<LevelItem> kept, left;
     for (LevelItem& i : s.district.items) {
         // (An enemy's kind lies anywhere near his place: thin_out drops the
         // kinds nobody uses.)
@@ -626,7 +908,14 @@ void Builder::scrub(Stage& s) {
         // (A floor tile that only runs on under the wall: a bare strip behind it.)
         const ShapeInfo& look = data.shapes[i.shape];
         const bool tile = look.footpad_z == 0 && look.footpad_x >= 4 && look.footpad_y >= 4 && look.is(ShapeInfo::kSolid);
-        if (!kind && !(tile ? floor_in_sight(i) : in_sight(i, look.is(ShapeInfo::kEditor) ? 24 : 2))) continue;
+        // (What is black hides the back of a wall: it goes a little further.
+        // Things and furniture: those of this side of the wall only.)
+        const bool in = kind ? true : look.is(ShapeInfo::kEditor) ? in_sight(i, 24) : is_wall(i) && is_black(i) ? wall_in_sight(i) || masks(i)
+                      : is_black(i) ? in_sight(i, 4) : tile ? floor_in_sight(i) : is_wall(i) ? wall_in_sight(i) : in_sight(i, 1) && floor_under(i);
+        if (!needed.count(i.uid) && (!in || (!kind && stray(i)))) {
+            if (!kind && !tile && !look.is(ShapeInfo::kEditor) && !is_black(i) && !is_wall(i)) left.push_back(i);
+            continue;
+        }
         if (i.shape == kEgg || n == "EVENT" || n == "CRUZTRIG" || n == "FADE" || n == "VMAIL" || n == "DATALINK") continue;
         if (data.shapes[i.shape].family == kFamMonsterEgg) continue;
         if (i.shape == kShapeTriggerEgg) {
@@ -652,6 +941,50 @@ void Builder::scrub(Stage& s) {
         if (i.shape == kShapeMonster && !kind && !seen(i, 1)) continue;
         kept.push_back(std::move(i));
     }
+    // What lies on a piece of furniture that is kept, against a wall.
+    for (int round = 0; round < 3; ++round) {
+        std::vector<LevelItem> add;
+        std::erase_if(left, [&](const LevelItem& i) {
+            const bool on = std::any_of(kept.begin(), kept.end(), [&](const LevelItem& k) {
+                if (k.shape >= data.shapes.size() || is_wall(k)) return false;
+                const ShapeInfo& b = data.shapes[k.shape];
+                return b.footpad_z > 0 && std::abs(k.z + b.footpad_z * 8 - i.z) <= 2 && i.x <= k.x && i.x > k.x - b.footpad_x * 16 && i.y <= k.y && i.y > k.y - b.footpad_y * 16;
+            });
+            if (on) add.push_back(i);
+            return on;
+        });
+        if (add.empty()) break;
+        kept.insert(kept.end(), add.begin(), add.end());
+    }
+    // Past the floor's edge everything holds to the ground, piece by piece: an
+    // elbow of a pipe whose pipe stayed behind would float in the void.
+    struct Box {
+        std::int32_t x0, y0, x1, y1, z0, z1;
+    };
+    const auto box_of = [&](const LevelItem& i) {
+        const ShapeInfo& b = data.shapes[i.shape];
+        const bool m = i.flags & kFlagMirrored;
+        const int fx = std::max<int>(1, m ? b.footpad_y : b.footpad_x), fy = std::max<int>(1, m ? b.footpad_x : b.footpad_y);
+        return Box{i.x - fx * 16, i.y - fy * 16, i.x, i.y, i.z, i.z + b.footpad_z * 8};
+    };
+    std::vector<Box> held;
+    std::vector<std::size_t> loose;
+    for (std::size_t k = 0; k < kept.size(); ++k) {
+        const LevelItem& i = kept[k];
+        if (i.shape >= data.shapes.size() || i.shape == kShapeMonster || data.shapes[i.shape].is(ShapeInfo::kEditor)) continue;
+        if (needed.count(i.uid) || i.z <= low + 16 || in_sight(i, 0) || storey_there(i)) held.push_back(box_of(i));
+        else loose.push_back(k);
+    }
+    for (std::size_t h = 0; h < held.size() && !loose.empty(); ++h) {
+        const Box a = held[h];
+        std::erase_if(loose, [&](std::size_t k) {
+            const Box b = box_of(kept[k]);
+            if (b.x0 > a.x1 + 16 || b.x1 < a.x0 - 16 || b.y0 > a.y1 + 16 || b.y1 < a.y0 - 16 || b.z0 > a.z1 + 8 || b.z1 < a.z0 - 8) return false;
+            held.push_back(b);
+            return true;
+        });
+    }
+    for (auto k = loose.rbegin(); k != loose.rend(); ++k) kept.erase(kept.begin() + static_cast<std::ptrdiff_t>(*k));
     s.district.items = std::move(kept);
 }
 
@@ -683,7 +1016,8 @@ void Builder::thin_out(Stage& s, int cap, int rank) {
             if (std::abs(q.x - i.x) > kMonsterRange || std::abs(q.y - i.y) > kMonsterRange) continue;
             if (!kind || dist2(q.x, q.y, i.x, i.y) < dist2(kind->x, kind->y, i.x, i.y)) kind = &q;
         }
-        if (!kind || in_story(kind->npc_number) || dist2(i.x, i.y, s.in.x, s.in.y) < 320 * 320) continue;
+        if (!kind || in_story(kind->npc_number) || dist2(i.x, i.y, s.in.x, s.in.y) < 320 * 320 ||
+            dist2(i.x, i.y, s.out.x - 23, s.out.y - 23) < 160 * 160) continue;
         Post p{i, *kind, threat(kind->npc_number), rng.next()};
         // A hard one where the player has only his first rifle: a guard.
         if (weak && p.threat > 3) p.kind.npc_number = 4, p.threat = threat(4);
@@ -778,12 +1112,19 @@ bool Builder::pick(std::vector<Stage>& stages, int wanted) {
         const int map = kMaps[rng.below(static_cast<int>(std::size(kMaps)))];
         // Another look each time while there are other maps, two zones a map at most.
         if (maps.count(map) && attempt < 40) continue;
-        std::vector<District> all = extract_districts(data, map);
+        if (!data.zones) data.zones = std::make_shared<ZoneCache>();
+        const auto known = data.zones->maps.find(map);
+        std::vector<ZoneCache::Island>& all = known != data.zones->maps.end() ? known->second : data.zones->maps[map];
+        if (known == data.zones->maps.end()) {
+            for (District& d : extract_districts(data, map)) all.push_back({std::move(d), false, {}});
+        }
         if (all.empty()) continue;
         const int index = rng.below(static_cast<int>(all.size()));
         if (!tried.insert({map, index}).second) continue;
+        ZoneCache::Island& island = all[static_cast<std::size_t>(index)];
+        if (island.walked && island.zones.empty()) continue;
         Stage s;
-        s.district = std::move(all[static_cast<std::size_t>(index)]);
+        s.district = island.district;
         for (LevelItem& i : s.district.items) i.uid = new_uid();
         // The black covers that hide a room until an event of its map takes
         // them away: the player would walk under them, unseen, or on them.
@@ -793,18 +1134,21 @@ bool Builder::pick(std::vector<Stage>& stages, int wanted) {
         // A door in its other frame (map 5's) no panel opens.
         for (LevelItem& i : s.district.items) if (cls(i.shape).find("DOOR_") != std::string::npos) i.frame = 0;
         s.nav = std::make_unique<DistrictNav>(data, s.district.items);
-        std::vector<DistrictNav::Reach> zones = s.nav->zones(5);
-        // Zones with enemies in them: not the tops of walls, nor the workers' homes.
-        std::erase_if(zones, [&](const DistrictNav::Reach& z) {
-            return fighters(s, z, 3) < 3;
-        });
-        if (zones.empty()) continue;
-        DistrictNav::Reach zone = std::move(zones[static_cast<std::size_t>(rng.below(static_cast<int>(zones.size())))]);
+        if (!island.walked) {
+            island.zones = s.nav->zones(5);
+            island.walked = true;
+            // Zones with enemies in them: not the tops of walls, nor the workers' homes.
+            std::erase_if(island.zones, [&](const DistrictNav::Reach& z) {
+                return fighters(s, z, 3) < 3;
+            });
+        }
+        if (island.zones.empty()) continue;
+        DistrictNav::Reach zone = island.zones[static_cast<std::size_t>(rng.below(static_cast<int>(island.zones.size())))];
         carve(s, zone);
         if (fighters(s, zone, 3) < 3) continue;
         const NavSpot probe = zone.spots.front();
         const bool chosen = choose(s, zone), open = chosen && open_ways(s);
-        if (!open) continue;
+        if (!open || (s.uses.empty() && !add_lock(s))) continue;
         s.squares = s.walk.squares();
         std::vector<LevelItem> used;  // (the items move when others leave)
         for (const auto& [at, k] : s.uses) used.push_back(s.district.items[k]);
@@ -1026,7 +1370,7 @@ Result Builder::build() {
                           std::to_string(s.storeys) + " storeys, " + std::to_string(s.npcs) + " fighters (threat " + std::to_string(s.threats) + "), " +
                           std::to_string(s.called) + " more on call, " + std::to_string(s.workers) + " workers, way of " +
                           std::to_string(st.way.size() / 32) + " squares' width, " + std::to_string(locks) + " things to use on the way, " +
-                          std::to_string(s.sealed.size()) + " doors kept shut, " + std::to_string(s.locked) + " readers added, " + std::to_string(s.cards) + " cards laid, " + std::to_string(s.converted) + " doors made automatic, " +
+                          std::to_string(s.sealed.size()) + " doors kept shut, " + std::to_string(s.locked) + " readers added, " + std::to_string(s.switches) + " switches added, " + std::to_string(s.cards) + " cards laid, " + std::to_string(s.converted) + " doors made automatic, " +
                           std::to_string(s.removed) + " energy walls gone, at (" + std::to_string(room.x0) + ".." + std::to_string(room.x1) + ", " +
                           std::to_string(room.y0) + ".." + std::to_string(room.y1) + "), " + std::to_string(s.district.items.size()) + " items");
     }
