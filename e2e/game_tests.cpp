@@ -2345,7 +2345,7 @@ void test_no_limit_menu(const std::filesystem::path& data) {
         const auto m43 = editor::gen::Manifest::read(dir / "mission-43");
         CHECK(m43 && m43->levels.size() == 1);
         const editor::gen::Objective objective = m43 ? m43->levels[0].objective : editor::gen::Objective{};
-        const bool enemies = objective.kind == editor::gen::Objective::kEnemies;
+        const bool enemies = objective.kind == editor::gen::Objective::kEnemies, cards = objective.kind == editor::gen::Objective::kCards;
         CHECK(objective.count >= 1 && (enemies || objective.count <= static_cast<int>(objective.targets.size())));
         // The corner tells which zone he is in, as he comes into it.
         CHECK(game.view_label().starts_with("ZONE 1 "));
@@ -2372,8 +2372,14 @@ void test_no_limit_menu(const std::filesystem::path& data) {
             const auto& t = objective.targets[static_cast<std::size_t>(k)];
             w43.for_each([&](const Item& i) { if (i.shape == t.shape && i.x == t.x && i.y == t.y && i.z == t.z) machine = i.id; });
             CHECK(machine != 0);
-            // (Through the game's own damage, or gone.)
-            if (k % 2) w43.destroy(machine);
+            // (Through the game's own damage, or gone; the first card picked up.)
+            if (cards && k == 0) {
+                w43.teleport(1, t.x + 32, t.y + 32, t.z, w43.current_map());
+                for (int i = 0; i < 20; ++i) game.update(kFrameUs);
+                press(game, 0x22, false, 'g');
+                for (int i = 0; i < 60; ++i) game.update(kFrameUs);
+                CHECK(!w43.get(machine) || w43.get(machine)->x != t.x || w43.get(machine)->y != t.y);
+            } else if (k % 2 || cards) w43.destroy(machine);
             else w43.get(machine)->frame = static_cast<std::uint8_t>(editor::gen::Objective::whole_frames(t.shape));
             for (int i = 0; i < 40; ++i) game.update(kFrameUs);
             if (k == 0 && std::getenv("TRAIL_SHOTS")) {
@@ -2409,6 +2415,36 @@ void test_no_limit_menu(const std::filesystem::path& data) {
         CHECK(w44.get(w44.active_weapon(1)) && w44.get(w44.active_weapon(1))->shape == 0x32F);
         const auto next = editor::gen::Manifest::read(dir / "mission-44");
         CHECK(next && next->levels.front().mission == 2);
+        // Each kind of objective holds him back until it is met: a mission of
+        // each, from its briefing to its last pad.
+        std::set<int> kinds;
+        CHECK(read("no-limit-briefing-3.png"));
+        for (std::uint32_t seed = 45; seed < 65 && kinds.size() < 3; ++seed) {
+            game.set_no_limit_seed(seed);
+            press(game, 0x01, false, 0x1B);
+            for (int k = 0; k < 3; ++k) press(game, 0x1C, false, 0x0D);
+            game.update(kFrameUs);
+            const auto made = editor::gen::Manifest::read(dir / ("mission-" + std::to_string(seed)));
+            CHECK(made && game.no_limit_seed() == seed);
+            if (!made || game.no_limit_seed() != seed) break;
+            const int kind = made->levels[0].objective.kind;
+            const int group = kind == editor::gen::Objective::kEnemies || kind == editor::gen::Objective::kCards ? kind : 0;
+            CHECK(read("no-limit-briefing-3.png"));
+            if (!kinds.insert(group).second) continue;
+            World& other = game.world();
+            const Item* last = nullptr;
+            other.for_each([&](const Item& i) {
+                if (other.family_of(i.shape) == 8 && i.frame == 0 && (i.quality & 0xFF) == kTeleportStartEgg) last = other.get(i.id);
+            });
+            CHECK(last != nullptr);
+            if (!last) continue;
+            other.teleport(1, last->x + 23, last->y + 23, last->z, other.current_map());
+            CHECK(read(("no-limit-refused-" + std::to_string(group) + ".png").c_str()));
+            for (int i = 0; i < 60; ++i) game.update(kFrameUs);
+            if (game.screen()) std::fprintf(stderr, "seed %u: objective of kind %d met from the start\n", seed, kind);
+            CHECK(!game.screen() && game.no_limit_seed() == seed);
+        }
+        CHECK(kinds.size() == 3);
     }
     // "New game" (clicked: the menu has "no limit" selected): the game's own
     // maps and saves again.

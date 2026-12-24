@@ -202,7 +202,7 @@ private:
     void hide_rooms(Stage& s);
     bool behind_black(const Stage& s, std::int32_t x, std::int32_t y, int z) const;
     void find_targets(Stage& s);
-    void set_objective(const std::vector<Stage>& stages);
+    void set_objective(const std::vector<Stage>& stages, std::vector<Objective::Target> cards);
     void scrub(Stage& s);
     void thin_out(Stage& s, int cap, int rank);
     bool pick(std::vector<Stage>& stages, int wanted);
@@ -1172,8 +1172,9 @@ void Builder::find_targets(Stage& s) {
 }
 
 // What the mission asks for: machines of one kind when two zones have some, and
-// not all of them; else whatever machines there are; or enemies.
-void Builder::set_objective(const std::vector<Stage>& stages) {
+// not all of them; else whatever machines there are; or enemies; or the cards
+// laid for that.
+void Builder::set_objective(const std::vector<Stage>& stages, std::vector<Objective::Target> cards) {
     constexpr int kAny = Objective::kAny;
     Objective of[kAny + 1];
     std::set<int> zones[kAny + 1];
@@ -1195,7 +1196,13 @@ void Builder::set_objective(const std::vector<Stage>& stages) {
     // those that are there from the start.
     int enemies = 0;
     for (const Stage& s : stages) enemies += s.always;
-    if (enemies >= 10 && (kinds.empty() || rng.chance(33))) {
+    if (cards.size() >= 3) {
+        const int laid = static_cast<int>(cards.size());
+        r.objective.kind = Objective::kCards;
+        r.objective.targets = std::move(cards);
+        r.objective.count = std::clamp((laid * 3 + 2) / 4, 2, laid);
+        note += "; objective: " + std::to_string(r.objective.count) + " of the " + std::to_string(laid) + " cards";
+    } else if (enemies >= 10 && (kinds.empty() || rng.chance(33))) {
         r.objective.kind = Objective::kEnemies;
         r.objective.count = std::min(enemies * 3 / 5, 40);
         note += "; objective: " + std::to_string(r.objective.count) + " of the " + std::to_string(enemies) + " enemies";
@@ -1727,6 +1734,10 @@ Result Builder::build() {
 
     Level& level = r.level;
     const auto moved = [](const Stage& s, const NavSpot& a) { return Spot{a.x + s.dx, a.y + s.dy, a.z}; };
+    // One mission in four asks for cards: in each zone one or two, as far as
+    // can be from the way. A number past 31 is no door's.
+    const bool search = rng.chance(26);
+    std::vector<Objective::Target> found;
     std::set<int> cards;
     std::vector<std::uint16_t> carried{kClip};  // the ammunition of the weapons he has by then
     for (int k = 0; k < n; ++k) {
@@ -1855,6 +1866,23 @@ Result Builder::build() {
             }
             if (here.size() < reward.size()) r.notes.push_back("  (no room by the pad of zone " + std::to_string(k) + " for all of its reward)");
         }
+        if (search) {
+            const int most = s.squares < 9 ? 1 : 2;
+            int here = 0;
+            for (const auto& [far, id] : corners) {
+                if (here >= most || far < 160 * 160) break;
+                const NavSpot& at = s.walk.spots[static_cast<std::size_t>(id)];
+                if (std::any_of(laid.begin(), laid.end(), [&](const NavSpot& o) { return dist2(at.x, at.y, o.x, o.y) < 512 * 512; }) || behind_black(s, at.x - 16, at.y - 16, at.z)) continue;
+                // (Not by the card of a door: two cards, one of them taken for the other.)
+                if (std::any_of(s.district.items.begin(), s.district.items.end(), [&](const LevelItem& i) { return i.shape == kCard && dist2(i.x, i.y, at.x - 16, at.y - 16) < 320 * 320; })) continue;
+                LevelItem card = item(kCard, 3, at.x - 16, at.y - 16, at.z);
+                card.quality = 0x40;
+                put.push_back(card);
+                laid.push_back(at);
+                found.push_back({kCard, card.x + s.dx, card.y + s.dy, card.z, k, {moved(s, at)}});
+                ++here;
+            }
+        }
         // Clips for what he carries by then.
         for (std::uint16_t& shape : stock) if (shape == kClip && !carried.empty() && k > 0) shape = carried[static_cast<std::size_t>(rng.below(static_cast<int>(carried.size())))];
         for (std::uint16_t shape : stock) {
@@ -1901,7 +1929,7 @@ Result Builder::build() {
     }
     r.exit_room = n - 1;
     r.biome = -1;
-    set_objective(stages);
+    set_objective(stages, std::move(found));
     double squares = 0;
     int npcs = 0;
     for (const Stage& s : stages) squares += s.squares, npcs += s.npcs;
@@ -1941,6 +1969,7 @@ int Objective::kind_of(std::uint16_t shape) {
 }
 
 int Objective::whole_frames(std::uint16_t shape) {
+    if (shape == kCard) return 255;  // (whole until it is taken)
     const Machine* m = machine(shape);
     return m ? m->whole : 0;
 }

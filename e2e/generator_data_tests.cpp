@@ -31,6 +31,7 @@
 #include "engine/world/collision.hpp"
 #include "engine/world/gravity.hpp"
 #include "engine/world/inventory.hpp"
+#include "engine/world/item_selection.hpp"
 #include "engine/world/projectile.hpp"
 #include "engine/world/render.hpp"
 #include "engine/world/reach.hpp"
@@ -1095,6 +1096,23 @@ bool shoot_objective(const std::filesystem::path& data, const std::filesystem::p
         return id;
     };
     int done = 0;
+    if (objective.kind == gen::Objective::kCards) {
+        // Each taken by the game from where the player stands on it, as he
+        // picks things up; it opens no door.
+        const auto had = w.state.keycards;
+        for (const auto& t : objective.targets) {
+            const gen::Spot& at = t.from.front();
+            w.teleport(1, at.x, at.y, at.z, generated.map);
+            run_frames(game, 10);
+            const ObjId card = whole(t);
+            if (card && within_reach(w, 1, card)) start_selection(w, true);  // the G key
+            run_frames(game, 60);
+            if (whole(t)) std::fprintf(stderr, "seed %u: card at (%d, %d, %d) not taken\n", seed, t.x, t.y, t.z);
+            else ++done;
+        }
+        std::printf("  objective: %d of %zu cards taken, %d asked\n", done, objective.targets.size(), objective.count);
+        return done == static_cast<int>(objective.targets.size()) && w.state.keycards == had;
+    }
     for (const auto& t : objective.targets) {
         for (std::size_t k = 0; k < t.from.size() * 2 && whole(t); ++k) {
             const gen::Spot& at = t.from[k / 2];
@@ -2792,6 +2810,14 @@ void review(const std::filesystem::path& data, const gen::GameData& game_data, s
             for (int v = 0; v <= views; ++v) {
                 const gen::Spot& at = way[(way.size() - 1) * static_cast<std::size_t>(v) / static_cast<std::size_t>(views)];
                 shoot(game, levels[0].map, at.x, at.y, at.z, "zone" + std::to_string(seed) + "-" + std::to_string(z) + "-" + std::to_string(v));
+            }
+            // What the objective asks for.
+            int goals = 0;
+            for (const auto& t : levels[0].result.objective.targets) {
+                if (t.zone != static_cast<int>(z) || t.from.empty() || goals >= 2) continue;
+                // (A card: from beside it, he would hide it.)
+                const std::int32_t aside = levels[0].result.objective.kind == gen::Objective::kCards ? 64 : 0;
+                shoot(game, levels[0].map, t.from.front().x + aside, t.from.front().y - aside, t.from.front().z, "goal" + std::to_string(seed) + "-" + std::to_string(z) + "-" + std::to_string(goals++));
             }
             // The energy walls, as he comes to them, and what he uses.
             const std::string of = std::to_string(seed) + "-" + std::to_string(z) + "-";

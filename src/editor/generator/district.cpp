@@ -573,11 +573,15 @@ bool DistrictNav::on_lift(const NavSpot& s) const {
 }
 
 bool DistrictNav::in_view(const NavSpot& s) const {
-    // On the screen a point 4 units further south and east is one unit lower:
-    // the line from the floor to the camera climbs as much.
+    // On the screen a point 4 units further south and east is two units lower:
+    // the line from the floor to the camera climbs as much. (One until version
+    // 42: cards lay under catwalks.) Walls, and the floors over his head.
     const std::int32_t mx = s.x - 23, my = s.y - 23;
-    for (std::int32_t d = 32; d < 4 * 96; d += kCell) {
-        if (solid_at(mx + d, my + d, s.z + d / 4)) return false;
+    for (std::int32_t d = 24; d < 2 * 200; d += kCell / 2) {
+        const int c = (mx + d) / kCell - c0_, r = (my + d) / kCell - r0_, z = s.z + d / 2;
+        if (c < 0 || r < 0 || c >= w_ || r >= h_) break;
+        const auto& here = solids_[static_cast<std::size_t>(r * w_ + c)];
+        if (std::any_of(here.begin(), here.end(), [&](const Solid& o) { return o.z0 <= z && std::max(o.z1, o.z0) > z - 4 && o.z0 >= s.z - 4 && (o.z0 > s.z + 4 || o.z1 > s.z + 8); })) return false;
     }
     return true;
 }

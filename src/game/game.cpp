@@ -1470,7 +1470,11 @@ void Game::draw_view_label(Surface8& screen) const {
         return static_cast<std::uint8_t>(best);
     };
     const std::uint8_t white = nearest(255, 255, 255), black = nearest(0, 0, 0);
-    const int x0 = kFloppyMargin - kPad, y0 = kFloppyMargin + 16 - kAbove;  // the capitals' top 8 px down
+    // Under the pictures of what was just picked up, which are drawn there too.
+    int below = 0;
+    const auto& picked = world_->state.pickups.entries();
+    for (int i = 0; i < PickupList::kEntries && !sprites_suspended_; ++i) if (picked[static_cast<std::size_t>(i)].name) below = (i + 1) * PickupArea::kSpacing;
+    const int x0 = kFloppyMargin - kPad, y0 = kFloppyMargin + 16 - kAbove + below;  // the capitals' top 8 px down
     for (const auto& [shift, colour] : {std::pair{1, black}, std::pair{0, white}}) {
         for (int sy = 0; sy < scratch.height; ++sy) {
             for (int sx = 0; sx < scratch.width; ++sx) {
@@ -3972,7 +3976,8 @@ int Game::enemies_killed() const {
     return kills;
 }
 
-// Told by the world alone: a machine that is gone, or broken, is destroyed.
+// Told by the world alone: a machine that is gone, or broken, is destroyed; a
+// card that is gone, found.
 // @orig none: port addition (Crusader: No Limit)
 int Game::objective_done(std::multiset<int>* left) const {
     using editor::gen::Objective;
@@ -3980,10 +3985,9 @@ int Game::objective_done(std::multiset<int>* left) const {
     const auto& targets = no_limit_level_.objective.targets;
     std::vector<bool> whole(targets.size());
     world_->for_each([&](const Item& i) {
-        if (!Objective::kind_of(i.shape) || i.frame >= Objective::whole_frames(i.shape)) return;
         for (std::size_t k = 0; k < targets.size(); ++k) {
             const Objective::Target& t = targets[k];
-            if (t.shape == i.shape && t.x == i.x && t.y == i.y && t.z == i.z) whole[k] = true;
+            if (t.shape == i.shape && t.x == i.x && t.y == i.y && t.z == i.z && i.frame < Objective::whole_frames(i.shape)) whole[k] = true;
         }
     });
     for (std::size_t k = 0; left && k < targets.size(); ++k) if (whole[k]) left->insert(targets[k].zone + 1);
@@ -3996,11 +4000,19 @@ std::string Game::objective_text(int count) const {
     const int kind = no_limit_level_.objective.kind;
     std::multiset<int> left;
     objective_done(&left);
+    // "1, 3-5": the computer's lines are short.
     std::string zones;
-    for (auto z = left.begin(); z != left.end(); z = left.upper_bound(*z)) zones += (zones.empty() ? "" : ", ") + std::to_string(*z);
+    for (auto z = left.begin(); z != left.end();) {
+        const int from = *z;
+        int to = from;
+        while (left.count(to + 1)) ++to;
+        zones += (zones.empty() ? "" : ", ") + std::to_string(from) + (to > from + 1 ? "-" : to > from ? ", " : "") + (to > from ? std::to_string(to) : "");
+        z = left.upper_bound(to);
+    }
     if (kind == Objective::kEnemies) return std::string(tr("To kill:")) + "^" + std::to_string(count) + " " + tr("enemies");
-    return std::string(tr("To destroy:")) + "^" + std::to_string(count) + " " +
-           std::string(kind == Objective::kComputers    ? tr("computers")
+    return std::string(kind == Objective::kCards ? tr("To find:") : tr("To destroy:")) + "^" + std::to_string(count) + " " +
+           std::string(kind == Objective::kCards        ? tr("orange cards")
+                       : kind == Objective::kComputers  ? tr("computers")
                        : kind == Objective::kConsoles   ? tr("control desks")
                        : kind == Objective::kGenerators ? tr("generators")
                                                         : tr("machines")) +
@@ -4027,7 +4039,7 @@ void Game::watch_objective() {
         read_computer(screen_title(mission) + (count ? objective_text(count) + "^^" + tr("Then leave by the last teleporter.") : std::string(tr("Leave by the last teleporter."))));
         return;
     }
-    const bool enemies = no_limit_level_.objective.kind == editor::gen::Objective::kEnemies;
+    const bool enemies = no_limit_level_.objective.kind == editor::gen::Objective::kEnemies, cards = no_limit_level_.objective.kind == editor::gen::Objective::kCards;
     // The zone, and what there is to do in it.
     const Item* player = world_->get(1);
     const int zone = player ? no_limit_level_.zone_at(player->x, player->y) : -1;
@@ -4037,7 +4049,7 @@ void Game::watch_objective() {
         std::multiset<int> left;
         objective_done(&left);
         if (done < count && enemies) view_label_ += "   " + std::string(tr("LEFT TO KILL:")) + " " + std::to_string(count - done);
-        else if (done < count && left.count(zone + 1)) view_label_ += "   " + std::string(tr("TO DESTROY HERE:")) + " " + std::to_string(std::min<std::size_t>(left.count(zone + 1), static_cast<std::size_t>(count - done)));
+        else if (done < count && left.count(zone + 1)) view_label_ += "   " + std::string(cards ? tr("TO FIND HERE:") : tr("TO DESTROY HERE:")) + " " + std::to_string(std::min<std::size_t>(left.count(zone + 1), static_cast<std::size_t>(count - done)));
         view_label_us_ = kObjectiveLabelUs;
     }
     no_limit_zone_ = zone;
@@ -4045,7 +4057,7 @@ void Game::watch_objective() {
     // just entered has the count already.)
     const auto step = [&](int n) { return n <= 0 ? 0 : enemies && n > 5 ? 5 + (n - 1) / 5 : n; };
     if (no_limit_done_ >= 0 && done > no_limit_done_ && no_limit_done_ < count && (!entered || done >= count) && step(count - done) != step(count - no_limit_done_)) {
-        view_label_ = done >= count ? std::string(tr("OBJECTIVE COMPLETE")) : std::string(enemies ? tr("LEFT TO KILL:") : tr("LEFT TO DESTROY:")) + " " + std::to_string(count - done);
+        view_label_ = done >= count ? std::string(tr("OBJECTIVE COMPLETE")) : std::string(enemies ? tr("LEFT TO KILL:") : cards ? tr("LEFT TO FIND:") : tr("LEFT TO DESTROY:")) + " " + std::to_string(count - done);
         view_label_us_ = kObjectiveLabelUs;
     }
     no_limit_done_ = done;
@@ -4072,7 +4084,7 @@ void Game::end_no_limit_mission() {
         }
         no_limit_end_ = 2;
         read_computer(screen_title(tr("MISSION COMPLETE")) + tr("Seed:") + " " + std::to_string(no_limit_seed_) +
-                      "^" + tr("Kills:") + " " + std::to_string(kills) + "^" + (machines ? std::string(tr("Machines:")) + " " + std::to_string(destroyed) + "^" : std::string()) + tr("Pay:") + " " + std::to_string(pay) + " cr.^^" +
+                      "^" + tr("Kills:") + " " + std::to_string(kills) + "^" + (machines ? std::string(no_limit_level_.objective.kind == editor::gen::Objective::kCards ? tr("Cards:") : tr("Machines:")) + " " + std::to_string(destroyed) + "^" : std::string()) + tr("Pay:") + " " + std::to_string(pay) + " cr.^^" +
                       tr("Weasel is waiting."));
     } else if (no_limit_end_ == 2) {
         // Each mission opens a level more of the shop, up to the last one.

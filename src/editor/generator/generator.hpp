@@ -168,12 +168,13 @@ struct Steam {
 };
 
 // What an expedition asks of the player (expedition.hpp): `count` machines of
-// one kind to destroy, among those he can come to, or `count` enemies to kill.
-// Nothing is stored in the game: a machine of `targets` that is no longer
-// there, or that shows a broken frame, is destroyed; the enemies killed are
-// those of the game's own board (VMAIL).
+// one kind to destroy, among those he can come to, `count` enemies to kill or
+// `count` key cards (that open nothing) to find off the way. Nothing is stored
+// in the game: a machine of `targets` that is no longer there, or that shows a
+// broken frame, is destroyed, a card no longer there is found; the enemies
+// killed are those of the game's own board (VMAIL).
 struct Objective {
-    enum Kind { kNone, kComputers, kConsoles, kGenerators, kAny, kEnemies };
+    enum Kind { kNone, kComputers, kConsoles, kGenerators, kAny, kEnemies, kCards };
     struct Target {
         std::uint16_t shape = 0;
         std::int32_t x = 0, y = 0, z = 0;  // its position on the level
