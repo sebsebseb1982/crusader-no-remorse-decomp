@@ -45,6 +45,8 @@ struct ManifestLevel {
     int next_map = 0;
     std::string biome_name;
     int room_count = 0;
+    int mission = 1;  // expeditions: how many the player had come through when it was made, and one
+    Objective objective;  // expeditions
 
     Options options() const;
 };

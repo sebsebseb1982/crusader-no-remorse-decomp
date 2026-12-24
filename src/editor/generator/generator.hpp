@@ -167,6 +167,26 @@ struct Steam {
     bool along_x = true;      // the door's wall: along x (the jet south of it), else along y (east of it)
 };
 
+// What an expedition asks of the player (expedition.hpp): `count` machines of
+// one kind to destroy, among those he can come to. Nothing is stored in the
+// game: a machine of `targets` that is no longer there, or that shows a broken
+// frame, is destroyed.
+struct Objective {
+    enum Kind { kNone, kComputers, kConsoles, kGenerators, kAny };
+    struct Target {
+        std::uint16_t shape = 0;
+        std::int32_t x = 0, y = 0, z = 0;  // its position on the level
+        int zone = 0;
+        std::vector<Spot> from = {};  // where the player comes up to it, a few places (not in the manifest)
+    };
+    int kind = kNone;
+    int count = 0;
+    std::vector<Target> targets;
+    static int kind_of(std::uint16_t shape);
+    // Its first frames, up to this one excluded, show it whole.
+    static int whole_frames(std::uint16_t shape);
+};
+
 struct Result {
     Level level;
     int biome = 0;
@@ -201,6 +221,7 @@ struct Result {
         std::vector<Use> uses;
     };
     std::vector<Stage> stages;
+    Objective objective;
     // Expeditions: the rest of the building round each zone, scenery that does
     // nothing. Not in `level` (more than the item table holds): store_map takes
     // it in glob eggs (pack_backdrop), as the original maps have their floors.

@@ -202,6 +202,24 @@ GAME DATA = GAME DATA
 UNKNOWN = UNKNOWN
 UNKNOWN LANGUAGE = UNKNOWN LANGUAGE
 LOAD AUTOSAVE? = LOAD AUTOSAVE?
+To destroy: = To destroy:
+computers = computers
+control desks = control desks
+generators = generators
+machines = machines
+Zones: = Zones:
+MISSION = MISSION
+Then leave by the last teleporter. = Then leave by the last teleporter.
+Leave by the last teleporter. = Leave by the last teleporter.
+OBJECTIVE COMPLETE = OBJECTIVE COMPLETE
+LEFT TO DESTROY: = LEFT TO DESTROY:
+OBJECTIVE NOT MET = OBJECTIVE NOT MET
+MISSION COMPLETE = MISSION COMPLETE
+Seed: = Seed:
+Kills: = Kills:
+Machines: = Machines:
+Pay: = Pay:
+Weasel is waiting. = Weasel is waiting.
 
 # --- controller actions and buttons (src/core/pad_config.hpp)
 FIRE = FIRE

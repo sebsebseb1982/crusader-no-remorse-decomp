@@ -147,6 +147,7 @@ private:
     // @orig 1098:05FD
     void hatch(const Item& egg) {
         if (world_.family_of(egg.shape) == 8) {
+            if ((egg.quality & 0xFF) == kTeleportStartEgg && egg.map_number == world_.current_map() && world_.hooks().mission_over && world_.hooks().mission_over()) return;
             spawn_teleport(kernel_, world_, egg.map_number, egg.quality & 0xFF, (egg.quality >> 8) != 0);
         } else if (world_.hooks().start_event) {
             world_.hooks().start_event(egg.id, 7);

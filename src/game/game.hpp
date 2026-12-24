@@ -38,6 +38,7 @@
 #include "engine/world/avatar_mover.hpp"
 #include "engine/world/combat_control.hpp"
 #include "core/weapon_overlay.hpp"
+#include "editor/generator/generator.hpp"
 #include "engine/world/barrel_leaks.hpp"
 #include "engine/world/glass_debris.hpp"
 #include "engine/world/scenery_debris.hpp"
@@ -226,7 +227,7 @@ public:
     // game starts at the level's arrival egg. The menu's "new game" goes back
     // to the game's own files and saves. False when no level could be made
     // (the game is left as it was).
-    bool start_no_limit(int difficulty);
+    bool start_no_limit(int difficulty) { return start_no_limit(difficulty, 1, nullptr); }
     void set_no_limit_dir(const std::filesystem::path& dir) { no_limit_dir_ = dir; }
     MinigunArt& minigun_art() { return minigun_art_; }
     RailgunArt& railgun_art() { return railgun_art_; }
@@ -849,6 +850,7 @@ private:
     std::uint32_t autosave_icon_us_ = 0;  // what is left of the floppy disk's display (F5 at once too)
     bool original_view_ = false;          // F3: the original game, enhancements off (toggle_original_view)
     std::uint32_t view_label_us_ = 0;     // what is left of the display of its label
+    std::string view_label_;              // that label (No Limit's objective uses it too)
     std::vector<std::uint8_t> floppy_;    // its palette indices (0xFF: transparent), built when first drawn
     int pending_load_ = 0;             // save to load at the next update (1-based)
     int pending_new_game_ = 0;         // difficulty of a new game to start at the next update
@@ -867,6 +869,29 @@ private:
     void use_mod(const std::filesystem::path& mod, const std::filesystem::path& save_dir);
     void leave_no_limit();
     void give_no_limit_kit();
+    // The end of a No Limit mission, as the original's missions follow one
+    // another: the report on the computer screen, Weasel's shop, then the next
+    // mission, with what the player carries.
+    struct CarriedKit {
+        std::vector<std::pair<std::uint16_t, std::uint16_t>> items;  // shape, quality
+        std::uint16_t battery = 0, energy = 0, shield = 0, weapon = 0;
+    };
+    CarriedKit carried_kit() const;
+    void give_kit(const CarriedKit& kit);
+    // `mission`: its number; with `kit`, what the player comes with.
+    bool start_no_limit(int difficulty, int mission, const CarriedKit* kit);
+    void end_no_limit_mission();
+    // What the mission asks for (gen::Objective): machines to destroy. How many
+    // are, and the zones where others stand, from 1 on.
+    int objective_done(std::string* zones = nullptr) const;
+    std::string objective_text(int count) const;
+    void watch_objective();
+    editor::gen::Objective no_limit_objective_;
+    int no_limit_done_ = -1;        // as last seen, -1 not yet
+    std::uint32_t no_limit_look_ = 0;  // the tick of the next look
+    bool no_limit_brief_ = false;   // the briefing is still to be shown
+    int no_limit_end_ = 0;      // the step to come: 1 the report, 2 the shop, 3 the next mission; 4 sent back to his objective
+    int no_limit_mission_ = 1;  // its number, from the manifest
     bool end_credits_pending_ = false; // Game::I_playCredits: its process has not run yet
     bool end_credits_ = false;         // the credits running are the end of the game's
     std::vector<std::string> next_movies_;  // Game_start: movies to play after the current one

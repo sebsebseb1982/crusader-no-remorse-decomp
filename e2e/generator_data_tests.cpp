@@ -1034,6 +1034,63 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
     return arrived && game.machine().faults().empty();
 }
 
+std::function<std::string(std::uint16_t)> game_data_names;
+// What the mission asks for can be done: shots of the first weapon (BA-40, fire
+// type 1), fired by the game from where the player comes up to each machine,
+// standing or kneeling, break as many as asked.
+bool shoot_objective(const std::filesystem::path& data, const std::filesystem::path& mod, const gen::GeneratedLevel& generated, std::uint32_t seed) {
+    const gen::Objective& objective = generated.result.objective;
+    if (!objective.count) return true;
+    std::filesystem::create_directories(mod / "SAVEGAME");
+    Game game(data, mod / "SAVEGAME", mod);
+    game.set_start(generated.map, 0x1E);
+    game.new_game(1);
+    run_frames(game, 60);
+    World& w = game.world();
+    static const AnimDat anims = AnimDat::load(data / "STATIC/ANIM.DAT");
+    const auto whole = [&](const gen::Objective::Target& t) {
+        ObjId id = 0;
+        w.for_each([&](const Item& i) { if (i.shape == t.shape && i.x == t.x && i.y == t.y && i.z == t.z && i.frame < gen::Objective::whole_frames(i.shape)) id = i.id; });
+        return id;
+    };
+    int done = 0;
+    for (const auto& t : objective.targets) {
+        for (std::size_t k = 0; k < t.from.size() * 2 && whole(t); ++k) {
+            const gen::Spot& at = t.from[k / 2];
+            w.set_npc_word(1, 0x00, 150);
+            w.teleport(1, at.x, at.y, at.z, generated.map);
+            run_frames(game, 4);
+            const ShapeInfo* b = w.shape_info(t.shape);
+            const double dx = t.x - b->footpad_x * 8 - (at.x - 24), dy = t.y - b->footpad_y * 8 - (at.y - 24);
+            const int dir = static_cast<int>(std::lround(std::atan2(dx, -dy) / 3.14159265358979 * 8)) & 15;
+            const AnimAction* action = anims.action(1, k % 2 ? 0x2B : 0xD);
+            const AnimFrame* muzzle = nullptr;
+            for (std::size_t f = 0; action && f < action->frame_count() && !muzzle; ++f)
+                if (const AnimFrame* one = action->frame(dir, f); one && one->fires_weapon()) muzzle = one;
+            if (!muzzle) continue;
+            for (int shot = 0; shot < 30 && whole(t); ++shot) {
+                fire_weapon(game.kernel(), w, anims, 1, muzzle->muzzle_a * 16, muzzle->muzzle_b * 16, muzzle->muzzle_z * 8, dir, 1, true);
+                run_frames(game, 6);
+            }
+        }
+        done += !whole(t);
+        if (const ObjId id = whole(t); id && std::getenv("SHOT_TRACE")) {
+            const Item& i = *w.get(id);
+            std::printf("    q%X n%u m%u f%X hp %d frame %u\n", i.quality, i.npc_number, i.map_number, i.flags, i.hit_points, i.frame);
+            for (const auto& at : t.from) std::printf("      from (%d, %d, %d)\n", at.x, at.y, at.z);
+            w.for_each([&](const Item& o) {
+                const ShapeInfo* b = w.shape_info(o.shape);
+                if (o.parent || std::abs(o.x - t.x) > 160 || std::abs(o.y - t.y) > 160 || !b || !b->footpad_z) return;
+                std::printf("      0x%03X:%u %s (%d,%d,%d) %ux%ux%u fl%X solid %d\n", o.shape, o.frame, game_data_names(o.shape).c_str(), o.x, o.y, o.z, b->footpad_x, b->footpad_y, b->footpad_z, o.flags, b->is(ShapeInfo::kSolid));
+            });
+        }
+        if (whole(t)) std::printf("  0x%03X at (%d, %d, %d), zone %d: not broken from %zu places\n", t.shape, t.x, t.y, t.z, t.zone, t.from.size());
+    }
+    std::printf("  objective: %d of %zu machines broken, %d asked\n", done, objective.targets.size(), objective.count);
+    if (done < objective.count) std::fprintf(stderr, "seed %u: the objective cannot be met: %d broken, %d asked\n", seed, done, objective.count);
+    return done >= objective.count;
+}
+
 // An expedition played through its scripts: the player is taken step by step
 // (16 units) along each zone's way with the engine's own walking move, the
 // game running all the while, so that what he touches and enters acts: doors
@@ -1540,6 +1597,8 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             CHECK(same);
         }
         CHECK(walk_expedition(data, game_data, calm, levels[0], seed));
+        game_data_names = [&](std::uint16_t s) { return s < game_data.class_names.size() ? game_data.class_names[s] : std::string(); };
+        CHECK(shoot_objective(data, calm, levels[0], seed));
         CHECK(fight_expedition(data, mod, levels[0], seed));
         std::filesystem::remove_all(mod);
         std::filesystem::remove_all(calm);

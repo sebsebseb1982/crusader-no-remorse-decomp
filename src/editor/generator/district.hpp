@@ -112,7 +112,8 @@ public:
     // Whether nothing stands between a player there and the item: the rule of
     // the game's realistic reach (engine/world/reach.hpp), the barriers that
     // `r` has not opened being shut (without `r`: all of them).
-    bool clear_way(const NavSpot& s, std::size_t item, const Reach* r) const;
+    // `shot`: whether a level shot reaches it, standing or kneeling.
+    bool clear_way(const NavSpot& s, std::size_t item, const Reach* r, bool shot = false) const;
 
 private:
     // Whether the player could stand somewhere with a clear way to the item;

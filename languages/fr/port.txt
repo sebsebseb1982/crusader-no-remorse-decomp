@@ -198,6 +198,24 @@ GAME DATA = DONNEES DU JEU
 UNKNOWN = INCONNUES
 UNKNOWN LANGUAGE = LANGUE INCONNUE
 LOAD AUTOSAVE? = CHARGER SAUVEG. AUTO?
+To destroy: = Détruisez :
+computers = ordinateurs
+control desks = pupitres
+generators = générateurs
+machines = machines
+Zones: = Zones :
+MISSION = MISSION
+Then leave by the last teleporter. = Partez ensuite par le dernier téléporteur.
+Leave by the last teleporter. = Partez par le dernier téléporteur.
+OBJECTIVE COMPLETE = OBJECTIF ATTEINT
+LEFT TO DESTROY: = RESTE :
+OBJECTIVE NOT MET = OBJECTIF NON ATTEINT
+MISSION COMPLETE = MISSION ACCOMPLIE
+Seed: = Graine :
+Kills: = Victimes :
+Machines: = Machines :
+Pay: = Prime :
+Weasel is waiting. = Weasel vous attend.
 
 # --- controller actions and buttons (src/core/pad_config.hpp)
 FIRE = TIR

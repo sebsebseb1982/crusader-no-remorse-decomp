@@ -82,6 +82,19 @@ std::optional<Manifest> Manifest::read(const std::filesystem::path& mod, std::st
             l.next_map = static_cast<int>(v.number_at("next_map", 0));
             l.biome_name = v.string_at("biome_name", "");
             l.room_count = static_cast<int>(v.number_at("room_count", 0));
+            l.mission = static_cast<int>(v.number_at("mission", 1));
+            if (const JsonValue* o = v.get("objective"); o && o->is_object()) {
+                l.objective.kind = static_cast<int>(o->number_at("kind", 0));
+                l.objective.count = static_cast<int>(o->number_at("count", 0));
+                if (const JsonValue* targets = o->get("targets"); targets && targets->is_array()) {
+                    for (const JsonValue& t : targets->array) {
+                        if (!t.is_object()) continue;
+                        const auto n = [&](const char* key) { return static_cast<std::int32_t>(t.number_at(key, 0)); };
+                        l.objective.targets.push_back({static_cast<std::uint16_t>(n("shape")), n("x"), n("y"), n("z"), n("zone")});
+                    }
+                }
+                l.objective.count = std::min(l.objective.count, static_cast<int>(l.objective.targets.size()));
+            }
             if (l.map > 0) m.levels.push_back(l);
         }
     }
@@ -97,7 +110,17 @@ std::string Manifest::to_json() const {
         out << (i ? ",\n" : "\n") << "    {\"map\": " << l.map << ", \"seed\": " << l.seed << ", \"biome\": " << l.biome
             << ", \"rooms\": " << l.rooms << ", \"locks\": " << l.locks << ", \"storeys\": " << l.storeys << ", \"guards\": " << l.guards << ", \"source_map\": " << l.source_map
             << ", \"first_card\": " << l.first_card << ", \"next_map\": " << l.next_map
-            << ", \"biome_name\": " << quoted(l.biome_name) << ", \"room_count\": " << l.room_count << "}";
+            << ", \"biome_name\": " << quoted(l.biome_name) << ", \"room_count\": " << l.room_count << ", \"mission\": " << l.mission;
+        if (l.objective.kind != Objective::kNone) {
+            out << ",\n     \"objective\": {\"kind\": " << l.objective.kind << ", \"count\": " << l.objective.count << ", \"targets\": [";
+            const char* comma = "";
+            for (const Objective::Target& t : l.objective.targets) {
+                out << comma << "{\"shape\": " << t.shape << ", \"x\": " << t.x << ", \"y\": " << t.y << ", \"z\": " << t.z << ", \"zone\": " << t.zone << "}";
+                comma = ", ";
+            }
+            out << "]}";
+        }
+        out << "}";
     }
     out << (levels.empty() ? "]\n}\n" : "\n  ]\n}\n");
     return out.str();

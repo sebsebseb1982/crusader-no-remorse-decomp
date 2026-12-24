@@ -158,6 +158,7 @@ struct Stage {
     std::vector<NavSpot> route;              // from in to out, by what it needs
     std::vector<std::pair<std::size_t, std::size_t>> uses;  // (place in route, item in the district's items)
     std::vector<LevelItem> used;             // the items of `uses`
+    std::vector<std::pair<LevelItem, std::vector<NavSpot>>> targets;  // the machines he can come to, whole, and from where
     std::vector<LevelItem> backdrop;         // the building round the zone, inert
     std::vector<LevelItem> covers;           // the dark over the rooms of its map
     std::vector<LevelItem> veil;             // what of it hides rooms until he comes to their door, and what takes it away
@@ -197,6 +198,8 @@ private:
     bool add_wall(Stage& s);
     bool add_field(Stage& s);
     void hide_rooms(Stage& s);
+    void find_targets(Stage& s);
+    void set_objective(const std::vector<Stage>& stages);
     void scrub(Stage& s);
     void thin_out(Stage& s, int cap, int rank);
     bool pick(std::vector<Stage>& stages, int wanted);
@@ -1131,6 +1134,59 @@ void Builder::hide_rooms(Stage& s) {
 // What belongs to the original mission rather than to the place goes: its
 // teleports, its films and flags, the camera's moves; and what lies too far
 // from the zone to be seen from it.
+// The machines worth an objective that the player can walk up to, with nothing
+// in between: what he touches, he can shoot.
+void Builder::find_targets(Stage& s) {
+    s.targets.clear();
+    for (std::size_t k = 0; k < s.district.items.size(); ++k) {
+        const LevelItem& i = s.district.items[k];
+        if (!Objective::kind_of(i.shape) || i.frame >= Objective::whole_frames(i.shape)) continue;
+        const ShapeInfo& b = data.shapes[i.shape];
+        const bool m = i.flags & kFlagMirrored;
+        const std::int32_t w = (m ? b.footpad_y : b.footpad_x) * 16, d = (m ? b.footpad_x : b.footpad_y) * 16;
+        std::vector<NavSpot> from;
+        for (const NavSpot& at : s.walk.spots) {
+            // (48 units between his box and its own at most.)
+            if (at.x < i.x - w - 48 || at.x - 48 > i.x + 48 || at.y < i.y - d - 48 || at.y - 48 > i.y + 48) continue;
+            if (std::abs(at.z - i.z) > 24 || from.size() >= 12) continue;
+            if (std::any_of(from.begin(), from.end(), [&](const NavSpot& o) { return dist2(o.x, o.y, at.x, at.y) < 40 * 40; }) || !s.nav->clear_way(at, k, &s.walk) || !s.nav->clear_way(at, k, &s.walk, true)) continue;
+            from.push_back(at);
+        }
+        if (from.size() >= 4) s.targets.push_back({i, std::move(from)});
+    }
+}
+
+// What the mission asks for: machines of one kind when two zones have some, and
+// not all of them; else whatever machines there are.
+void Builder::set_objective(const std::vector<Stage>& stages) {
+    constexpr int kAny = Objective::kAny;
+    Objective of[kAny + 1];
+    std::set<int> zones[kAny + 1];
+    for (std::size_t k = 0; k < stages.size(); ++k) {
+        for (const auto& [i, from] : stages[k].targets) {
+            Objective::Target t{i.shape, i.x + stages[k].dx, i.y + stages[k].dy, i.z, static_cast<int>(k)};
+            for (const NavSpot& at : from) t.from.push_back({at.x + stages[k].dx, at.y + stages[k].dy, at.z});
+            for (int kind : {Objective::kind_of(i.shape), kAny}) of[kind].targets.push_back(t), zones[kind].insert(static_cast<int>(k));
+        }
+    }
+    std::string note = "  machines within reach:";
+    std::vector<int> kinds;
+    for (int k = 1; k <= kAny; ++k) {
+        note += " " + std::to_string(of[k].targets.size()) + " in " + std::to_string(zones[k].size()) + " zones" + (k < kAny ? "," : "");
+        if (k < kAny && of[k].targets.size() >= 3 && zones[k].size() >= 2) kinds.push_back(k);
+    }
+    if (kinds.empty() && !of[kAny].targets.empty()) kinds.push_back(kAny);
+    if (!kinds.empty()) {
+        const int kind = kinds[static_cast<std::size_t>(rng.below(static_cast<int>(kinds.size())))];
+        r.objective = std::move(of[kind]);
+        r.objective.kind = kind;
+        const int n = static_cast<int>(r.objective.targets.size());
+        r.objective.count = std::clamp((n * 2 + 2) / 3, std::min(n, 2), 8);
+        note += "; objective: " + std::to_string(r.objective.count) + " of kind " + std::to_string(kind);
+    }
+    r.notes.push_back(note);
+}
+
 void Builder::scrub(Stage& s) {
     s.x0 = s.y0 = kMapSize, s.x1 = s.y1 = 0;
     std::set<std::pair<int, int>> near;
@@ -1554,7 +1610,11 @@ bool Builder::pick(std::vector<Stage>& stages, int wanted) {
         }
         add_alarm_box(s);
         hide_rooms(s);
+        find_targets(s);
         scrub(s);
+        std::erase_if(s.targets, [&](const auto& t) {
+            return std::none_of(s.district.items.begin(), s.district.items.end(), [&](const LevelItem& i) { return i.uid == t.first.uid; });
+        });
         std::size_t items = s.district.items.size();
         for (const Stage& o : stages) items += o.district.items.size();
         if (items > kMostItems) {
@@ -1796,6 +1856,7 @@ Result Builder::build() {
     }
     r.exit_room = n - 1;
     r.biome = -1;
+    set_objective(stages);
     double squares = 0;
     int npcs = 0;
     for (const Stage& s : stages) squares += s.squares, npcs += s.npcs;
@@ -1805,6 +1866,39 @@ Result Builder::build() {
 }
 
 }  // namespace
+
+namespace {
+// By the DAMAGE.FLX records of these shapes: a broken one takes a frame past
+// the whole ones.
+struct Machine {
+    std::uint16_t shape;
+    int kind, whole;
+};
+constexpr Machine kMachines[] = {
+    // Tall cabinets.
+    {0x3BF, Objective::kComputers, 4}, {0x3C0, Objective::kComputers, 4}, {0x3C2, Objective::kComputers, 2}, {0x3C3, Objective::kComputers, 2},
+    // Control desks, the tall ones: shots pass over the others (0x1B0 to
+    // 0x1B3, 0x25D, 0x25E: 16 units high).
+    {0x257, Objective::kConsoles, 3}, {0x258, Objective::kConsoles, 3},
+    // Generators, and what turns by them.
+    {0x3C1, Objective::kGenerators, 2}, {0x0C8, Objective::kGenerators, 1}, {0x0FF, Objective::kGenerators, 1}, {0x2A5, Objective::kGenerators, 1},
+    {0x073, Objective::kGenerators, 1},
+};
+const Machine* machine(std::uint16_t shape) {
+    for (const Machine& m : kMachines) if (m.shape == shape) return &m;
+    return nullptr;
+}
+}  // namespace
+
+int Objective::kind_of(std::uint16_t shape) {
+    const Machine* m = machine(shape);
+    return m ? m->kind : kNone;
+}
+
+int Objective::whole_frames(std::uint16_t shape) {
+    const Machine* m = machine(shape);
+    return m ? m->whole : 0;
+}
 
 void review_expedition_maps(std::vector<int> maps) { review_maps = std::move(maps); }
 

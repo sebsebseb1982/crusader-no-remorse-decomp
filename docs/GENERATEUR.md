@@ -126,6 +126,15 @@ The first two zones have guards and soldiers; the hard kinds then come in under 
 
 By the pad out lie what the player would have bought between two missions: a weapon after the first zone, the plasma shield before the hard ones, then a heavier weapon and the graviton shield. The clips laid further on are for the weapons he can have.
 
+### Objective, end and next mission
+
+Until 2026-12-24 the last pad led back to the first: a mission had neither goal nor end. Now:
+
+- **The objective** (`Builder::set_objective`, `Objective`): machines to destroy, 2 in 3 of those the player can come to, 8 at most. One kind when two zones have some (computer cabinets, control desks, generators and pumps), else all kinds together. A machine counts when he can walk up to it, with nothing in between nor in the way of a level shot (`clear_way(…, shot)`): the low desks (16 units high) that shots pass over do not. Over 96 seeds, 95 missions have an objective; the BA-40 breaks 817 of the 831 machines, and as many as asked in each.
+- **Its state** is not saved: a machine is destroyed when it is no longer at its place, or shows a frame past its whole ones (`Objective::whole_frames`, from `DAMAGE.FLX`). The list lies in `NOLIMIT.JSON` ("objective").
+- **In play** (`Game::watch_objective`): a briefing on the computer screen as he arrives, with the zones concerned; what is left, in the corner, at each machine destroyed; the last pad sends him back to work before that.
+- **The end** (`Game::end_no_limit_mission`; the last pad leads to egg 0x1E of its own map, which the game takes for the end through `WorldHooks::mission_over`): the report and the pay (500, 40 a kill, 50 a machine), Weasel's shop, one level more each time, then the mission of the next seed with what the player carries, but for the key cards. The number of the mission is in the manifest ("mission"). An autosave is made as each begins.
+
 ### Checks
 
 ```sh
@@ -139,7 +148,7 @@ mapview data MAP --atlas out.png                            # a whole map in one
 
 `--review` also shows the dark rooms before and after their door (`dark…`), what is used (`use…`) and the long walls (`wall…`). `--compare` draws the same place in the generated level and on its original map, people and things to take left out: what is black in the first and drawn in the second is a hole. On seeds 7,401 to 7,424 (654 pictures) the scenery brought the holes from 104,882 blocks of pixels to about 6,700.
 
-For each seed: the editor's level check, no black object, the same level twice; then in the engine, on the level without its guards, a walk from the first pad to the last, step by step with the player's own move, taking the cards and using the readers, switches, lifts and alarm boxes on the way, each with a clear way to it as the game's *realistic reach* option asks, no dark left over his head; then, with the guards, a slow pass along the same way, where every zone must have somebody and the player be shot at in two zones or more. ctest `generator_expedition_tests` runs seeds 1 to 20.
+For each seed: the editor's level check, no black object, the same level twice; then in the engine, on the level without its guards, a walk from the first pad to the last, step by step with the player's own move, taking the cards and using the readers, switches, lifts and alarm boxes on the way, each with a clear way to it as the game's *realistic reach* option asks, no dark left over his head; the machines of the objective shot at with the first weapon, from where he comes up to them; then, with the guards, a slow pass along the same way, where every zone must have somebody and the player be shot at in two zones or more. ctest `generator_expedition_tests` runs seeds 1 to 20.
 
 Version 40, seeds 1 to 192: all pass.
 

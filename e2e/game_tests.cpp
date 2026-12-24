@@ -2252,7 +2252,28 @@ void test_no_limit_menu(const std::filesystem::path& data) {
     CHECK(w.current_map() == map && w.state.difficulty == 2);
     const ObjId arrival = find_teleport_egg(w, kTeleportStartEgg);
     CHECK(arrival && w.get(1)->x == w.get(arrival)->x && w.get(1)->y == w.get(arrival)->y);
+    // The briefing, on the computer screen, then the game goes on.
+    const auto shot = [&](const char* name) {
+        const char* shots = std::getenv("TRAIL_SHOTS");
+        if (!shots) return;
+        for (int f = 0; f < 200; ++f) game.update(kFrameUs);
+        Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+        game.render(screen);
+        write_png(std::filesystem::path(shots) / name, screen, game.palette());
+    };
+    const auto read = [&](const char* name) {
+        for (int i = 0; i < 200 && !game.screen(); ++i) game.update(kFrameUs);
+        const bool there = dynamic_cast<const ComputerGump*>(game.screen()) != nullptr;
+        if (there) shot(name);
+        for (int i = 0; i < 30 && dynamic_cast<const ComputerGump*>(game.screen()); ++i) {
+            for (int f = 0; f < 30; ++f) game.update(kFrameUs);
+            press(game, 0x01, false, 0x1B);
+        }
+        return there && !dynamic_cast<const ComputerGump*>(game.screen());
+    };
+    CHECK(read("no-limit-briefing.png"));
     for (int i = 0; i < 120; ++i) game.update(kFrameUs);
+    CHECK(!game.screen());
     CHECK(game.machine().faults().empty() && w.current_map() == map);
     // The first mission's kit (issue #52: no weapon): the BA-40, its clips,
     // a blast pack, an energy cube carried; the battery and the ionic shield
@@ -2298,6 +2319,80 @@ void test_no_limit_menu(const std::filesystem::path& data) {
     CHECK(!game.menu());
     game.update(kFrameUs);
     CHECK(game.no_limit_seed() == 43 && game.mod() == dir / "mission-43");
+    // Its end: on the last pad, the report, Weasel's shop, then the next
+    // mission with what the player carries.
+    {
+        CHECK(read("no-limit-briefing-2.png"));
+        World& w43 = game.world();
+        ObjId end = 0;
+        w43.for_each([&](const Item& i) {
+            if (w43.family_of(i.shape) == 8 && i.frame == 0 && (i.quality & 0xFF) == kTeleportStartEgg) end = i.id;
+        });
+        CHECK(end != 0);
+        if (!end) return;
+        const ObjId shotgun = w43.create(0x32F, 0);
+        CHECK(shotgun && add_item_cru(w43, w43.pop_to_coords(w43.get(1)->x, w43.get(1)->y, w43.get(1)->z), false));
+        w43.get(carried(w43, 0x32F))->quality = 3;
+        w43.set_npc_word(1, 0x15, 2);
+        game.machine().globals()[0x0B] = 5;  // five guards shot
+        const Kit before = kit_of(w43);
+        const Item egg = *w43.get(end);
+        const Item home = *w43.get(1);
+        const auto to_the_end = [&] { w43.teleport(1, egg.x + 23, egg.y + 23, egg.z, w43.current_map()); };
+        // Not before the objective is met: he is told so, and stays.
+        const auto m43 = editor::gen::Manifest::read(dir / "mission-43");
+        CHECK(m43 && m43->levels.size() == 1);
+        const editor::gen::Objective objective = m43 ? m43->levels[0].objective : editor::gen::Objective{};
+        CHECK(objective.count >= 1 && objective.count <= static_cast<int>(objective.targets.size()));
+        to_the_end();
+        CHECK(read("no-limit-refused.png"));
+        for (int i = 0; i < 60; ++i) game.update(kFrameUs);
+        CHECK(!game.screen() && game.no_limit_seed() == 43 && w43.get(1)->x == egg.x + 23);
+        w43.teleport(1, home.x, home.y, home.z, w43.current_map());
+        for (int i = 0; i < 60; ++i) game.update(kFrameUs);
+        for (int k = 0; k < objective.count; ++k) {
+            ObjId machine = 0;
+            const auto& t = objective.targets[static_cast<std::size_t>(k)];
+            w43.for_each([&](const Item& i) { if (i.shape == t.shape && i.x == t.x && i.y == t.y && i.z == t.z) machine = i.id; });
+            CHECK(machine != 0);
+            // (Through the game's own damage, or gone.)
+            if (k % 2) w43.destroy(machine);
+            else w43.get(machine)->frame = static_cast<std::uint8_t>(editor::gen::Objective::whole_frames(t.shape));
+            for (int i = 0; i < 40; ++i) game.update(kFrameUs);
+            if (k == 0 && std::getenv("TRAIL_SHOTS")) {
+                Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+                game.render(screen);
+                write_png(std::filesystem::path(std::getenv("TRAIL_SHOTS")) / "no-limit-destroyed.png", screen, game.palette());
+            }
+        }
+        to_the_end();
+        CHECK(read("no-limit-report.png"));
+        for (int i = 0; i < 600 && !dynamic_cast<const WeaselGump*>(game.screen()); ++i) game.update(kFrameUs);
+        CHECK(dynamic_cast<const WeaselGump*>(game.screen()) != nullptr);
+        CHECK(carried(w43, 0x4ED) && w43.get(carried(w43, 0x4ED))->quality == 700 + 50 * objective.count);
+        for (int i = 0; i < 200 && game.no_limit_seed() == 43; ++i) {
+            // (Held: his movies end after their fade in.)
+            game.key(0x01, false, true, 0, 0x1B);
+            for (int f = 0; f < 60 && (f < 2 || game.movie()); ++f) game.update(kFrameUs);
+            game.key(0x01, false, false, 0);
+            for (int f = 0; f < 5; ++f) game.update(kFrameUs);
+        }
+        CHECK(game.no_limit_seed() == 44 && !game.menu());
+        for (int i = 0; i < 60; ++i) game.update(kFrameUs);
+        World& w44 = game.world();
+        Kit after = kit_of(w44);
+        std::erase_if(after.items, [](const auto& i) { return i.first == 0x4ED; });
+        if (!(after == before)) {
+            for (const Kit* k : std::initializer_list<const Kit*>{&before, &after}) {
+                for (const auto& [s, q] : k->items) std::fprintf(stderr, " %03X:%u", s, q);
+                std::fprintf(stderr, " battery %d shield %d\n", k->battery, k->shield);
+            }
+        }
+        CHECK(after == before);
+        CHECK(w44.get(w44.active_weapon(1)) && w44.get(w44.active_weapon(1))->shape == 0x32F);
+        const auto next = editor::gen::Manifest::read(dir / "mission-44");
+        CHECK(next && next->levels.front().mission == 2);
+    }
     // "New game" (clicked: the menu has "no limit" selected): the game's own
     // maps and saves again.
     press(game, 0x01, false, 0x1B);

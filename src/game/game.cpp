@@ -258,6 +258,10 @@ constexpr std::uint16_t kTriggerDoorShapes[] = {
 constexpr int kFloppyScale = 2, kFloppyMargin = 8;
 // The label of Game::toggle_original_view (F3): 2 s, in the main menu's version font.
 constexpr std::uint32_t kViewLabelUs = 2'000'000;
+// The same label, for what a No Limit mission asks (watch_objective), and how
+// long after the arrival its briefing comes.
+constexpr std::uint32_t kObjectiveLabelUs = 4'000'000;
+constexpr std::uint32_t kBriefingTicks = 60;
 constexpr int kViewLabelFont = 7;
 
 std::vector<std::uint8_t> load_damage_table(const std::filesystem::path& file) {
@@ -459,6 +463,10 @@ void Game::set_config(GameConfig config) {
 
 // @orig 1028:03F6
 void Game::reset_world() {
+    no_limit_end_ = 0;
+    no_limit_done_ = -1;
+    no_limit_brief_ = false;
+    no_limit_look_ = 0;
     voxel_was_visible_ = false;
     pending_roll_direction_.reset();
     player_heading_valid_ = false;
@@ -609,6 +617,11 @@ void Game::reset_world() {
     hooks.show_message = [this](const std::string& text) { show_message(text); };
     hooks.autosave = [this] { autosave(); };
     hooks.autosave_soon = [this] { request_autosave(); };
+    hooks.mission_over = [this] {
+        if (!no_limit()) return false;
+        if (!no_limit_end_) no_limit_end_ = objective_done() < no_limit_objective_.count ? 4 : 1;
+        return true;
+    };
     hooks.designated_target_moved = [this](ObjId item, std::int32_t x, std::int32_t y, std::int32_t z) {
         designated_target_moved(*kernel_, *world_, anims_, item, x, y, z);
     };
@@ -1431,6 +1444,7 @@ void Game::toggle_original_view() {
     original_view_ = !original_view_;
     if (original_view_) original_config_ = config_.without_enhancements();
     view_label_us_ = kViewLabelUs;
+    view_label_ = original_view_ ? tr("ORIGINAL GAME") : tr("ENHANCED GAME");
 }
 
 // The label of the view just switched to, in the screen's top left
@@ -1440,7 +1454,7 @@ void Game::toggle_original_view() {
 // @orig none: port addition (F3, the original game)
 void Game::draw_view_label(Surface8& screen) const {
     if (view_label_us_ == 0 || !world_) return;
-    const std::string_view text = original_view_ ? tr("ORIGINAL GAME") : tr("ENHANCED GAME");
+    const std::string_view text = view_label_;
     const TextWriter writer(fonts_, kViewLabelFont);
     constexpr int kPad = 4, kAbove = 32, kHeight = 48;
     Surface8 scratch(writer.measure(text).width + 2 * kPad, kHeight);
@@ -1649,8 +1663,11 @@ void Game::update(std::uint32_t elapsed_us) {
     if (pending_no_limit_) {
         const int difficulty = pending_no_limit_;
         pending_no_limit_ = 0;
+        no_limit_end_ = 0;
         if (!start_no_limit(difficulty)) open_menu(menu_no_game_);
     }
+    if (no_limit() && !modal() && !movie_) watch_objective();
+    if (no_limit_end_ && !modal() && !movie_) end_no_limit_mission();
     autosave_icon_us_ -= std::min(autosave_icon_us_, elapsed_us);
     view_label_us_ -= std::min(view_label_us_, elapsed_us);
     // Port addition: the rail gun's shots fade.
@@ -3907,6 +3924,145 @@ void Game::give_no_limit_kit() {
     give(0x582);      // ENERGY
 }
 
+// What the player carries into the next No Limit mission: his weapons with
+// what is left in them, their ammunition, his things and his credits; not the
+// key cards, that open nothing there.
+// @orig none: port addition (Crusader: No Limit)
+Game::CarriedKit Game::carried_kit() const {
+    CarriedKit kit;
+    world_->for_each([&](const Item& i) {
+        // (The datalink and the container of every new game.)
+        if (i.parent == 1 && i.shape != 0x4D4 && i.shape != 0x598 && i.shape != 0x111) kit.items.push_back({i.shape, i.quality});
+    });
+    if (const Item* weapon = world_->get(world_->active_weapon(1))) kit.weapon = weapon->shape;
+    kit.battery = world_->state.battery;
+    kit.energy = world_->npc_word(1, 0x57);
+    kit.shield = world_->npc_word(1, kNpcShieldLevel);
+    return kit;
+}
+
+// @orig none: port addition (Crusader: No Limit)
+void Game::give_kit(const CarriedKit& kit) {
+    const Item* player = world_->get(1);
+    if (!player) return;
+    const std::int32_t x = player->x, y = player->y, z = player->z;  // creating may move the items
+    for (const auto& [shape, quality] : kit.items) {
+        const ObjId id = world_->create(shape, 0);
+        if (!id) continue;
+        set_quality_and_combine(*world_, id, quality);
+        if (!add_item_cru(*world_, world_->pop_to_coords(x, y, z), false)) continue;
+        if (const ObjId had = carried(*world_, shape)) set_quality_and_combine(*world_, had, quality);
+    }
+    for (int slot = 1; slot <= 5; ++slot) {
+        const Item* weapon = world_->get(world_->npc_equip(1, slot));
+        if (weapon && weapon->shape == kit.weapon) world_->set_npc_word(1, 0x15, static_cast<std::uint16_t>(slot));
+    }
+    world_->state.battery = kit.battery;
+    world_->set_npc_word(1, kNpcShieldLevel, kit.shield);
+    world_->set_npc_word(1, 0x57, std::max<std::uint16_t>(kit.energy, 0x960));  // the first mission's at least
+}
+
+// Told by the world alone: a machine that is gone, or broken, is destroyed.
+// @orig none: port addition (Crusader: No Limit)
+int Game::objective_done(std::string* zones) const {
+    using editor::gen::Objective;
+    const auto& targets = no_limit_objective_.targets;
+    std::vector<bool> whole(targets.size());
+    world_->for_each([&](const Item& i) {
+        if (!Objective::kind_of(i.shape) || i.frame >= Objective::whole_frames(i.shape)) return;
+        for (std::size_t k = 0; k < targets.size(); ++k) {
+            const Objective::Target& t = targets[k];
+            if (t.shape == i.shape && t.x == i.x && t.y == i.y && t.z == i.z) whole[k] = true;
+        }
+    });
+    if (zones) {
+        std::set<int> left;
+        for (std::size_t k = 0; k < targets.size(); ++k) if (whole[k]) left.insert(targets[k].zone + 1);
+        zones->clear();
+        for (int z : left) *zones += (zones->empty() ? "" : ", ") + std::to_string(z);
+    }
+    return static_cast<int>(std::count(whole.begin(), whole.end(), false));
+}
+
+// @orig none: port addition (Crusader: No Limit)
+std::string Game::objective_text(int count) const {
+    using editor::gen::Objective;
+    const int kind = no_limit_objective_.kind;
+    std::string zones;
+    objective_done(&zones);
+    return std::string(tr("To destroy:")) + "^" + std::to_string(count) + " " +
+           std::string(kind == Objective::kComputers    ? tr("computers")
+                       : kind == Objective::kConsoles   ? tr("control desks")
+                       : kind == Objective::kGenerators ? tr("generators")
+                                                        : tr("machines")) +
+           "^" + tr("Zones:") + " " + zones;
+}
+
+// A title of the computer screen (20 columns), underlined.
+// @orig none: port addition (Crusader: No Limit)
+static std::string screen_title(const std::string& title) {
+    return title + "^" + std::string(std::min<std::size_t>(title.size(), 19), '-') + "^^";
+}
+
+// The briefing as the mission begins, then a word at each machine destroyed.
+// @orig none: port addition (Crusader: No Limit)
+void Game::watch_objective() {
+    if (kernel_->ticks() < no_limit_look_) return;
+    no_limit_look_ = kernel_->ticks() + 15;
+    const int count = no_limit_objective_.count, done = count ? objective_done() : 0;
+    const std::string mission = std::string(tr("MISSION")) + " " + std::to_string(no_limit_mission_);
+    if (no_limit_brief_) {
+        no_limit_brief_ = false;
+        no_limit_done_ = done;
+        read_computer(screen_title(mission) + (count ? objective_text(count) + "^^" + tr("Then leave by the last teleporter.") : std::string(tr("Leave by the last teleporter."))));
+        return;
+    }
+    if (no_limit_done_ >= 0 && done > no_limit_done_ && no_limit_done_ < count) {
+        view_label_ = done >= count ? std::string(tr("OBJECTIVE COMPLETE")) : std::string(tr("LEFT TO DESTROY:")) + " " + std::to_string(count - done);
+        view_label_us_ = kObjectiveLabelUs;
+    }
+    no_limit_done_ = done;
+}
+
+// @orig none: port addition (Crusader: No Limit)
+void Game::end_no_limit_mission() {
+    if (no_limit_end_ == 4) {
+        // Not before he has done what the mission asks for.
+        no_limit_end_ = 0;
+        read_computer(screen_title(tr("OBJECTIVE NOT MET")) + objective_text(no_limit_objective_.count - objective_done()));
+    } else if (no_limit_end_ == 1) {
+        // The kills, as VMAIL's board counts them (globals 0x0B to 0x1B, two
+        // bytes each), are what the mission pays.
+        int kills = 0;
+        const auto& globals = machine_->globals();
+        for (std::size_t at = 0x0B; at <= 0x1B; at += 2) kills += globals[at] | globals[at + 1] << 8;
+        const int destroyed = no_limit_objective_.count ? objective_done() : 0;
+        const int pay = 500 + 40 * kills + 50 * destroyed;
+        if (const ObjId had = carried(*world_, 0x4ED)) {
+            set_quality_and_combine(*world_, had, static_cast<std::uint16_t>(std::min(60000, world_->get(had)->quality + pay)));
+        } else if (const ObjId credits = world_->create(0x4ED, 0)) {
+            const Item& p = *world_->get(1);
+            const std::int32_t x = p.x, y = p.y, z = p.z;
+            set_quality_and_combine(*world_, credits, static_cast<std::uint16_t>(pay));
+            add_item_cru(*world_, world_->pop_to_coords(x, y, z), false);
+        }
+        no_limit_end_ = 2;
+        read_computer(screen_title(tr("MISSION COMPLETE")) + tr("Seed:") + " " + std::to_string(no_limit_seed_) +
+                      "^" + tr("Kills:") + " " + std::to_string(kills) + "^" + tr("Machines:") + " " + std::to_string(destroyed) + "^" + tr("Pay:") + " " + std::to_string(pay) + " cr.^^" +
+                      tr("Weasel is waiting."));
+    } else if (no_limit_end_ == 2) {
+        // Each mission opens a level more of the shop, up to the last one.
+        no_limit_end_ = 3;
+        show_weasel(std::min(13, 2 + no_limit_mission_));
+    } else {
+        no_limit_end_ = 0;
+        const CarriedKit kit = carried_kit();
+        const int difficulty = world_->state.difficulty, next = no_limit_mission_ + 1;
+        no_limit_next_seed_ = 0;
+        if (!start_no_limit(difficulty, next, &kit)) open_menu(menu_no_game_);
+    }
+}
+
 // The seed that goes on from the mission of `dir` generated last, 0 when its run
 // of seeds is over or when there is none.
 // @orig none: port addition (Crusader: No Limit)
@@ -3932,7 +4088,7 @@ static std::uint32_t next_no_limit_seed(const std::filesystem::path& dir) {
 }
 
 // @orig none: Crusader: No Limit from the menu (port addition)
-bool Game::start_no_limit(int difficulty) {
+bool Game::start_no_limit(int difficulty, int mission, const CarriedKit* kit) {
     namespace gen = editor::gen;
     std::uint32_t seed = no_limit_next_seed_;
     no_limit_next_seed_ = 0;
@@ -3958,6 +4114,7 @@ bool Game::start_no_limit(int difficulty) {
             const int source = gen::kExpeditionSource;
             const std::filesystem::path mod = no_limit_dir_ / ("mission-" + std::to_string(seed));
             int map = 0;
+            gen::Objective objective;
             if (std::filesystem::exists(mod)) {
                 // Drawn before: the same seed gives the same level, already
                 // there with its saves. Another folder of that name is left
@@ -3969,17 +4126,21 @@ bool Game::start_no_limit(int difficulty) {
                     continue;
                 }
                 map = manifest->levels.front().map;
+                mission = manifest->levels.front().mission;
+                objective = manifest->levels.front().objective;
             } else {
                 editor::Project project(data_, mod);
-                const std::vector<gen::GeneratedLevel> levels =
+                std::vector<gen::GeneratedLevel> levels =
                     gen::generate_mission_levels(project, *no_limit_data_, seed, source, error);
                 if (levels.empty()) {
                     std::fprintf(stderr, "Crusader: No Limit: %s\n", error.c_str());
                     continue;
                 }
                 project.save();
+                levels.front().entry.mission = mission;
                 gen::record_levels(mod, levels);
                 map = levels.front().map;
+                objective = levels.front().entry.objective;
             }
             if (!no_limit()) campaign_ = {mod_, save_dir_, start_map_, start_egg_};
             use_mod(mod, mod / "SAVEGAME");
@@ -3989,7 +4150,13 @@ bool Game::start_no_limit(int difficulty) {
             std::printf("Crusader: No Limit, seed %u: map %d in %s\n", seed, start_map_,
                         mod.string().c_str());
             new_game(difficulty);
-            give_no_limit_kit();
+            no_limit_mission_ = mission;
+            no_limit_objective_ = std::move(objective);
+            no_limit_brief_ = true;
+            no_limit_look_ = kernel_->ticks() + kBriefingTicks;
+            request_autosave();  // what he comes with is not lost with him
+            if (kit) give_kit(*kit);
+            else give_no_limit_kit();
             return true;
         }
     } catch (const std::exception& e) {

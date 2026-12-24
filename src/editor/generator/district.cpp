@@ -412,7 +412,7 @@ int DistrictNav::Reach::find(const NavSpot& s) const {
     return it != index.end() && it->first == key_of(s) ? it->second : -1;
 }
 
-bool DistrictNav::clear_way(const NavSpot& s, std::size_t item, const Reach* r) const {
+bool DistrictNav::clear_way(const NavSpot& s, std::size_t item, const Reach* r, bool shot) const {
     struct Box {
         double lo[3], hi[3];
     };
@@ -461,6 +461,17 @@ bool DistrictNav::clear_way(const NavSpot& s, std::size_t item, const Reach* r) 
     };
     const auto mid = [&](int k) { return std::round((goal.lo[k] + goal.hi[k]) / 2); };
     const double nx = std::clamp(x, goal.lo[0] + 0.5, goal.hi[0] - 0.5), ny = std::clamp(y, goal.lo[1] + 0.5, goal.hi[1] - 0.5), top = goal.hi[2] - 0.5;
+    if (shot) {
+        // (Straight towards its middle, at the height of the muzzle, or down to
+        // a lower thing.)
+        for (int up : {kTall / 2, kTall * 5 / 16}) {
+            const double from[3] = {x, y, static_cast<double>(s.z + up)};
+            const double to[3] = {mid(0), mid(1), std::clamp(from[2], goal.lo[2] + 0.5, top)};
+            const double at = entry(goal, from, to);
+            if (std::none_of(solid.begin(), solid.end(), [&](const Box& b) { return entry(b, from, to) < at; })) return true;
+        }
+        return false;
+    }
     const double ends[4][3] = {{mid(0), mid(1), mid(2)}, {mid(0), mid(1), top}, {nx, ny, mid(2)}, {nx, ny, top}};
     for (int up : {kTall * 5 / 8, kTall - 4}) {
         const double from[3] = {x, y, static_cast<double>(s.z + up)};
