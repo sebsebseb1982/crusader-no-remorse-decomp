@@ -124,6 +124,8 @@ On the original maps nine posts in ten do not make their NPC by themselves (bit 
 
 The first two zones have guards and soldiers, and their hatches of spider bombs (`SPIDPAD`: 150 points a bomb, each time their link acts) stay shut (version 45; one opens from the third on, two from the sixth); the hard kinds then come in under a sum that grows. Those that kill at a stroke (the enforcer's UV-9 takes 250 points, through any shield; the player has 150) are one or two a zone, from difficulty 3 on.
 
+The last pad is held (version 48): a chief, a storm trooper then an elite from the third mission on, with two to four others, 176 to 576 units from the pad and apart from each other. They are taken before all the others under the same cap, so the end is held without more people in the zone.
+
 By the pad out lie what the player would have bought between two missions: a weapon after the first zone, the plasma shield before the hard ones, then a heavier weapon and the graviton shield. The clips laid further on are for the weapons he can have.
 
 ### Objective, end and next mission
@@ -165,6 +167,8 @@ The walk also tells what the scenery alone does to him (`hurt:` lines): until ve
 | 2 (96) | 48 | 3 | 8 | 7 | 22 | 46 |
 | 4 (96) | 46 | 8 | 7 | 16 | 17 | 40 |
 | 8 (96) | 25 | 13 | 8 | 30 | 39 | 47 |
+
+With the squad of version 48: 54 % of the first missions won (288 seeds), 36 % of the fourth ones (96). The slow pass counts who holds the last pad as he comes to it: 2 to 8 of them in seeds 1 to 96, wherever he lived to see it.
 
 Version 40, seeds 1 to 192: all pass.
 

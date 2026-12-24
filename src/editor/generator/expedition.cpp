@@ -152,7 +152,7 @@ struct Stage {
     std::int32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // the zone
     NavSpot in, out;
     double squares = 0, furniture = 0;
-    int threats = 0, npcs = 0, workers = 0, called = 0, spiders = 0, storeys = 1;
+    int threats = 0, npcs = 0, workers = 0, called = 0, spiders = 0, squad = 0, storeys = 1;
     int always = 0;                          // of the npcs: those there at any difficulty
     std::map<std::uint16_t, double> look;
     int converted = 0, removed = 0, cards = 0, native = 0, locked = 0, switches = 0, boxes = 0, fields = 0, posted = 0;
@@ -206,7 +206,7 @@ private:
     void find_targets(Stage& s);
     void set_objective(const std::vector<Stage>& stages, std::vector<Objective::Target> cards);
     void scrub(Stage& s);
-    void thin_out(Stage& s, int cap, int rank);
+    void thin_out(Stage& s, int cap, int rank, bool last);
     bool pick(std::vector<Stage>& stages, int wanted);
     int free_link(const std::vector<LevelItem>& items, int from, int to) const;
     std::vector<int> places(const Stage& s, std::int32_t half) const;
@@ -1539,7 +1539,7 @@ void Builder::scrub(Stage& s) {
 // leave, and so do those too near the arrival. `rank` is the zone's place in
 // the mission: the first two have guards and soldiers only, then the hard ones
 // come in, up to a sum that grows (the late maps have nothing else).
-void Builder::thin_out(Stage& s, int cap, int rank) {
+void Builder::thin_out(Stage& s, int cap, int rank, bool last) {
     std::vector<LevelItem>& items = s.district.items;
     const bool weak = rank < 2;
     const int budget = cap * (rank < 2 ? 15 : 20 + 4 * rank) / 10;
@@ -1569,6 +1569,30 @@ void Builder::thin_out(Stage& s, int cap, int rank) {
         const bool by = std::any_of(s.route.begin(), s.route.end(), [&](const NavSpot& w) { return dist2(w.x, w.y, i.x, i.y) < 480 * 480 && std::abs(w.z - i.z) < 48; });
         if (by && p.draw % 3) p.draw /= 8;
         posts.push_back(p);
+    }
+    // The end of the mission is held: a squad round the last pad, its chief a
+    // storm trooper, then an elite; the first ones taken.
+    if (last) {
+        std::vector<NavSpot> round;
+        for (int id : places(s, 32)) {
+            const NavSpot& at = s.walk.spots[static_cast<std::size_t>(id)];
+            const std::int64_t far = dist2(at.x, at.y, s.out.x, s.out.y);
+            if (far >= 176 * 176 && far <= 576 * 576 && std::abs(at.z - s.out.z) <= 24 && s.nav->in_view(at) && !behind_black(s, at.x - 7, at.y - 7, at.z + 30) &&
+                dist2(at.x, at.y, s.in.x, s.in.y) >= 448 * 448) round.push_back(at);
+        }
+        const int squad = options.mission < 3 ? 3 : options.mission < 6 ? 4 : 5;
+        std::vector<NavSpot> stood;
+        for (int tries = 0; tries < 60 && !round.empty() && static_cast<int>(stood.size()) < squad; ++tries) {
+            const NavSpot at = round[static_cast<std::size_t>(rng.below(static_cast<int>(round.size())))];
+            if (std::any_of(stood.begin(), stood.end(), [&](const NavSpot& o) { return dist2(o.x, o.y, at.x, at.y) < 232 * 232; })) continue;
+            const int type = stood.empty() ? (options.mission < 3 ? 8 : 15) : stood.size() % 2 ? 9 : 4;
+            const auto pair = make_monster_pair(at.x - 7, at.y - 7, at.z, type, 1);
+            Post p{pair.first, pair.second, threat(type), static_cast<std::uint32_t>(stood.size())};
+            p.walked = true;
+            posts.push_back(p);
+            stood.push_back(at);
+        }
+        s.squad = static_cast<int>(stood.size());
     }
     // Too few of them: others are posted.
     int there = 0;
@@ -1867,7 +1891,7 @@ Result Builder::build() {
         // of them, with a tenth more people each time.
         const int further = std::clamp(options.mission - 1, 0, 5);
         const int first = 7 + further, others = std::clamp(static_cast<int>(s.squares * (0.6 + 0.15 * k)), 8, 16 + 4 * k);
-        thin_out(s, k == 0 ? first : others + others * further / 10, k + further);
+        thin_out(s, k == 0 ? first : others + others * further / 10, k + further, k + 1 == n);
     }
 
     // Laid on the map in rows, out of each other's reach.
@@ -2081,7 +2105,7 @@ Result Builder::build() {
         const int locks = static_cast<int>(s.uses.size());
         r.notes.push_back("  " + std::to_string(k) + " " + s.district.name() + ": " + std::to_string(static_cast<int>(s.squares + 0.5)) + " squares, " +
                           std::to_string(s.storeys) + " storeys, " + std::to_string(s.npcs) + " fighters (threat " + std::to_string(s.threats) + "), " +
-                          std::to_string(s.called) + " more on call, " + std::to_string(s.workers) + " workers, " + std::to_string(s.spiders) + " spider hatches, " + std::to_string(static_cast<int>(s.furniture)) + " things a square, way of " +
+                          std::to_string(s.called) + " more on call, " + std::to_string(s.workers) + " workers, " + (s.squad ? std::to_string(s.squad) + " round the last pad, " : std::string()) + std::to_string(s.spiders) + " spider hatches, " + std::to_string(static_cast<int>(s.furniture)) + " things a square, way of " +
                           std::to_string(st.way.size() / 32) + " squares' width, " + std::to_string(locks) + " things to use on the way, " +
                           std::to_string(s.sealed.size()) + " doors kept shut, " + std::to_string(s.locked) + " readers added, " + std::to_string(s.switches) + " switches added, " + std::to_string(s.boxes) + " alarm boxes added, " + std::to_string(s.fields) + " energy fields, " + std::to_string(s.cards) + " cards laid, " + std::to_string(s.converted) + " doors made automatic, " + std::to_string(s.veiled) + " rooms dark till their door, " +
                           std::to_string(s.removed) + " energy walls gone, at (" + std::to_string(room.x0) + ".." + std::to_string(room.x1) + ", " +

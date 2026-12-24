@@ -1720,7 +1720,7 @@ bool fight_expedition(const std::filesystem::path& data, const std::filesystem::
     run_frames(game, 60);
     World& w = game.world();
     constexpr int kFull = 200;
-    int hurt_in = 0, empty = 0;
+    int hurt_in = 0, empty = 0, holding = -1;  // holding: those round the last pad as he comes to it
     std::string line;
     for (const auto& st : generated.result.stages) {
         std::set<ObjId> met;
@@ -1734,6 +1734,13 @@ bool fight_expedition(const std::filesystem::path& data, const std::filesystem::
             const gen::Spot& at = st.way[s];
             if (s + 12 > st.way.size()) break;  // (not onto the pad)
             w.teleport(1, at.x, at.y, at.z, generated.map);
+            if (holding < 0 && &st == &generated.result.stages.back() && std::abs(at.x - st.out.x) < 768 && std::abs(at.y - st.out.y) < 768) {
+                holding = 0;
+                for (int id = 2; id < 256; ++id) {
+                    const Item* n = w.get(static_cast<ObjId>(id));
+                    holding += n && !w.is_dead(static_cast<ObjId>(id)) && std::abs(n->x - st.out.x) < 640 && std::abs(n->y - st.out.y) < 640;
+                }
+            }
             for (int f = 0; f < 30; f += 3) {
                 w.set_npc_word(1, 0x00, kFull);  // (kept alive)
                 const int energy = w.npc_word(1, 0x57);
@@ -1760,7 +1767,7 @@ bool fight_expedition(const std::filesystem::path& data, const std::filesystem::
             break;
         }
     }
-    std::printf("  with the enemies:%s\n", line.c_str());
+    std::printf("  with the enemies:%s %d hold the last pad\n", line.c_str(), holding);
     if (empty) std::fprintf(stderr, "seed %u: %d zones without anybody on the way\n", seed, empty);
     if (hurt_in < 2) std::fprintf(stderr, "seed %u: the player is hurt in %d zones only\n", seed, hurt_in);
     return empty == 0 && hurt_in >= 2;
