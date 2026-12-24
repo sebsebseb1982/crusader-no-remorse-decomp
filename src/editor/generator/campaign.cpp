@@ -237,7 +237,7 @@ std::vector<GeneratedLevel> generate_mission_levels(Project& project, const Game
         }
         return {};
     }
-    project.store_map(static_cast<std::size_t>(map), g.result.level);
+    project.store_map(static_cast<std::size_t>(map), pack_backdrop(project, g.result));
     return {g};
 }
 

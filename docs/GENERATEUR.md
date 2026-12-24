@@ -104,9 +104,11 @@ The rooms were the designers', but not what makes them a level: the corridors, t
 1. **Pick**: a map (`kMaps`, weighted by what each has to give), a district, a zone of it with 3 enemies or more. One too large is **carved**: from a place, door after door, until there is enough; the doors around stay shut, so another seed walks another part of the building.
 2. **Ways in and out**: the designers' own pads when there are some, else a pad like the map's own; the other pads go, so that a pad in sight leads somewhere.
 3. **Doors**: each keeps its reader, panel or switch when the player can come to it (and the card is laid in the part he reaches first, when the map's is not there). A door that nothing opens any more becomes automatic. Now and then a card reader is added by an automatic door. An energy wall whose switch stayed behind gets another (`add_switch`), on a wall that faces the camera, somewhere the player can come before it. A zone where nothing is to be used gets a card reader at one of its doors, or an energy wall across a narrow passage with its switch (`add_lock`, `add_wall`): in seeds 1 to 200 the zones without anything to use went from 53 to 31 in 100.
-4. **Scrub**: only what is seen from where the player walks stays; the scripts of the mission, the black covers and what could shut the way later go. Version 38, from the review of the pictures (`--review`): a wall stays when the room runs along a third of it (one that only touches it with its end drew a lit bar in the dark), a black wall also when it hides the back of a wall that stays; things and furniture stay on this side of the walls only, with a floor of their storey under them, or on a piece of furniture that stays; upstairs, no black wall nor post of a storey that is not there; past the floor's edge, what does not hold to the ground piece by piece goes. The tops of walls and of tall machines are no floor (a way went over them).
-5. **People** (`thin_out`): see below.
-6. **Order**: the least defended zone first. Supplies lie off the way.
+4. **Alarm box** (`add_alarm_box`, version 39): the card readers are dead while the alarm sounds. A zone without a box that the player reaches before anything shut gets one, on a wall, off the way.
+5. **Dark rooms** (`hide_rooms`, version 39): on the original maps many a room is dark until its door opens. Black tiles (`0x21A`, then `0x003`) are laid exactly over a room behind doors, and a `ONCEEGG` at each door takes them away through relays (`0x4B1`). About four zones in ten have one or more.
+6. **Scrub and scenery**: what the player sees from where he walks acts (doors, switches, people); the scripts of the mission and what could shut the way later go. The rest of the building stays as **scenery** up to 1,536 units round the zone: no link, nobody, nothing to take, nothing solid on the way. It is packed in glob eggs (`pack_backdrop`), one a square of 512 units, which the engine opens near the player only, as on the original maps: the item table has 10,240 slots. Until version 38 the building was cut at the walls of the zone, and a dozen rules caught up with the cuts (walls ending in the void, floating pipes, bare floor strips); none is needed any more.
+7. **People** (`thin_out`): see below.
+8. **Order**: the least defended zone first. Supplies lie off the way.
 
 ### People
 
@@ -125,11 +127,17 @@ By the pad out lie what the player would have bought between two missions: a wea
 ```sh
 generator_data_tests data FIRST N --expedition              # walked and fought in, seed by seed
 generator_data_tests data SEED 1 --expedition --review DIR  # views along the way of each zone
+generator_data_tests data FIRST N --compare DIR [--views N] --expedition  # each zone beside its original map, same camera
+generator_data_tests data SEED 1 --expedition --maps 2,28 --review DIR  # zones of these maps only
 generator_data_tests data 1 1 --districts MAP                   # the districts and zones of a map
 mapview data MAP --atlas out.png                            # a whole map in one picture
 ```
 
-For each seed: the editor's level check, no black object, the same level twice; then in the engine, on the level without its guards, a walk from the first pad to the last, step by step with the player's own move, taking the cards and using the readers, switches, lifts and alarm boxes on the way; then, with the guards, a slow pass along the same way, where every zone must have somebody and the player be shot at in two zones or more. ctest `generator_expedition_tests` runs seeds 1 to 20.
+`--review` also shows the dark rooms before and after their door (`dark…`), what is used (`use…`) and the long walls (`wall…`). `--compare` draws the same place in the generated level and on its original map, people and things to take left out: what is black in the first and drawn in the second is a hole. On seeds 7,401 to 7,424 (654 pictures) the scenery brought the holes from 104,882 blocks of pixels to about 6,700.
+
+For each seed: the editor's level check, no black object, the same level twice; then in the engine, on the level without its guards, a walk from the first pad to the last, step by step with the player's own move, taking the cards and using the readers, switches, lifts and alarm boxes on the way, each with a clear way to it as the game's *realistic reach* option asks, no dark left over his head; then, with the guards, a slow pass along the same way, where every zone must have somebody and the player be shot at in two zones or more. ctest `generator_expedition_tests` runs seeds 1 to 20.
+
+Version 39, seeds 1 to 192: all pass.
 
 Version 37, seeds 1 to 200 and 700,001 to 700,200: all 400 pass. A mission has 4 or 5 zones, 24 to 98 squares (median 51), 15 to 78 fighters there from the start (37) and 2,300 to 7,800 items (4,700); the way needs 0 to 17 things picked up or used (4; none in one mission in ten); one zone in ten has two storeys. 43 zones of 18 maps were used. The level is made in under a second.
 
@@ -139,7 +147,7 @@ Version 37, seeds 1 to 200 and 700,001 to 700,200: all 400 pass. A mission has 4
 - The zones come from about 40 places: the same one comes back from one mission to another, by another way in or carved otherwise.
 - An `UPPLATE` holds its door open only while somebody stands on it: such a door is made automatic.
 - A lift that comes down on its pad leaves the player 10 units over the floor: he stumbles off it, as in the original.
-- Some walls end in the void where a zone was cut.
+- A few pieces of wall of a neighbouring island are missing behind some zones (`--compare`).
 
 ## Missions from set pieces (demo)
 

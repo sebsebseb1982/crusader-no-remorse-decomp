@@ -14,7 +14,9 @@
 
 #include "editor/level.hpp"
 
+#include <array>
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -87,6 +89,8 @@ public:
     // Nothing tall between the spot's floor and the camera (which looks from
     // the south-east): what lies there is seen.
     bool in_view(const NavSpot& s) const;
+    // He would stand on a lift there, at either of its ends.
+    bool on_lift(const NavSpot& s) const;
     // Something solid at a point.
     bool solid_at(std::int32_t x, std::int32_t y, std::int32_t z) const;
 
@@ -105,8 +109,15 @@ public:
     bool clear(const NavSpot& s, std::int32_t half) const;
     // Whether the player reaches the item from one of the spots.
     bool touches(const Reach& r, std::size_t item, int* spot = nullptr) const;
+    // Whether nothing stands between a player there and the item: the rule of
+    // the game's realistic reach (engine/world/reach.hpp), the barriers that
+    // `r` has not opened being shut (without `r`: all of them).
+    bool clear_way(const NavSpot& s, std::size_t item, const Reach* r) const;
 
 private:
+    // Whether the player could stand somewhere with a clear way to the item;
+    // if not, the game lets him use it through what hides it.
+    bool ever_clear(std::size_t item) const;
     struct Solid {
         std::int16_t z0, z1;
         std::int32_t item;
@@ -123,6 +134,7 @@ private:
     std::vector<std::vector<int>> barred_;  // barriers by cell
     std::vector<Barrier> barriers_;
     std::vector<Lift> lifts_;
+    mutable std::map<std::array<std::int32_t, 4>, bool> ever_clear_;  // by shape and place
 };
 
 }  // namespace crusader::editor::gen

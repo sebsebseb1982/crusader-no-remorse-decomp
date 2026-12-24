@@ -33,6 +33,8 @@
 #include "engine/world/inventory.hpp"
 #include "engine/world/projectile.hpp"
 #include "engine/world/render.hpp"
+#include "engine/world/reach.hpp"
+#include "engine/world/teleport.hpp"
 #include "game/game.hpp"
 #include "test_saves.hpp"
 
@@ -68,7 +70,7 @@ int mission_source = 0;
 int source_of(std::uint32_t seed) { return mission_source < 0 ? gen::no_limit_source(seed) : mission_source; }
 // --review DIR [--views N]: random views of the missions and of the original
 // maps, for a visual review (no checks).
-std::filesystem::path review_dir;
+std::filesystem::path review_dir, compare_dir;
 int review_views = 6;
 // --bot: a bot plays each mission to its end instead of the checks (milestone 7).
 bool bot_mode = false;
@@ -1099,8 +1101,11 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
                 const std::int64_t dx = i.x - p->x, dy = i.y - p->y;
                 if (!box || dx * dx + dy * dy < best) box = i.id, best = dx * dx + dy * dy;
             });
-            if (box) use_item(w, box), ++alarms;
-            run(60);
+            for (int tries = 0; tries < 3 && w.state.alert_active; ++tries) {
+                if (box) use_item(w, box);
+                run(60);
+            }
+            alarms += box != 0;
             if (w.state.alert_active) {
                 std::fprintf(stderr, "seed %u: zone %zu: the alarm stays on (%s)\n", seed, k, box ? "a box" : "no box");
                 ++bad;
@@ -1109,6 +1114,7 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
         };
         std::size_t use = 0;
         int trouble = 0;
+        int in_dark = 0;
         for (std::size_t s = 0; s < st.way.size() && trouble < 3; ++s) {
             // (The pad takes him as soon as he touches it.)
             if (s + 12 > st.way.size() && taken()) break;
@@ -1162,6 +1168,11 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
                     }
                     // A laser beam that sweeps the place: it burns him, once.
                     const Item* beam = w.get(r.blocker);
+                    // What an explosion threw there: he steps round it.
+                    if (beam && wait == 30 && s > 0 && game_data.class_names[beam->shape].rfind("D_", 0) == 0) {
+                        w.destroy(beam->id);
+                        continue;
+                    }
                     if (beam && (beam->shape == 0x2C3 || beam->shape == 0x2C4)) finish_move(w, 1, r), ++lasers;
                     run(10);
                     if (s + 12 > st.way.size() && taken()) {
@@ -1174,6 +1185,10 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
                         const gen::Spot& before = st.way[s - 1];
                         w.teleport(1, before.x, before.y, before.z, generated.map);
                         ++thrown;
+                    }
+                    // Pushed a little off his line: back on it, as he would.
+                    if (s > 0 && wait == 20 && (p->x != st.way[s - 1].x || p->y != st.way[s - 1].y) && std::abs(p->z - st.way[s - 1].z) <= 9) {
+                        w.teleport(1, st.way[s - 1].x, st.way[s - 1].y, st.way[s - 1].z, generated.map);
                     }
                     // A lift that is at its other end: its call box.
                     if (wait == 5) {
@@ -1206,6 +1221,26 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
                         calm_down();
                         if (id && u.shape != 0x111) use_item(w, id);
                     }
+                }
+            }
+            // Past a door the dark over its room must be gone (tiles 0x21A):
+            // from the second step under it on, with the time of the egg.
+            const auto dark = [&] {
+                const Item* me = w.get(1);
+                int over = 0;
+                w.for_each([&](const Item& i) {
+                    const int side = i.shape == 0x21A ? 256 : i.shape == 0x003 ? 128 : 0;
+                    over += side && i.z > me->z + 40 && me->x - 24 <= i.x && me->x - 24 > i.x - side && me->y - 24 <= i.y && me->y - 24 > i.y - side;
+                });
+                return over;
+            };
+            if (ok && dark()) {
+                run(30);
+                if (dark() && ++in_dark > 3) {
+                    p = w.get(1);
+                    std::fprintf(stderr, "seed %u: zone %zu: in the dark at step %zu, (%d, %d, %d)\n", seed, k, s, p->x, p->y, p->z);
+                    CHECK(!"the dark over a room goes when he comes in");
+                    ++trouble;
                 }
             }
             if (!ok) {
@@ -1264,6 +1299,12 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
                 } else if (const std::string& n = game_data.class_names[u.shape]; n.rfind("TRIGPAD", 0) == 0 || n.find("PLATE") != std::string::npos) {
                     // (He stands on it.)
                 } else {
+                    // As the game's realistic reach has it, the option on.
+                    if (!within_reach(w, 1, id) && !usable_through_walls(w, 1, id)) {
+                        std::fprintf(stderr, "seed %u: zone %zu: used through a wall, 0x%03X at (%d, %d, %d) from (%d, %d, %d)\n", seed, k, u.shape, u.item.x, u.item.y,
+                                     u.item.z, w.get(1)->x, w.get(1)->y, w.get(1)->z);
+                        ++bad;
+                    }
                     calm_down();
                     use_item(w, id);
                 }
@@ -2601,9 +2642,43 @@ void review(const std::filesystem::path& data, const gen::GameData& game_data, s
         // An expedition: along the way of each zone, from its start to its pad.
         for (std::size_t z = 0; z < levels[0].result.stages.size() && views > 0; ++z) {
             const auto& way = levels[0].result.stages[z].way;
+            World& w = game.world();
+            const gen::Room& zone = levels[0].result.rooms[z];
+            // A dark room, before its door and once in it.
+            const auto dark_at = [&](const gen::Spot& at) {
+                return std::any_of(levels[0].result.level.items.begin(), levels[0].result.level.items.end(), [&](const LevelItem& i) {
+                    return i.shape == 0x21A && i.quality_low() && i.z > at.z + 40 && at.x - 24 <= i.x && at.x - 24 > i.x - 256 && at.y - 24 <= i.y && at.y - 24 > i.y - 256;
+                });
+            };
+            for (std::size_t k = 16; k + 8 < way.size(); ++k) {
+                if (!dark_at(way[k])) continue;
+                shoot(game, levels[0].map, way[k - 16].x, way[k - 16].y, way[k - 16].z, "dark" + std::to_string(seed) + "-" + std::to_string(z) + "-0");
+                for (std::size_t q = k - 16; q < k + 8; ++q) w.teleport(1, way[q].x, way[q].y, way[q].z, levels[0].map), run_frames(game, 6);
+                shoot(game, levels[0].map, way[k + 8].x, way[k + 8].y, way[k + 8].z, "dark" + std::to_string(seed) + "-" + std::to_string(z) + "-1");
+                break;
+            }
+            // (The other views: every room lit.)
+            std::vector<ObjId> tiles;
+            w.for_each([&](const Item& i) { if ((i.shape == 0x21A || i.shape == 0x003) && (i.quality & 0xFF) && i.x > zone.x0 && i.x < zone.x1 + 256 && i.y > zone.y0 && i.y < zone.y1 + 256) tiles.push_back(i.id); });
+            for (ObjId id : tiles) w.destroy(id);
             for (int v = 0; v <= views; ++v) {
                 const gen::Spot& at = way[(way.size() - 1) * static_cast<std::size_t>(v) / static_cast<std::size_t>(views)];
                 shoot(game, levels[0].map, at.x, at.y, at.z, "zone" + std::to_string(seed) + "-" + std::to_string(z) + "-" + std::to_string(v));
+            }
+            // The energy walls, as he comes to them, and what he uses.
+            const std::string of = std::to_string(seed) + "-" + std::to_string(z) + "-";
+            int walls = 0, used = 0;
+            for (const LevelItem& i : levels[0].result.level.items) {
+                if ((i.shape != 0x329 && i.shape != 0x32A) || i.quality_low() == 0 || walls >= 2) continue;
+                for (std::size_t k = 0; k < way.size(); ++k) {
+                    if (std::abs(way[k].x - i.x) > 80 || std::abs(way[k].y - i.y) > 80 || std::abs(way[k].z - i.z) > 16) continue;
+                    const gen::Spot& at = way[k > 8 ? k - 8 : 0];
+                    shoot(game, levels[0].map, at.x, at.y, at.z, "wall" + of + std::to_string(walls++));
+                    break;
+                }
+            }
+            for (const auto& u : levels[0].result.stages[z].uses) {
+                if (used < 3) shoot(game, levels[0].map, way[u.at].x, way[u.at].y, way[u.at].z, "use" + of + std::to_string(used++));
             }
         }
         if (!levels[0].result.stages.empty()) continue;
@@ -2642,6 +2717,97 @@ void review(const std::filesystem::path& data, const gen::GameData& game_data, s
         if (spots.empty()) continue;
         const std::size_t k = rng() % spots.size();
         shoot(game, map, spots[k].first, spots[k].second, zs[k], "original-" + std::to_string(v));
+    }
+}
+
+// --compare DIR [--views N]: each zone of an expedition and the same place on
+// its original map, from the same spots along the way, the scenery alone (no
+// NPC, no script), to find what the generator should not have taken away nor
+// left in sight: SEED-ZONE-VIEW-new.png and -old.png.
+void compare(const std::filesystem::path& data, const gen::GameData& game_data, std::uint32_t first, std::uint32_t count,
+             const std::filesystem::path& dir, int views) {
+    std::filesystem::create_directories(dir);
+    const auto scenery = [&](const std::vector<LevelItem>& items, const gen::Room& room, std::int32_t dx, std::int32_t dy) {
+        Level level;
+        for (LevelItem i : items) {
+            if (i.shape >= game_data.shapes.size() || game_data.shapes[i.shape].is(ShapeInfo::kEditor) || i.shape == 0x4D0) continue;
+            // (Rooms dark till their door: lit.)
+            if (i.shape == 0x21A || (i.shape == 0x133 && i.frame == 0) || ((i.shape == 0x003 || i.shape == 0x00F) && i.quality_low())) continue;
+            i.x += dx, i.y += dy;
+            if (i.x < room.x0 - 1024 || i.x > room.x1 + 1024 || i.y < room.y0 - 1024 || i.y > room.y1 + 1024) continue;
+            level.items.push_back(i);
+        }
+        return level;
+    };
+    const auto with = [](std::vector<LevelItem> a, const std::vector<LevelItem>& b) {
+        a.insert(a.end(), b.begin(), b.end());
+        return a;
+    };
+    for (std::uint32_t seed = first; seed < first + count; ++seed) {
+        const auto mod = std::filesystem::temp_directory_path() / ("crusader_generator_compare_" + std::to_string(seed));
+        std::filesystem::remove_all(mod);
+        Project project(data, mod);
+        std::string error;
+        const auto levels = gen::generate_mission_levels(project, game_data, seed, gen::kExpeditionSource, error);
+        if (levels.empty()) {
+            std::printf("seed %u: %s\n", seed, error.c_str());
+            continue;
+        }
+        const gen::Result& r = levels[0].result;
+        // The zones as made on maps 100, 101..., as they were on 120, 121...
+        for (std::size_t z = 0; z < r.rooms.size(); ++z) {
+            const gen::Room& room = r.rooms[z];
+            project.store_map(100 + z, scenery(with(r.level.items, r.backdrop), room, 0, 0));
+            project.store_map(120 + z, scenery(gen::flatten(game_data.maps[static_cast<std::size_t>(room.source_map)], game_data), room,
+                                               room.x0 - room.source.x, room.y0 - room.source.y));
+        }
+        project.save();
+        std::filesystem::create_directories(mod / "SAVEGAME");
+        Game game(data, mod / "SAVEGAME", mod);
+        game.set_start(levels[0].map, 0x1E);
+        game.new_game(1);
+        run_frames(game, 120);
+        World& w = game.world();
+        for (std::size_t z = 0; z < r.stages.size(); ++z) {
+            const auto& way = r.stages[z].way;
+            for (int v = 0; v <= views; ++v) {
+                const gen::Spot& at = way[(way.size() - 1) * static_cast<std::size_t>(v) / static_cast<std::size_t>(views)];
+                for (int old = 0; old < 2; ++old) {
+                    // (By the game's own change of map, which ends what goes on
+                    // here: a bare teleport left processes that moved a floor
+                    // tile of the next map.)
+                    const int map = static_cast<int>((old ? 120 : 100) + z);
+                    start_switch_map(game.kernel(), w, map);
+                    for (int k = 0; k < 60 && w.current_map() != map; ++k) run_frames(game, 1);
+                    w.teleport(1, at.x, at.y, at.z, map);
+                    run_frames(game, 60);
+                    for (int k = 0; k < 20 && (game.movie() || game.screen()); ++k) {
+                        game.key(0x01, false, true, 0);
+                        run_frames(game, 2);
+                        game.key(0x01, false, false, 0);
+                        run_frames(game, 30);
+                    }
+                    Surface8 view(1280, 960);
+                    game.render(view);
+                    run_frames(game, 10);
+                    game.render(view);
+                    write_png(dir / (std::to_string(seed) + "-" + std::to_string(z) + "-" + std::to_string(v) + (old ? "-old.png" : "-new.png")), view, w.state.game_palette);
+                    // COMPARE_PIXEL "x,y": what is drawn there, on both.
+                    if (const char* pixel = std::getenv("COMPARE_PIXEL")) {
+                        int sx = 0, sy = 0;
+                        std::sscanf(pixel, "%d,%d", &sx, &sy);
+                        for (const DrawItem& d : build_display_list(w, game.shapes(), View{w.state.view_left, w.state.view_top}, view.width, view.height)) {
+                            if (sx < d.left || sx >= d.right || sy < d.top || sy >= d.bottom) continue;
+                            std::printf("    %s draws 0x%X:%u (%d, %d, %d) flags %X quality %X\n", old ? "old" : "new", d.item->shape, d.item->frame, d.item->x, d.item->y, d.item->z,
+                                        d.item->flags, d.item->quality);
+                        }
+                    }
+                }
+                const Item* p = w.get(1);
+                std::printf("  %u-%zu-%d: map %d, (%d, %d, %d), the player at (%d, %d, %d), moved by (%d, %d)\n", seed, z, v, r.rooms[z].source_map, at.x, at.y, at.z,
+                            p ? p->x : 0, p ? p->y : 0, p ? p->z : 0, r.rooms[z].x0 - r.rooms[z].source.x, r.rooms[z].y0 - r.rooms[z].source.y);
+            }
+        }
     }
 }
 
@@ -2744,6 +2910,14 @@ int main(int argc, char** argv) {
         if (std::string(argv[i]) == "--mission") mission_source = std::string(argv[i + 1]) == "seed" ? -1 : std::stoi(argv[i + 1]);
         if (std::string(argv[i]) == "--expedition" || std::string(argv[i + 1]) == "--expedition") mission_source = gen::kExpeditionSource;
         if (std::string(argv[i]) == "--review") review_dir = argv[i + 1];
+        if (std::string(argv[i]) == "--compare") compare_dir = argv[i + 1];
+        if (std::string(argv[i]) == "--maps") {
+            // The zones of these maps only (2,28,33).
+            std::vector<int> maps;
+            std::string list = argv[i + 1];
+            for (std::size_t p = 0; p < list.size(); p = list.find(',', p) == std::string::npos ? list.size() : list.find(',', p) + 1) maps.push_back(std::stoi(list.substr(p)));
+            gen::review_expedition_maps(maps);
+        }
         if (std::string(argv[i]) == "--bot" || std::string(argv[i + 1]) == "--bot") bot_mode = true;
         if (std::string(argv[i]) == "--views") review_views = std::stoi(argv[i + 1]);
         if (std::string(argv[i]) == "--upstairs" || std::string(argv[i + 1]) == "--upstairs") gen::no_limit_upstairs_override = 1;
@@ -2781,6 +2955,10 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        return 0;
+    }
+    if (!compare_dir.empty()) {
+        compare(data, game_data, first, count, compare_dir, review_views);
         return 0;
     }
     if (!review_dir.empty()) {

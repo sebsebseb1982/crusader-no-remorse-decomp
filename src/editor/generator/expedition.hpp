@@ -13,6 +13,11 @@
 #include "editor/generator/generator.hpp"
 
 #include <cstdint>
+#include <vector>
+
+namespace crusader::editor {
+class Project;
+}
 
 namespace crusader::editor::gen {
 
@@ -32,5 +37,13 @@ struct ExpeditionOptions {
 // between them (Result::stages gives where each begins and ends). No rooms,
 // and a note, when it cannot be made.
 Result generate_expedition(const GameData& data, const ExpeditionOptions& options);
+
+// The level as it is stored: the backdrop (Result::backdrop) in new globs of
+// the project, one egg a square; what a glob cannot hold is laid as it is.
+Level pack_backdrop(Project& project, const Result& result);
+
+// For a review (generator_data_tests --maps): the zones of these maps only,
+// several of one map if need be. Empty: all, as the seeds play.
+void review_expedition_maps(std::vector<int> maps);
 
 }  // namespace crusader::editor::gen

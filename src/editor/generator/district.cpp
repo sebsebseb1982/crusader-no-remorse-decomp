@@ -402,6 +402,87 @@ int DistrictNav::Reach::find(const NavSpot& s) const {
     return it != index.end() && it->first == key_of(s) ? it->second : -1;
 }
 
+bool DistrictNav::clear_way(const NavSpot& s, std::size_t item, const Reach* r) const {
+    struct Box {
+        double lo[3], hi[3];
+    };
+    const auto box_of = [&](const LevelItem& i) {
+        const ShapeInfo& b = data_.shapes[i.shape];
+        const bool m = i.flags & kFlagMirrored;
+        const int w = std::max(1, (m ? b.footpad_y : b.footpad_x) * kCell), d = std::max(1, (m ? b.footpad_x : b.footpad_y) * kCell);
+        return Box{{i.x - w + 0.5, i.y - d + 0.5, i.z - 0.5}, {i.x + 0.5, i.y + 0.5, i.z + std::max(b.footpad_z * 8, 1) - 0.5}};
+    };
+    const Box goal = box_of(items_[item]);
+    const double x = s.x - 24, y = s.y - 24;
+    // What stands in between.
+    std::vector<Box> solid;
+    std::vector<std::int32_t> had;
+    const auto cell = [&](double v, int c0, int n) { return std::clamp(static_cast<int>(v) / kCell - c0, 0, n - 1); };
+    for (int rr = cell(std::min(y, goal.lo[1]), r0_, h_); rr <= cell(std::max(y, goal.hi[1]), r0_, h_); ++rr) {
+        for (int cc = cell(std::min(x, goal.lo[0]), c0_, w_); cc <= cell(std::max(x, goal.hi[0]), c0_, w_); ++cc) {
+            const auto k = static_cast<std::size_t>(rr * w_ + cc);
+            for (const Solid& o : solids_[k]) {
+                if (!o.block || o.item == static_cast<std::int32_t>(item) || std::find(had.begin(), had.end(), o.item) != had.end()) continue;
+                had.push_back(o.item);
+                solid.push_back(box_of(items_[static_cast<std::size_t>(o.item)]));
+            }
+            for (int b : barred_[k]) {
+                const auto at = static_cast<std::int32_t>(barriers_[static_cast<std::size_t>(b)].item);
+                if ((r && r->opened_in[static_cast<std::size_t>(b)] >= 0) || std::find(had.begin(), had.end(), at) != had.end()) continue;
+                had.push_back(at);
+                solid.push_back(box_of(items_[static_cast<std::size_t>(at)]));
+            }
+        }
+    }
+    const auto entry = [](const Box& b, const double (&a)[3], const double (&e)[3]) {
+        double from = 0, to = 1;
+        for (int k = 0; k < 3; ++k) {
+            const double run = e[k] - a[k];
+            if (run == 0) {
+                if (a[k] < b.lo[k] || a[k] > b.hi[k]) return 2.0;
+                continue;
+            }
+            double t0 = (b.lo[k] - a[k]) / run, t1 = (b.hi[k] - a[k]) / run;
+            if (t0 > t1) std::swap(t0, t1);
+            from = std::max(from, t0), to = std::min(to, t1);
+            if (from > to) return 2.0;
+        }
+        return from;
+    };
+    const auto mid = [&](int k) { return std::round((goal.lo[k] + goal.hi[k]) / 2); };
+    const double nx = std::clamp(x, goal.lo[0] + 0.5, goal.hi[0] - 0.5), ny = std::clamp(y, goal.lo[1] + 0.5, goal.hi[1] - 0.5), top = goal.hi[2] - 0.5;
+    const double ends[4][3] = {{mid(0), mid(1), mid(2)}, {mid(0), mid(1), top}, {nx, ny, mid(2)}, {nx, ny, top}};
+    for (int up : {kTall * 5 / 8, kTall - 4}) {
+        const double from[3] = {x, y, static_cast<double>(s.z + up)};
+        for (const auto& to : ends) {
+            const double at = entry(goal, from, to);
+            if (std::none_of(solid.begin(), solid.end(), [&](const Box& b) { return entry(b, from, to) < at; })) return true;
+        }
+    }
+    return false;
+}
+
+bool DistrictNav::ever_clear(std::size_t item) const {
+    const LevelItem& i = items_[item];
+    const auto [it, first] = ever_clear_.insert({{i.shape, i.x, i.y, i.z}, false});
+    if (!first) return it->second;
+    const ShapeInfo& s = data_.shapes[i.shape];
+    const int c = (i.x - s.footpad_x * 8 + 24) / kCell - c0_, r = (i.y - s.footpad_y * 8 + 24) / kCell - r0_;
+    for (int rr = std::max(kPlayer, r - 7); rr <= std::min(h_ - 1, r + 7); ++rr) {
+        for (int cc = std::max(kPlayer, c - 7); cc <= std::min(w_ - 1, c + 7); ++cc) {
+            std::set<int> tops;
+            for (int a = 0; a < 9; ++a) {
+                for (const Solid& o : solids_[static_cast<std::size_t>((rr - a / 3) * w_ + cc - a % 3)]) if (o.block) tops.insert(o.z1);
+            }
+            for (int t : tops) {
+                if (t < i.z - 0x4F || t > i.z + 0x17 || blocked(cc, rr, t)) continue;
+                if (clear_way({(cc + c0_) * kCell + 15, (rr + r0_) * kCell + 15, t}, item, nullptr)) return it->second = true;
+            }
+        }
+    }
+    return false;
+}
+
 bool DistrictNav::touches(const Reach& r, std::size_t item, int* spot) const {
     const LevelItem& i = items_[item];
     const ShapeInfo& s = data_.shapes[i.shape];
@@ -425,7 +506,10 @@ bool DistrictNav::touches(const Reach& r, std::size_t item, int* spot) const {
         }
         return best >= 0;
     }
-    // The others: from the side the player faces.
+    // The others: from the side the player faces, and not through a wall nor a
+    // shut door, unless they are hidden from everywhere.
+    const bool used = i.shape == 0x111 || is_control(n);
+    int through = -1;
     for (int d = 0; d <= 5; ++d) {
         for (std::int32_t y = i.y - s.footpad_y * kCell - d * kCell; y <= i.y + 48 + d * kCell; y += kCell) {
             const std::int32_t left = i.x - s.footpad_x * kCell - d * kCell, right = i.x + 48 + d * kCell;
@@ -437,13 +521,19 @@ bool DistrictNav::touches(const Reach& r, std::size_t item, int* spot) const {
                      it != r.index.end() && it->first < low + 256; ++it) {
                     const int z = r.spots[static_cast<std::size_t>(it->second)].z;
                     if (i.z < z - 10 || i.z > z + 88) continue;
+                    if (used && !clear_way(r.spots[static_cast<std::size_t>(it->second)], item, &r)) {
+                        if (through < 0) through = it->second;
+                        continue;
+                    }
                     if (spot) *spot = it->second;
                     return true;
                 }
             }
         }
     }
-    return false;
+    if (through < 0 || ever_clear(item)) return false;
+    if (spot) *spot = through;
+    return true;
 }
 
 bool DistrictNav::solid_at(std::int32_t x, std::int32_t y, std::int32_t z) const {
@@ -451,6 +541,10 @@ bool DistrictNav::solid_at(std::int32_t x, std::int32_t y, std::int32_t z) const
     if (c < 0 || r < 0 || c >= w_ || r >= h_) return false;
     const auto& here = solids_[static_cast<std::size_t>(r * w_ + c)];
     return std::any_of(here.begin(), here.end(), [&](const Solid& s) { return s.block && s.z0 <= z && s.z1 > z; });
+}
+
+bool DistrictNav::on_lift(const NavSpot& s) const {
+    return std::any_of(lifts_.begin(), lifts_.end(), [&](const Lift& l) { return s.x >= l.x0 && s.x - 47 < l.x1 && s.y >= l.y0 && s.y - 47 < l.y1; });
 }
 
 bool DistrictNav::in_view(const NavSpot& s) const {

@@ -58,6 +58,7 @@ struct Room {
     int depth = 0;  // links from the start room
     Spot entrance;  // where the player comes in, when the layout gives it (missions); else see entry()
     Spot source;    // missions: the set piece's origin on its original map (x0, y0, storey)
+    int source_map = 0;  // expeditions: that map
     std::int32_t centre_x() const { return (x0 + x1) / 2; }
     std::int32_t centre_y() const { return (y0 + y1) / 2; }
 };
@@ -200,6 +201,10 @@ struct Result {
         std::vector<Use> uses;
     };
     std::vector<Stage> stages;
+    // Expeditions: the rest of the building round each zone, scenery that does
+    // nothing. Not in `level` (more than the item table holds): store_map takes
+    // it in glob eggs (pack_backdrop), as the original maps have their floors.
+    std::vector<LevelItem> backdrop;
     int storeys = 1;
     int start_room = 0, exit_room = 0;
     Spot start, exit;  // the arrival egg; the exit pad's centre
