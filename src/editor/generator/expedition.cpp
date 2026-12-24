@@ -24,6 +24,7 @@ struct ZoneCache {
         std::string bare;                       // the others
     };
     std::map<int, std::vector<Island>> maps;
+    std::map<int, std::vector<LevelItem>> strays;  // by map, what is on no island
 };
 
 namespace {
@@ -1310,10 +1311,12 @@ void Builder::scrub(Stage& s) {
         }
         return true;
     };
+    const auto black_wall = [&](const LevelItem& i) { return data.black_wall_frames.count({i.shape, i.frame}) != 0; };
     std::map<std::uint32_t, LevelItem> rest;
     for (const LevelItem& i : s.district.items) if (scenery(i)) rest.insert({i.uid, i});
-    // (With the walls of the next island that stand by what is seen.)
-    for (const LevelItem& i : s.covers) if (scenery(i) && (is_cover(i.shape) || in_sight(i, 3))) rest.insert({i.uid, i});
+    // (With the walls of the next island that stand by what is seen, and the
+    // black ones, that hide what lies behind.)
+    for (const LevelItem& i : s.covers) if (scenery(i) && (is_cover(i.shape) || black_wall(i) || in_sight(i, 16))) rest.insert({i.uid, i});
     std::set<std::uint32_t> needed;
     for (const LevelItem& i : s.used) needed.insert(i.uid);
     for (const LevelItem& i : s.district.items) if (i.shape == kPad) needed.insert(i.uid);
@@ -1431,7 +1434,7 @@ void Builder::thin_out(Stage& s, int cap, int rank) {
             if (link == 0) continue;
             // The kinds that kill at a stroke (the enforcer's UV-9 takes 250,
             // through any shield; the robots' rockets 200): one or two.
-            if (p.threat >= 6 && deadly++ >= (rank < 3 ? 1 : 2)) p.kind.npc_number = p.draw % 2 ? 8 : 9, p.threat = threat(p.kind.npc_number);
+            if (p.threat >= 6 && deadly++ >= (rank < 3 ? 1 : rank < 6 ? 2 : 3)) p.kind.npc_number = p.draw % 2 ? 8 : 9, p.threat = threat(p.kind.npc_number);
             if (p.threat > 1 && s.threats + p.threat > budget - (cap - s.npcs - 1)) {
                 const bool soldier = p.draw % 2 && s.threats + threat(9) <= budget - (cap - s.npcs - 1);
                 p.kind.npc_number = soldier ? 9 : 4;
@@ -1525,7 +1528,7 @@ bool Builder::pick(std::vector<Stage>& stages, int wanted) {
         const auto known = data.zones->maps.find(map);
         std::vector<ZoneCache::Island>& all = known != data.zones->maps.end() ? known->second : data.zones->maps[map];
         if (known == data.zones->maps.end()) {
-            for (District& d : extract_districts(data, map)) all.push_back({std::move(d), false, {}});
+            for (District& d : extract_districts(data, map, 4, &data.zones->strays[map])) all.push_back({std::move(d), false, {}});
         }
         if (all.empty()) continue;
         int index = place ? -1 : rng.below(static_cast<int>(all.size()));
@@ -1557,16 +1560,23 @@ bool Builder::pick(std::vector<Stage>& stages, int wanted) {
             s.covers.push_back(i);
             return true;
         });
-        for (const ZoneCache::Island& o : all) {
-            if (&o == &island) continue;
-            for (const LevelItem& i : o.district.items) {
-                if (i.x < s.district.x0 - 64 || i.x > s.district.x1 + 320 || i.y < s.district.y0 - 64 || i.y > s.district.y1 + 320 || i.shape >= data.shapes.size()) continue;
+        // What stands by it on the other islands, or on none: walls, and the
+        // black that lies over the edges of this one (for good: no link).
+        const auto beside = [&](const std::vector<LevelItem>& list, bool stray) {
+            for (const LevelItem& i : list) {
+                if (i.x < s.district.x0 - 64 || i.x > s.district.x1 + 1024 || i.y < s.district.y0 - 64 || i.y > s.district.y1 + 1024 || i.shape >= data.shapes.size()) continue;
                 const ShapeInfo& b = data.shapes[i.shape];
-                if (!b.is(ShapeInfo::kFixed) || b.footpad_z < 8 || std::min(b.footpad_x, b.footpad_y) > 2 || !cls(i.shape).empty()) continue;
+                const bool black = is_cover(i.shape) && i.shape != 0x21A && i.z >= 80 && i.quality_low() == 0;
+                const bool wall = b.is(ShapeInfo::kFixed) && b.footpad_z >= 8 && std::min(b.footpad_x, b.footpad_y) <= 2 && cls(i.shape).empty() && i.x <= s.district.x1 + 320 && i.y <= s.district.y1 + 320;
+                // (A piece of this one that no floor of it is near enough to claim.)
+                const bool piece = stray && b.family <= 1 && !b.is(ShapeInfo::kEditor) && !is_cover(i.shape) && cls(i.shape).empty() && i.x <= s.district.x1 + 64 && i.y <= s.district.y1 + 64;
+                if (!black && !wall && !piece) continue;
                 s.covers.push_back(i);
                 s.covers.back().uid = new_uid();
             }
-        }
+        };
+        for (const ZoneCache::Island& o : all) if (&o != &island) beside(o.district.items, false);
+        beside(data.zones->strays[map], true);
         // A door in its other frame (map 5's) no panel opens.
         for (LevelItem& i : s.district.items) if (cls(i.shape).find("DOOR_") != std::string::npos) i.frame = 0;
         s.nav = std::make_unique<DistrictNav>(data, s.district.items);
@@ -1654,8 +1664,11 @@ Result Builder::build() {
     const int n = static_cast<int>(stages.size());
     for (int k = 0; k < n; ++k) {
         Stage& s = stages[static_cast<std::size_t>(k)];
-        const int cap = k == 0 ? 7 : std::clamp(static_cast<int>(s.squares * (0.6 + 0.15 * k)), 8, 16 + 4 * k);
-        thin_out(s, cap, k);
+        // Each mission after the first begins as if one zone further, up to five
+        // of them, with a tenth more people each time.
+        const int further = std::clamp(options.mission - 1, 0, 5);
+        const int first = 7 + further, others = std::clamp(static_cast<int>(s.squares * (0.6 + 0.15 * k)), 8, 16 + 4 * k);
+        thin_out(s, k == 0 ? first : others + others * further / 10, k + further);
     }
 
     // Laid on the map in rows, out of each other's reach.

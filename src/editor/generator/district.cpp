@@ -55,7 +55,7 @@ std::string District::name() const {
            std::to_string(x1) + ", " + std::to_string(y0) + ".." + std::to_string(y1) + ")";
 }
 
-std::vector<District> extract_districts(const GameData& data, int map, double min_squares) {
+std::vector<District> extract_districts(const GameData& data, int map, double min_squares, std::vector<LevelItem>* strays) {
     std::vector<District> out;
     if (map <= 0 || static_cast<std::size_t>(map) >= data.maps.size()) return out;
     const std::vector<LevelItem> items = flatten(data.maps[static_cast<std::size_t>(map)], data);
@@ -125,7 +125,10 @@ std::vector<District> extract_districts(const GameData& data, int map, double mi
             cells(i, *s, grow, [&](std::size_t k) { return id = label[k], id < 0; });
             if (id >= 0) break;
         }
-        if (id < 0) continue;
+        if (id < 0) {
+            if (strays) strays->push_back(i);
+            continue;
+        }
         District& d = all[static_cast<std::size_t>(id)];
         if (is_floor(i, *s)) heights[static_cast<std::size_t>(id)][(i.z + 24) / 48] += s->footpad_x * s->footpad_y;
         if (i.shape == kShapeMonster && i.frame == 0) ++d.npcs;
@@ -135,6 +138,7 @@ std::vector<District> extract_districts(const GameData& data, int map, double mi
     for (std::size_t k = 0; k < all.size(); ++k) {
         for (const auto& [h, n] : heights[k]) all[k].storeys += n * 20 >= all[k].cells;
         if (all[k].squares() >= min_squares) out.push_back(std::move(all[k]));
+        else if (strays) strays->insert(strays->end(), all[k].items.begin(), all[k].items.end());
     }
     std::stable_sort(out.begin(), out.end(), [](const District& a, const District& b) { return a.cells > b.cells; });
     for (std::size_t k = 0; k < out.size(); ++k) out[k].index = static_cast<int>(k);

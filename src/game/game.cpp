@@ -4131,13 +4131,12 @@ bool Game::start_no_limit(int difficulty, int mission, const CarriedKit* kit) {
             } else {
                 editor::Project project(data_, mod);
                 std::vector<gen::GeneratedLevel> levels =
-                    gen::generate_mission_levels(project, *no_limit_data_, seed, source, error);
+                    gen::generate_mission_levels(project, *no_limit_data_, seed, source, error, mission);
                 if (levels.empty()) {
                     std::fprintf(stderr, "Crusader: No Limit: %s\n", error.c_str());
                     continue;
                 }
                 project.save();
-                levels.front().entry.mission = mission;
                 gen::record_levels(mod, levels);
                 map = levels.front().map;
                 objective = levels.front().entry.objective;

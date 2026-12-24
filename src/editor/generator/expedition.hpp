@@ -35,6 +35,7 @@ struct ExpeditionOptions {
     std::uint32_t seed = 1;
     int map = 0, next_map = 0;
     std::uint8_t next_egg = 0x1E;
+    int mission = 1;  // the how manieth of the player's: who he meets grows harder, the places stay the seed's
 };
 
 // The Result's rooms are the zones, in order, its links the teleporters

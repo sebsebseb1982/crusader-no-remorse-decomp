@@ -81,8 +81,9 @@ std::vector<GeneratedLevel> regenerate_levels(Project& project, const GameData& 
 
 // The demo mission (mission.hpp) from the rooms of `source_map`, on a free
 // map of the project (stored, not saved); its exit leads back to its start.
+// `mission`: an expedition's (ExpeditionOptions::mission).
 std::vector<GeneratedLevel> generate_mission_levels(Project& project, const GameData& data, std::uint32_t seed,
-                                                    int source_map, std::string& error);
+                                                    int source_map, std::string& error, int mission = 1);
 
 // Adds the levels to the mod's NOLIMIT.JSON (written).
 void record_levels(const std::filesystem::path& mod, const std::vector<GeneratedLevel>& levels);

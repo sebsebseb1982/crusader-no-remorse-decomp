@@ -167,7 +167,7 @@ std::vector<GeneratedLevel> regenerate_levels(Project& project, const GameData& 
             mo.next_map = l.next_map;
             mo.upstairs = no_limit_upstairs(mo.seed);
             GeneratedLevel g{l.map,
-                             l.source_map == kExpeditionSource ? generate_expedition(data, {l.seed, l.map, l.next_map})
+                             l.source_map == kExpeditionSource ? generate_expedition(data, {l.seed, l.map, l.next_map, 0x1E, l.mission})
                                                                : generate_mission(data, mission_steps(mo.seed, &mo.plan), mo),
                              l};
             if (g.result.rooms.empty()) {
@@ -187,12 +187,12 @@ std::vector<GeneratedLevel> regenerate_levels(Project& project, const GameData& 
         }
         out.push_back(std::move(g));
     }
-    for (const GeneratedLevel& g : out) project.store_map(static_cast<std::size_t>(g.map), g.result.level);
+    for (const GeneratedLevel& g : out) project.store_map(static_cast<std::size_t>(g.map), g.result.backdrop.empty() ? g.result.level : pack_backdrop(project, g.result));
     return out;
 }
 
 std::vector<GeneratedLevel> generate_mission_levels(Project& project, const GameData& data, std::uint32_t seed,
-                                                    int source_map, std::string& error) {
+                                                    int source_map, std::string& error, int mission) {
     int map = 0;
     for (std::size_t m = 1; m < project.map_slots() && !map; ++m) {
         if (!project.map_used(m)) map = static_cast<int>(m);
@@ -208,7 +208,7 @@ std::vector<GeneratedLevel> generate_mission_levels(Project& project, const Game
     o.next_map = map;
     o.upstairs = no_limit_upstairs(seed);
     GeneratedLevel g{map,
-                     source_map == kExpeditionSource ? generate_expedition(data, {seed, map, map})
+                     source_map == kExpeditionSource ? generate_expedition(data, {seed, map, map, 0x1E, mission})
                                                      : generate_mission(data, mission_steps(o.seed, &o.plan), o),
                      {}};
     g.entry.map = map;
@@ -217,6 +217,7 @@ std::vector<GeneratedLevel> generate_mission_levels(Project& project, const Game
     g.entry.next_map = map;
     g.entry.room_count = static_cast<int>(g.result.rooms.size());
     g.entry.objective = g.result.objective;
+    g.entry.mission = mission;
     if (g.result.biome >= 0 && g.result.biome < static_cast<int>(data.biomes.size())) {
         g.entry.biome_name = data.biomes[static_cast<std::size_t>(g.result.biome)].name();
     }

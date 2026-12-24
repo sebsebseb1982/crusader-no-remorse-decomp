@@ -40,7 +40,8 @@ struct District {
 };
 
 // The islands of a map with `min_squares` squares of 512 units at least.
-std::vector<District> extract_districts(const GameData& data, int map, double min_squares = 4);
+// `strays`: receives what is on none of them (smaller islands, lone pieces).
+std::vector<District> extract_districts(const GameData& data, int map, double min_squares = 4, std::vector<LevelItem>* strays = nullptr);
 
 // A place where the player stands: his position (far corner; x and y are 15
 // past a multiple of 16) and the height of his feet.

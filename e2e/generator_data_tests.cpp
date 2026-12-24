@@ -64,6 +64,8 @@ namespace {
 int failures = 0;
 // --shots DIR: a picture of each lock and its key, in the game (port review).
 std::filesystem::path shots_dir;
+// --number N: ExpeditionOptions::mission.
+int mission_number = 1;
 // --mission MAP: the levels are missions built from the rooms of that map.
 int mission_source = 0;
 // --mission seed (-1): the source map that the game draws from each seed.
@@ -1461,7 +1463,7 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
     {
         Project project(data, mod);
         std::string error;
-        levels = mission_source ? gen::generate_mission_levels(project, game_data, seed, source_of(seed), error)
+        levels = mission_source ? gen::generate_mission_levels(project, game_data, seed, source_of(seed), error, mission_number)
                                 : gen::generate_levels(project, game_data, seed, 2, -1, error);
         const std::size_t wanted = mission_source ? 1 : 2;
         CHECK(levels.size() == wanted);
@@ -1586,15 +1588,23 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             Project again(data, fresh);
             std::string error;
             const auto t0 = std::chrono::steady_clock::now();
-            const auto twice = gen::generate_mission_levels(again, game_data, seed, source_of(seed), error);
+            const auto twice = gen::generate_mission_levels(again, game_data, seed, source_of(seed), error, mission_number);
             std::printf("  drawn in %lld ms\n", static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
-            bool same = twice.size() == 1 && twice[0].result.level.items.size() == level.level.items.size();
-            for (std::size_t k = 0; same && k < level.level.items.size(); ++k) {
-                const LevelItem &a = level.level.items[k], &b = twice[0].result.level.items[k];
-                same = a.shape == b.shape && a.frame == b.frame && a.x == b.x && a.y == b.y && a.z == b.z && a.quality == b.quality &&
-                       a.npc_number == b.npc_number && a.map_number == b.map_number && a.flags == b.flags;
-            }
-            CHECK(same);
+            const auto alike = [](const std::vector<LevelItem>& one, const std::vector<LevelItem>& other) {
+                return std::equal(one.begin(), one.end(), other.begin(), other.end(), [](const LevelItem& a, const LevelItem& b) {
+                    return a.shape == b.shape && a.frame == b.frame && a.x == b.x && a.y == b.y && a.z == b.z && a.quality == b.quality &&
+                           a.npc_number == b.npc_number && a.map_number == b.map_number && a.flags == b.flags;
+                });
+            };
+            CHECK(twice.size() == 1 && alike(twice[0].result.level.items, level.level.items));
+            // And so does its manifest, given to someone else, scenery included.
+            gen::Manifest shared;
+            shared.set(levels[0].entry);
+            std::filesystem::remove_all(fresh);
+            Project theirs(data, fresh);
+            const auto thrice = gen::regenerate_levels(theirs, game_data, shared, error);
+            const auto at = static_cast<std::size_t>(levels[0].map);
+            CHECK(thrice.size() == 1 && twice.size() == 1 && alike(theirs.load_map(at).items, again.load_map(at).items));
         }
         CHECK(walk_expedition(data, game_data, calm, levels[0], seed));
         game_data_names = [&](std::uint16_t s) { return s < game_data.class_names.size() ? game_data.class_names[s] : std::string(); };
@@ -2678,7 +2688,7 @@ void review(const std::filesystem::path& data, const gen::GameData& game_data, s
         {
             Project project(data, mod);
             std::string error;
-            levels = gen::generate_mission_levels(project, game_data, seed, source_of(seed), error);
+            levels = gen::generate_mission_levels(project, game_data, seed, source_of(seed), error, mission_number);
             if (levels.empty()) {
                 std::printf("seed %u: %s\n", seed, error.c_str());
                 continue;
@@ -2969,6 +2979,7 @@ int main(int argc, char** argv) {
         }
         if (std::string(argv[i]) == "--mission") mission_source = std::string(argv[i + 1]) == "seed" ? -1 : std::stoi(argv[i + 1]);
         if (std::string(argv[i]) == "--expedition" || std::string(argv[i + 1]) == "--expedition") mission_source = gen::kExpeditionSource;
+        if (std::string(argv[i]) == "--number") mission_number = std::stoi(argv[i + 1]);
         if (std::string(argv[i]) == "--review") review_dir = argv[i + 1];
         if (std::string(argv[i]) == "--compare") compare_dir = argv[i + 1];
         if (std::string(argv[i]) == "--maps") {
@@ -3003,7 +3014,7 @@ int main(int argc, char** argv) {
             std::filesystem::remove_all(mod);
             Project project(data, mod);
             std::string error;
-            const auto levels = gen::generate_mission_levels(project, game_data, s, source_of(s), error);
+            const auto levels = gen::generate_mission_levels(project, game_data, s, source_of(s), error, mission_number);
             if (levels.empty()) {
                 std::printf("mission %u: %s\n", s, error.c_str());
                 continue;

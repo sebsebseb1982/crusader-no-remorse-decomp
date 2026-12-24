@@ -106,7 +106,7 @@ The rooms were the designers', but not what makes them a level: the corridors, t
 3. **Doors**: each keeps its reader, panel or switch when the player can come to it (and the card is laid in the part he reaches first, when the map's is not there). A door that nothing opens any more becomes automatic. Now and then a card reader is added by an automatic door. An energy wall whose switch stayed behind gets another (`add_switch`), on a wall that faces the camera, somewhere the player can come before it. A zone where nothing is to be used gets a card reader at one of its doors, or an energy wall across a narrow passage with its switch (`add_lock`, `add_wall`): in seeds 1 to 200 the zones without anything to use went from 53 to 31 in 100. The halls without a door nor a narrow passage get an energy field round the pad out (`add_field`, version 40): a square of 12 cells, but for the sides where a wall stands, whose switch is somewhere in the zone; two a mission at most. 4 zones in 100 are left without anything to use.
 4. **Alarm box** (`add_alarm_box`, version 39): the card readers are dead while the alarm sounds. A zone without a box that the player reaches before anything shut gets one, on a wall, off the way.
 5. **Dark rooms** (`hide_rooms`, version 39): on the original maps many a room is dark until its door opens. Black tiles (`0x21A`, then `0x003`) are laid exactly over a room behind doors, and a `ONCEEGG` at each door takes them away through relays (`0x4B1`). About four zones in ten have one or more.
-6. **Scrub and scenery**: what the player sees from where he walks acts (doors, switches, people); the scripts of the mission and what could shut the way later go. The rest of the building stays as **scenery** up to 1,536 units round the zone: no link, nobody, nothing to take, nothing solid on the way. It is packed in glob eggs (`pack_backdrop`), one a square of 512 units, which the engine opens near the player only, as on the original maps: the item table has 10,240 slots. Until version 38 the building was cut at the walls of the zone, and a dozen rules caught up with the cuts (walls ending in the void, floating pipes, bare floor strips); none is needed any more.
+6. **Scrub and scenery**: what the player sees from where he walks acts (doors, switches, people); the scripts of the mission and what could shut the way later go. The rest of the building stays as **scenery** up to 1,536 units round the zone: no link, nobody, nothing to take, nothing solid on the way. It is packed in glob eggs (`pack_backdrop`), one a square of 512 units, which the engine opens near the player only, as on the original maps: the item table has 10,240 slots. Until version 38 the building was cut at the walls of the zone, and a dozen rules caught up with the cuts (walls ending in the void, floating pipes, bare floor strips); none is needed any more. Since version 41 the pieces that lie on no island of the map (lone ones, islands under 4 squares) come along where they stand near what is seen: walls above all, and the black ones and black tiles that hide the edge of a floor or what lies behind it. Over the seeds 16,000 to 16,007 what showed and should not went from 4,277 blocks to 948.
 7. **People** (`thin_out`): see below.
 8. **Order**: the least defended zone first. Supplies lie off the way.
 
@@ -134,6 +134,7 @@ Until 2026-12-24 the last pad led back to the first: a mission had neither goal 
 - **Its state** is not saved: a machine is destroyed when it is no longer at its place, or shows a frame past its whole ones (`Objective::whole_frames`, from `DAMAGE.FLX`). The list lies in `NOLIMIT.JSON` ("objective").
 - **In play** (`Game::watch_objective`): a briefing on the computer screen as he arrives, with the zones concerned; what is left, in the corner, at each machine destroyed; the last pad sends him back to work before that.
 - **The end** (`Game::end_no_limit_mission`; the last pad leads to egg 0x1E of its own map, which the game takes for the end through `WorldHooks::mission_over`): the report and the pay (500, 40 a kill, 50 a machine), Weasel's shop, one level more each time, then the mission of the next seed with what the player carries, but for the key cards. The number of the mission is in the manifest ("mission"). An autosave is made as each begins.
+- **The difficulty** rises with that number (`ExpeditionOptions::mission`): the places and the way stay the seed's, but each mission after the first is peopled as if it began one zone further, up to five, with a tenth more fighters each time. Over 36 seeds, a zone has 11 fighters and a threat of 27 in a first mission, 13 and 40 in a third, 16 and 52 from the sixth on. A seed typed begins as a first mission; a folder already made keeps its own number.
 
 ### Checks
 
@@ -141,6 +142,7 @@ Until 2026-12-24 the last pad led back to the first: a mission had neither goal 
 generator_data_tests data FIRST N --expedition              # walked and fought in, seed by seed
 generator_data_tests data SEED 1 --expedition --review DIR  # views along the way of each zone
 generator_data_tests data FIRST N --compare DIR [--views N] --expedition  # each zone beside its original map, same camera
+generator_data_tests data FIRST N --expedition --number 6   # the same, as a sixth mission
 generator_data_tests data SEED 1 --expedition --maps 2,28 --review DIR  # zones of these maps only
 generator_data_tests data 1 1 --districts MAP                   # the districts and zones of a map
 mapview data MAP --atlas out.png                            # a whole map in one picture
@@ -160,7 +162,7 @@ Version 37, seeds 1 to 200 and 700,001 to 700,200: all 400 pass. A mission has 4
 - The zones come from 57 places: past 8 missions they come back, by another way in or carved otherwise.
 - An `UPPLATE` holds its door open only while somebody stands on it: such a door is made automatic.
 - A lift that comes down on its pad leaves the player 10 units over the floor: he stumbles off it, as in the original.
-- A few pieces of wall of a neighbouring island are missing behind some zones (`--compare`).
+- `--compare` draws more than there is to mend: a room that the player never enters stays dark, a pad without a destination slides a wall of map 5 there, and map 27 whole does not fit the item table.
 
 ## Missions from set pieces (demo)
 
