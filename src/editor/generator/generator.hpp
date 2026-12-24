@@ -185,6 +185,21 @@ struct Result {
     // Missions: floor mines (a field in a room crossed, off its lanes) and
     // explosive barrels by guards (lot 4d); item positions.
     std::vector<Spot> mines, barrels;
+    // Expeditions (expedition.hpp): where each zone begins and ends (the
+    // player's position), and a way between them.
+    struct Stage {
+        Spot in, out;
+        std::vector<Spot> way;  // step by step, by each card, reader, switch or panel it needs
+        // What to use on the way, once at way[at]: a card to pick up, else
+        // an object to use (or a plate that acts when stood on).
+        struct Use {
+            std::size_t at = 0;
+            Spot item;
+            std::uint16_t shape = 0;
+        };
+        std::vector<Use> uses;
+    };
+    std::vector<Stage> stages;
     int storeys = 1;
     int start_room = 0, exit_room = 0;
     Spot start, exit;  // the arrival egg; the exit pad's centre

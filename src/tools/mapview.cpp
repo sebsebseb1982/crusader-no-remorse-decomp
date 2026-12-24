@@ -8,6 +8,8 @@
 //        mapview [data_dir] [map] --item N                item N and the items it contains
 //        mapview [data_dir] [map] --near X Y R            items within R world units of (X, Y), with their class
 //        mapview [data_dir] [map] --dump                  every item on the map as CSV (boxes, type flags, class)
+//        mapview [data_dir] [map] --atlas out.png         the whole map in one picture (level design seen at a glance)
+//        mapview ... --fixed FILE                         the maps of another FIXED.DAT (a generated mission's)
 //        mapview ... --hide ID[,ID...]                    leave those items out (who paints a pixel?)
 //   Right click: prints the items under the cursor (draw order, boxes).
 //   Arrows / mouse drag  scroll        PageUp/PageDown  previous/next map
@@ -87,6 +89,8 @@ int main(int argc, char** argv) {
     std::size_t map = 1;
     std::string png;
     std::optional<std::pair<int, int>> pick_at;
+    std::string atlas;
+    std::filesystem::path fixed_file;
     bool show_cycles = false;
     std::optional<int> save_slot;
     std::optional<Camera> forced;
@@ -98,6 +102,8 @@ int main(int argc, char** argv) {
     std::vector<std::string> pos;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--png") == 0 && i + 1 < argc) png = argv[++i];
+        else if (std::strcmp(argv[i], "--atlas") == 0 && i + 1 < argc) atlas = argv[++i];
+        else if (std::strcmp(argv[i], "--fixed") == 0 && i + 1 < argc) fixed_file = argv[++i];
         else if (std::strcmp(argv[i], "--cycles") == 0) show_cycles = true;
         else if (std::strcmp(argv[i], "--dump") == 0) dump = true;
         else if (std::strcmp(argv[i], "--hide") == 0 && i + 1 < argc) {
@@ -126,7 +132,7 @@ int main(int argc, char** argv) {
     if (pos.size() > 3) forced = Camera{std::stoi(pos[2]), std::stoi(pos[3]), 0};
 
     try {
-        const auto fixed = FlexArchive::open(data / "STATIC/FIXED.DAT");
+        const auto fixed = FlexArchive::open(fixed_file.empty() ? data / "STATIC/FIXED.DAT" : fixed_file);
         const auto shapes_flex = FlexArchive::open(data / "STATIC/SHAPES.FLX");
         const auto globs = FlexArchive::open(data / "STATIC/GLOB.FLX");
         const auto typeflags = load_typeflags(data / "STATIC/TYPEFLAG.DAT");
@@ -247,6 +253,29 @@ int main(int argc, char** argv) {
             world->for_each([&](const Item& i) {
                 if (i.parent == item->id) print(i, "  ");
             });
+            return 0;
+        }
+        if (!atlas.empty()) {
+            RenderStats stats_all;
+            // Every item of the map that is drawn in play, in one picture.
+            int left = INT_MAX, right = INT_MIN, top = INT_MAX, bottom = INT_MIN;
+            world->for_each([&](const Item& i) {
+                const ShapeInfo* si = world->shape_info(i.shape);
+                if (i.parent || i.off_map || !si || si->is(ShapeInfo::kEditor)) return;
+                const int x = world_from_usecode(i.x), y = world_from_usecode(i.y);
+                const int sx = (x - y) / 4, sy = (x + y) / 8 - i.z;
+                left = std::min(left, sx - 64), right = std::max(right, sx + 64);
+                top = std::min(top, sy - 160), bottom = std::max(bottom, sy + 32);
+            });
+            if (left > right) return 1;
+            const int cx = (left + right) / 2, cy = (top + bottom) / 2;
+            camera = {2 * cx + 4 * cy, 4 * cy - 2 * cx, 0};
+            Surface8 whole(right - left, bottom - top);
+            whole.clear(0);
+            draw_display_list(whole, build_display_list(*world, shapes, camera, whole.width, whole.height, &stats_all), &xform);
+            write_png(atlas, whole, palette);
+            std::printf("map %zu: %d x %d, camera %d %d -> %s\n", map, whole.width, whole.height, camera.x, camera.y,
+                        atlas.c_str());
             return 0;
         }
         Surface8 screen(kScreenW, kScreenH);

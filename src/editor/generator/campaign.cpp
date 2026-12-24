@@ -1,5 +1,7 @@
 #include "editor/generator/campaign.hpp"
 
+#include "editor/generator/expedition.hpp"
+
 #include "core/flex.hpp"
 #include "core/palette.hpp"
 #include "core/shape.hpp"
@@ -90,8 +92,18 @@ GameData GameData::load(const std::filesystem::path& data) {
             }
         }
     }
+    for (const Glob& g : d.globs) {
+        for (const GlobPiece& p : g.pieces) {
+            if (p.shape < d.shapes.size() && d.shapes[p.shape].footpad_z == 0 && is_black({p.shape, p.frame})) {
+                d.black_floors.insert({p.shape, p.frame});
+            }
+        }
+    }
     for (std::size_t m = 1; m < 64 && m < d.maps.size(); ++m) {
         for (const LevelItem& i : d.maps[m].items) {
+            if (i.shape < d.shapes.size() && d.shapes[i.shape].footpad_z == 0 && is_black({i.shape, i.frame})) {
+                d.black_floors.insert({i.shape, i.frame});
+            }
             if (i.shape >= d.shapes.size()) continue;
             const ShapeInfo& s = d.shapes[i.shape];
             if (s.is(ShapeInfo::kFixed) || s.is(ShapeInfo::kNpc) || s.is(ShapeInfo::kEditor)) continue;
@@ -154,7 +166,10 @@ std::vector<GeneratedLevel> regenerate_levels(Project& project, const GameData& 
             mo.map = l.map;
             mo.next_map = l.next_map;
             mo.upstairs = no_limit_upstairs(mo.seed);
-            GeneratedLevel g{l.map, generate_mission(data, mission_steps(mo.seed, &mo.plan), mo), l};
+            GeneratedLevel g{l.map,
+                             l.source_map == kExpeditionSource ? generate_expedition(data, {l.seed, l.map, l.next_map})
+                                                               : generate_mission(data, mission_steps(mo.seed, &mo.plan), mo),
+                             l};
             if (g.result.rooms.empty()) {
                 error = "seed " + std::to_string(l.seed) + ": " + (g.result.notes.empty() ? "no mission" : g.result.notes.front());
                 return {};
@@ -192,7 +207,10 @@ std::vector<GeneratedLevel> generate_mission_levels(Project& project, const Game
     o.map = map;
     o.next_map = map;
     o.upstairs = no_limit_upstairs(seed);
-    GeneratedLevel g{map, generate_mission(data, mission_steps(o.seed, &o.plan), o), {}};
+    GeneratedLevel g{map,
+                     source_map == kExpeditionSource ? generate_expedition(data, {seed, map, map})
+                                                     : generate_mission(data, mission_steps(o.seed, &o.plan), o),
+                     {}};
     g.entry.map = map;
     g.entry.seed = seed;
     g.entry.source_map = source_map;

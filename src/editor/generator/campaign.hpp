@@ -48,6 +48,9 @@ struct GameData {
     // grenades of map 6 lie in frame 0, a diamond of colour 8 that the game
     // draws as a black hole in the floor until the player picks them up.
     std::set<std::pair<std::uint16_t, std::uint8_t>> black_loose;
+    // Flat pieces drawn black (the void between two rooms): the engine lets
+    // the player stand on them, a level must not lead him there.
+    std::set<std::pair<std::uint16_t, std::uint8_t>> black_floors;
     bool is_black_loose(std::uint16_t shape, std::uint8_t frame) const { return black_loose.count({shape, frame}) != 0; }
     static GameData load(const std::filesystem::path& data);
 };

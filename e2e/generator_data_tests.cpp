@@ -18,6 +18,8 @@
 #include "core/surface.hpp"
 #include "core/flex.hpp"
 #include "editor/generator/campaign.hpp"
+#include "editor/generator/district.hpp"
+#include "editor/generator/expedition.hpp"
 #include "editor/generator/mission.hpp"
 #include "editor/generator/pieces.hpp"
 #include "editor/level_tools.hpp"
@@ -27,6 +29,7 @@
 #include "engine/ui/keypad_gump.hpp"
 #include "engine/world/actor_anim.hpp"
 #include "engine/world/collision.hpp"
+#include "engine/world/gravity.hpp"
 #include "engine/world/inventory.hpp"
 #include "engine/world/projectile.hpp"
 #include "engine/world/render.hpp"
@@ -40,6 +43,7 @@
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <queue>
@@ -1027,6 +1031,325 @@ bool play_bot(const std::filesystem::path& data, const gen::GameData& game_data,
     return arrived && game.machine().faults().empty();
 }
 
+// An expedition played through its scripts: the player is taken step by step
+// (16 units) along each zone's way with the engine's own walking move, the
+// game running all the while, so that what he touches and enters acts: doors
+// open before him, plates and pads fire, lifts carry him, the card picked up
+// opens its reader's door, and each teleporter leads to the next zone.
+bool walk_expedition(const std::filesystem::path& data, const gen::GameData& game_data, const std::filesystem::path& mod, const gen::GeneratedLevel& generated,
+                     std::uint32_t seed) {
+    const gen::Result& level = generated.result;
+    // Its own saves folder: the autosaves of several seeds played side by
+    // side would meet in the tests' one.
+    std::filesystem::create_directories(mod / "SAVEGAME");
+    Game game(data, mod / "SAVEGAME", mod);
+    game.set_start(generated.map, 0x1E);
+    game.new_game(1);
+    run_frames(game, 120);
+    World& w = game.world();
+    int frames = 0;
+    const auto run = [&](int n) {
+        w.set_npc_word(1, 0x00, 150);
+        for (int k = 0; k < 4 && game.screen(); ++k) {
+            game.key(0x01, false, true, 0);
+            run_frames(game, 2);
+            game.key(0x01, false, false, 0);
+            run_frames(game, 4);
+        }
+        run_frames(game, n);
+        frames += n;
+    };
+    const auto by = [&](int x, int y, int z) {
+        std::string out;
+        w.for_each([&](const Item& i) {
+            const ShapeInfo* si = w.shape_info(i.shape);
+            if (!si || i.parent || i.id == 1 || !si->is(ShapeInfo::kSolid) || i.x < x - 60 || i.y < y - 60 || i.x - si->footpad_x * 16 > x + 20 ||
+                i.y - si->footpad_y * 16 > y + 20 || i.z + si->footpad_z * 8 <= z || i.z >= z + 80) return;
+            char line[96];
+            std::snprintf(line, sizeof line, " 0x%03X:%u q%u (%d,%d,%d)", i.shape, i.frame, i.quality, i.x, i.y, i.z);
+            out += line;
+        });
+        return out;
+    };
+    int bad = 0, alarms = 0, lasers = 0, thrown = 0;
+    for (std::size_t k = 0; k < level.stages.size(); ++k) {
+        const auto& st = level.stages[k];
+        const Item* p = w.get(1);
+        if (w.current_map() != generated.map || !p || std::abs(p->x - st.in.x) > 32 || std::abs(p->y - st.in.y) > 32) {
+            std::fprintf(stderr, "seed %u: zone %zu: the player is at (%d, %d, %d) of map %d, not at its start (%d, %d, %d)\n", seed, k,
+                         p ? p->x : 0, p ? p->y : 0, p ? p->z : 0, w.current_map(), st.in.x, st.in.y, st.in.z);
+            ++bad;
+        }
+        w.teleport(1, st.in.x, st.in.y, st.in.z, generated.map);
+        run(30);
+        const gen::Spot next = k + 1 < level.stages.size() ? level.stages[k + 1].in : level.start;
+        const auto taken = [&] {
+            p = w.get(1);
+            return p && std::abs(p->x - next.x) <= 32 && std::abs(p->y - next.y) <= 32;
+        };
+        // An alarm shuts the card readers: it is switched off at a box, here or
+        // in a zone he came through (the pads lead back).
+        const auto calm_down = [&] {
+            if (!w.state.alert_active) return;
+            ObjId box = 0;
+            std::int64_t best = 0;
+            w.for_each([&](const Item& i) {
+                if (i.parent != 0 || i.shape != 0x477) return;
+                const std::int64_t dx = i.x - p->x, dy = i.y - p->y;
+                if (!box || dx * dx + dy * dy < best) box = i.id, best = dx * dx + dy * dy;
+            });
+            if (box) use_item(w, box), ++alarms;
+            run(60);
+            if (w.state.alert_active) {
+                std::fprintf(stderr, "seed %u: zone %zu: the alarm stays on (%s)\n", seed, k, box ? "a box" : "no box");
+                ++bad;
+                w.state.alert_active = false;
+            }
+        };
+        std::size_t use = 0;
+        int trouble = 0;
+        for (std::size_t s = 0; s < st.way.size() && trouble < 3; ++s) {
+            // (The pad takes him as soon as he touches it.)
+            if (s + 12 > st.way.size() && taken()) break;
+            const gen::Spot& to = st.way[s];
+            p = w.get(1);
+            const auto there = [&] { p = w.get(1); return p->x == to.x && p->y == to.y; };
+            p = w.get(1);
+            if (s > 0 && std::abs(p->x - to.x) + std::abs(p->y - to.y) > 64 && std::getenv("WALK_TRACE")) {
+                const gen::Spot& before = st.way[s - 1];
+                std::fprintf(stderr, "  taken away at step %zu: from (%d, %d, %d) to (%d, %d, %d)\n", s, before.x, before.y, before.z, p->x, p->y, p->z);
+            }
+            bool ok = there() && std::abs(p->z - to.z) <= 9;
+            for (int wait = 0; !ok && wait < 60; ++wait) {
+                p = w.get(1);
+                if (there()) {
+                    // A lift: it carries him.
+                    ok = std::abs(p->z - to.z) <= 9;
+                    if (!ok && wait == 40 && s > 0) {
+                        // It stays: he uses what else moves it.
+                        int link = 0;
+                        w.for_each([&](const Item& i) { if (i.shape == 0x12F && std::abs(i.x - to.x) < 160 && std::abs(i.y - to.y) < 160) link = i.quality & 0xFF; });
+                        ObjId call = 0;
+                        w.for_each([&](const Item& i) {
+                            const LevelItem as{0, i.x, i.y, i.z, i.shape, i.frame, i.flags, i.quality, i.npc_number, i.map_number};
+                            if (link && (i.quality & 0xFF) == link && i.shape != 0x4CD && i.shape != 0x4B1 && trigger_target(as) == 0x12F && std::abs(i.x - p->x) < 512 && std::abs(i.y - p->y) < 512) call = i.id;
+                        });
+                        if (call) use_item(w, call);
+                    }
+                    if (!ok) run(10);
+                    continue;
+                }
+                const SweepResult r = try_move(w, 1, {p->x, p->y, p->z}, {to.x, to.y, p->z}, kSweepSupportOnly | kSweepStepUp);
+                if (r.ok && r.end.x == to.x && r.end.y == to.y) {
+                    leave_surface(game.kernel(), w, 1);  // (as the walk does: a pad left ends its teleport)
+                    finish_move(w, 1, r);
+                    ok = true;
+                } else if (const SweepResult edge = try_move(w, 1, {p->x, p->y, p->z}, {to.x, to.y, p->z}, kSweepNoGround);
+                           r.blocker == 0 && edge.ok && to.z < p->z && p->z - to.z <= 16) {
+                    // Over a low edge: he stumbles down it, as the game has it
+                    // for a step refused for lack of ground alone.
+                    leave_surface(game.kernel(), w, 1);
+                    finish_move(w, 1, edge);
+                    w.teleport(1, to.x, to.y, to.z, generated.map);
+                    ok = true;
+                } else {
+                    if (wait < 60 && std::getenv("WALK_TRACE") && wait % 6 == 0) std::fprintf(stderr, "   wait %d at (%d, %d, %d)\n", wait, p->x, p->y, p->z);
+                    if (wait == 59) {
+                        const Item* by = w.get(r.blocker);
+                        std::fprintf(stderr, "    blocked: end (%d, %d, %d), supported %d, axes %d, blocker 0x%03X at (%d, %d, %d)\n", r.end.x, r.end.y, r.end.z,
+                                     r.supported, r.axes, by ? by->shape : 0, by ? by->x : 0, by ? by->y : 0, by ? by->z : 0);
+                    }
+                    // A laser beam that sweeps the place: it burns him, once.
+                    const Item* beam = w.get(r.blocker);
+                    if (beam && (beam->shape == 0x2C3 || beam->shape == 0x2C4)) finish_move(w, 1, r), ++lasers;
+                    run(10);
+                    if (s + 12 > st.way.size() && taken()) {
+                        ok = true;
+                        break;
+                    }
+                    // Thrown back by a hit (a blast, a shock): he comes back.
+                    p = w.get(1);
+                    if (s > 0 && thrown < 6 && std::abs(p->x - st.way[s - 1].x) + std::abs(p->y - st.way[s - 1].y) > 48) {
+                        const gen::Spot& before = st.way[s - 1];
+                        w.teleport(1, before.x, before.y, before.z, generated.map);
+                        ++thrown;
+                    }
+                    // A lift that is at its other end: its call box.
+                    if (wait == 5) {
+                        const Item* plate = nullptr;
+                        w.for_each([&](const Item& i) {
+                            if (i.shape == 0x12F && to.x > i.x - 160 && to.x - 47 <= i.x && to.y > i.y - 160 && to.y - 47 <= i.y && std::abs(i.z + 8 - to.z) > 16) plate = &i;
+                        });
+                        ObjId call = 0;
+                        const int link = plate ? plate->quality & 0xFF : 0;
+                        if (plate) w.for_each([&](const Item& i) {
+                            const LevelItem as{0, i.x, i.y, i.z, i.shape, i.frame, i.flags, i.quality, i.npc_number, i.map_number};
+                            if ((i.quality & 0xFF) == link && i.shape != 0x4CD && i.shape != 0x4B1 && trigger_target(as) == 0x12F && std::abs(i.z - p->z) < 90 && std::abs(i.x - p->x) < 512 &&
+                                std::abs(i.y - p->y) < 512) call = i.id;
+                        });
+                        if (call) use_item(w, call);
+                        if (std::getenv("WALK_TRACE")) {
+                            std::printf("  lift %d: plate z %d, link %d, call box %d\n", wait, plate ? plate->z : -1, link, call);
+                            const ObjId id = plate ? plate->id : 0;
+                            for (int t = 0; id && t < 20; ++t) run(t < 6 ? 5 : 30), std::printf(" %d/%X/%d/%X", w.get(id)->z, w.get(id)->quality, w.get(id)->npc_number, w.get(id)->flags);
+                            if (const Item* c = w.get(call)) std::printf(" call 0x%03X:%u (%d, %d, %d)", c->shape, c->frame, c->x, c->y, c->z);
+                            for (const LevelItem& l : level.level.items) if (id && l.shape == 0x12F && l.quality_low() == link && l.x != w.get(id)->x) std::printf(" another at (%d, %d, %d)", l.x, l.y, l.z);
+                            std::printf("\n");
+                        }
+                    }
+                    // A door that shut again: what opened it, used again.
+                    if (wait == 30 && use > 0) {
+                        const auto& u = st.uses[use - 1];
+                        ObjId id = 0;
+                        w.for_each([&](const Item& i) { if (i.shape == u.shape && i.x == u.item.x && i.y == u.item.y && i.z == u.item.z) id = i.id; });
+                        calm_down();
+                        if (id && u.shape != 0x111) use_item(w, id);
+                    }
+                }
+            }
+            if (!ok) {
+                p = w.get(1);
+                std::fprintf(stderr, "seed %u: zone %zu: stopped at step %zu of %zu, (%d, %d, %d) to (%d, %d, %d):%s\n", seed, k, s, st.way.size(),
+                             p->x, p->y, p->z, to.x, to.y, to.z, by(to.x, to.y, to.z).c_str());
+                // What the barriers there answer to.
+                std::set<int> links;
+                w.for_each([&](const Item& i) {
+                    const std::string& n = i.shape < game_data.class_names.size() ? game_data.class_names[i.shape] : std::string();
+                    if ((n.find("DOOR") != std::string::npos || n.rfind("EWALL", 0) == 0 || i.shape == 0x12F) && std::abs(i.x - to.x) < 200 && std::abs(i.y - to.y) < 200) links.insert(i.quality & 0xFF);
+                });
+                for (const LevelItem& i : level.level.items) {
+                    const bool egg = i.shape == kShapeTriggerEgg && (links.count(i.map_number) && i.quality_low() == 0x0A);
+                    if (!egg && (!links.count(i.quality_low()) || i.shape == 0x4D0 || i.shape == 0x4B1 || i.quality_low() == 0)) continue;
+                    if (std::abs(i.x - to.x) > 3200 || std::abs(i.y - to.y) > 3200 || i.shape >= game_data.class_names.size() || (game_data.class_names[i.shape].empty() && !egg)) continue;
+                    std::fprintf(stderr, "      %s 0x%03X:%u q%u/%u n%u m0x%02X -> 0x%03X (%d,%d,%d)%s a%d k%08X\n", game_data.class_names[i.shape].c_str(), i.shape, i.frame, i.quality_low(), i.quality_high(), i.npc_number, i.map_number, trigger_target(i), i.x, i.y, i.z, std::any_of(st.uses.begin(), st.uses.end(), [&](const auto& u) { return u.item.x == i.x && u.item.y == i.y; }) ? " USED" : "", w.state.alert_active, w.state.keycards);
+                }
+                // What bore him there, or barred it, at the start and now.
+                const auto near = [&](const auto& i, const char* when) {
+                    const ShapeInfo* si = w.shape_info(i.shape);
+                    if (!si || !si->is(ShapeInfo::kSolid) || i.x < to.x - 47 || i.y < to.y - 47 || i.x - si->footpad_x * 16 >= to.x || i.y - si->footpad_y * 16 >= to.y ||
+                        i.z + si->footpad_z * 8 < to.z - 9 || i.z >= to.z + 80) return;
+                    std::fprintf(stderr, "      %s %s 0x%03X:%u q%u n%u m%u (%d,%d,%d)\n", when, i.shape < game_data.class_names.size() ? game_data.class_names[i.shape].c_str() : "", i.shape, i.frame, i.quality, i.npc_number, i.map_number, i.x, i.y, i.z);
+                };
+                for (const LevelItem& i : level.level.items) near(i, "level");
+                w.for_each([&](const Item& i) {
+                    if (i.parent || i.id == 1) return;
+                    near(i, "now  ");
+                    // What stood where the level has none of its shape.
+                    const ShapeInfo* si = w.shape_info(i.shape);
+                    if (!si || !si->is(ShapeInfo::kSolid) || std::abs(i.x - to.x) > 160 || std::abs(i.y - to.y) > 160) return;
+                    bool same = false;
+                    for (const LevelItem& l : level.level.items) same = same || (l.shape == i.shape && l.x == i.x && l.y == i.y);
+                    if (same) return;
+                    std::fprintf(stderr, "      new 0x%03X:%u q%u n%u m%u (%d,%d,%d), the level there:", i.shape, i.frame, i.quality, i.npc_number, i.map_number, i.x, i.y, i.z);
+                    for (const LevelItem& l : level.level.items) {
+                        if (std::abs(l.x - i.x) < 8 && std::abs(l.y - i.y) < 8) std::fprintf(stderr, " 0x%03X:%u q%u n%u m%u z%d", l.shape, l.frame, l.quality, l.npc_number, l.map_number, l.z);
+                    }
+                    std::fprintf(stderr, "\n");
+                });
+                ++trouble, ++bad;
+                w.teleport(1, to.x, to.y, to.z, generated.map);
+                run(10);
+            }
+            if (s % 2 == 0) run(1);
+            for (; use < st.uses.size() && st.uses[use].at == s; ++use) {
+                const auto& u = st.uses[use];
+                ObjId id = 0;
+                w.for_each([&](const Item& i) { if (i.shape == u.shape && i.x == u.item.x && i.y == u.item.y && i.z == u.item.z) id = i.id; });
+                if (!id) {
+                    std::fprintf(stderr, "seed %u: zone %zu: nothing to use, 0x%03X at (%d, %d, %d)\n", seed, k, u.shape, u.item.x, u.item.y, u.item.z);
+                    ++bad;
+                } else if (u.shape == 0x111) {
+                    add_item_cru(w, id, false);
+                } else if (const std::string& n = game_data.class_names[u.shape]; n.rfind("TRIGPAD", 0) == 0 || n.find("PLATE") != std::string::npos) {
+                    // (He stands on it.)
+                } else {
+                    calm_down();
+                    use_item(w, id);
+                }
+                run(60);
+                if (std::getenv("WALK_TRACE")) {
+                    std::printf("  zone %zu step %zu: used 0x%03X at (%d, %d, %d), id %u, cards %08X, alert %d\n", k, s, u.shape, u.item.x, u.item.y, u.item.z, id, w.state.keycards, w.state.alert_active);
+                    for (const LevelItem& i : level.level.items) if (i.x == u.item.x && i.y == u.item.y) std::printf("     level 0x%03X:%u q%X n%u m%X f%X\n", i.shape, i.frame, i.quality, i.npc_number, i.map_number, i.flags);
+                }
+            }
+        }
+        // The pad takes him to the next zone (the last one back to the start).
+        bool gone = taken();
+        for (int f = 0; !gone && f < 90; ++f) {
+            run(10);
+            p = w.get(1);
+            gone = taken();
+        }
+        if (!gone) {
+            p = w.get(1);
+            std::fprintf(stderr, "seed %u: zone %zu: its pad does not lead on, the player stays at (%d, %d, %d) map %d\n", seed, k, p ? p->x : 0,
+                         p ? p->y : 0, p ? p->z : 0, w.current_map());
+            ++bad;
+            w.teleport(1, next.x, next.y, next.z, generated.map);
+        }
+        run(30);
+    }
+    for (const auto& f : game.machine().faults()) { (void)f; ++bad; }
+    std::printf("  walked through: %zu zones, %d frames, %d alarm(s) switched off, %d laser(s), thrown back %d time(s), %d trouble(s)\n", level.stages.size(), frames, alarms, lasers, thrown, bad);
+    return bad == 0;
+}
+
+// The expedition with its enemies: they are there along the way, in every
+// zone, and they hurt who comes by.
+bool fight_expedition(const std::filesystem::path& data, const std::filesystem::path& mod, const gen::GeneratedLevel& generated, std::uint32_t seed) {
+    std::filesystem::create_directories(mod / "SAVEGAME");
+    Game game(data, mod / "SAVEGAME", mod);
+    game.set_start(generated.map, 0x1E);
+    game.new_game(3);
+    run_frames(game, 60);
+    World& w = game.world();
+    constexpr int kFull = 200;
+    int hurt_in = 0, empty = 0;
+    std::string line;
+    for (const auto& st : generated.result.stages) {
+        std::set<ObjId> met;
+        int hurt = 0, stopped = 0;
+        // (The shield he has by then: the mode's ionic one, then those laid by
+        // the pads.)
+        const auto k = &st - generated.result.stages.data();
+        w.set_npc_word(1, 0x66, static_cast<std::uint16_t>(k < 2 ? 1 : k == 2 ? 2 : 3));
+        w.set_npc_word(1, 0x57, 0x960);
+        for (std::size_t s = 0; s < st.way.size(); s += 6) {
+            const gen::Spot& at = st.way[s];
+            if (s + 12 > st.way.size()) break;  // (not onto the pad)
+            w.teleport(1, at.x, at.y, at.z, generated.map);
+            for (int f = 0; f < 30; f += 3) {
+                w.set_npc_word(1, 0x00, kFull);  // (kept alive)
+                const int energy = w.npc_word(1, 0x57);
+                run_frames(game, 3);
+                hurt += std::max(0, kFull - static_cast<int>(static_cast<std::int16_t>(w.npc_word(1, 0x00))));
+                stopped += std::max(0, energy - static_cast<int>(w.npc_word(1, 0x57)));
+            }
+            if (game.screen()) {
+                game.key(0x01, false, true, 0);
+                run_frames(game, 2);
+                game.key(0x01, false, false, 0);
+            }
+            for (int id = 2; id < 256; ++id) {
+                const Item* n = w.get(static_cast<ObjId>(id));
+                if (n && !w.is_dead(static_cast<ObjId>(id)) && std::abs(n->x - at.x) < 1024 && std::abs(n->y - at.y) < 1024) met.insert(static_cast<ObjId>(id));
+            }
+        }
+        hurt_in += hurt + stopped > 0;
+        empty += met.empty();
+        line += " " + std::to_string(met.size()) + " met, " + std::to_string(hurt) + " lost, " + std::to_string(stopped) + " stopped;";
+        if (w.is_dead(1)) {
+            line += " dead";
+            hurt_in = 9;
+            break;
+        }
+    }
+    std::printf("  with the enemies:%s\n", line.c_str());
+    if (empty) std::fprintf(stderr, "seed %u: %d zones without anybody on the way\n", seed, empty);
+    if (hurt_in < 2) std::fprintf(stderr, "seed %u: the player is hurt in %d zones only\n", seed, hurt_in);
+    return empty == 0 && hurt_in >= 2;
+}
+
 void check_seed(const std::filesystem::path& data, const gen::GameData& game_data, std::uint32_t seed) {
     const auto mod = std::filesystem::temp_directory_path() / ("crusader_generator_tests_" + std::to_string(seed));
     std::filesystem::remove_all(mod);
@@ -1140,7 +1463,8 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             const bool along_x = s.footpad_x >= s.footpad_y;
             const std::int32_t mx = along_x ? (x0 + i.x) / 2 : i.x, my = along_x ? i.y : (y0 + i.y) / 2;
             const bool ahead = floored(mx + 24, my + 24) && floored(mx + 120, my + 120);
-            if (ahead) {
+            // (An expedition keeps the designers' own black walls.)
+            if (ahead && mission_source != gen::kExpeditionSource) {
                 std::fprintf(stderr, "seed %u: black wall 0x%03X frame %u at (%d, %d) with a room in front\n", seed,
                              i.shape, i.frame, i.x, i.y);
                 ++black_walls;
@@ -1148,6 +1472,30 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
         }
         std::printf("  black objects: %d, black walls with a room in front: %d\n", black_items, black_walls);
         CHECK(black_items == 0 && black_walls == 0);
+    }
+
+    if (mission_source == gen::kExpeditionSource) {
+        // The same seed gives the same level.
+        {
+            const auto fresh = std::filesystem::temp_directory_path() / ("crusader_generator_tests_again_" + std::to_string(seed));
+            std::filesystem::remove_all(fresh);
+            Project again(data, fresh);
+            std::string error;
+            const auto twice = gen::generate_mission_levels(again, game_data, seed, source_of(seed), error);
+            bool same = twice.size() == 1 && twice[0].result.level.items.size() == level.level.items.size();
+            for (std::size_t k = 0; same && k < level.level.items.size(); ++k) {
+                const LevelItem &a = level.level.items[k], &b = twice[0].result.level.items[k];
+                same = a.shape == b.shape && a.frame == b.frame && a.x == b.x && a.y == b.y && a.z == b.z && a.quality == b.quality &&
+                       a.npc_number == b.npc_number && a.map_number == b.map_number && a.flags == b.flags;
+            }
+            CHECK(same);
+        }
+        CHECK(walk_expedition(data, game_data, calm, levels[0], seed));
+        CHECK(fight_expedition(data, mod, levels[0], seed));
+        std::filesystem::remove_all(mod);
+        std::filesystem::remove_all(calm);
+        std::filesystem::remove_all(armed);
+        return;
     }
 
     // Each check on a new game: the walking search widens the fast area, and
@@ -2232,13 +2580,26 @@ void review(const std::filesystem::path& data, const gen::GameData& game_data, s
         std::vector<std::int32_t> zs;
         const auto spots = floor_spots(game_data, levels[0].result.level, &zs);
         for (const std::string& note : levels[0].result.notes) {
-            if (note.find("floor past") != std::string::npos) std::printf("mission %u:%s\n", seed, note.c_str());
+            if (mission_source == gen::kExpeditionSource || note.find("floor past") != std::string::npos) {
+                std::printf("mission %u: %s\n", seed, note.c_str());
+            }
         }
-        Game game(data, test_saves(data), mod);
+        // (Its own saves: several reviews at once would write the same autosave.)
+        std::filesystem::create_directories(mod / "SAVEGAME");
+        Game game(data, mod / "SAVEGAME", mod);
         game.set_start(levels[0].map, 0x1E);
         game.new_game(1);
         run_frames(game, 120);
         std::printf("mission %u: %zu floor tiles\n", seed, spots.size());
+        // An expedition: along the way of each zone, from its start to its pad.
+        for (std::size_t z = 0; z < levels[0].result.stages.size() && views > 0; ++z) {
+            const auto& way = levels[0].result.stages[z].way;
+            for (int v = 0; v <= views; ++v) {
+                const gen::Spot& at = way[(way.size() - 1) * static_cast<std::size_t>(v) / static_cast<std::size_t>(views)];
+                shoot(game, levels[0].map, at.x, at.y, at.z, "zone" + std::to_string(seed) + "-" + std::to_string(z) + "-" + std::to_string(v));
+            }
+        }
+        if (!levels[0].result.stages.empty()) continue;
         for (int v = 0; v < views && !spots.empty(); ++v) {
             const std::size_t k = rng() % spots.size();
             shoot(game, levels[0].map, spots[k].first, spots[k].second, zs[k],
@@ -2277,6 +2638,84 @@ void review(const std::filesystem::path& data, const gen::GameData& game_data, s
     }
 }
 
+// Each district of a map, and how much of it the player can walk to from each
+// of its arrival eggs and pads, as its doors open and with every door open.
+void list_districts(const gen::GameData& data, int map) {
+    for (const gen::District& d : gen::extract_districts(data, map)) {
+        const gen::DistrictNav nav(data, d.items);
+        std::printf("%s: %.0f squares, %zu items, %d NPCs, %d furniture, %d storeys, %zu barriers, %zu lifts\n",
+                    d.name().c_str(), d.squares(), d.items.size(), d.npcs, d.furniture, d.storeys, nav.barriers().size(),
+                    nav.lifts().size());
+        for (const auto& z : nav.zones(4)) {
+            // What the zone holds within reach, and how it plays: its spots
+            // by height, its longest walk, its barriers.
+            std::map<int, int> heights;
+            for (const gen::NavSpot& q : z.spots) ++heights[(q.z + 24) / 48 * 48];
+            std::set<int> doors;
+            for (const gen::NavSpot& q : z.spots) for (int b : nav.across(q)) doors.insert(b);
+            int npcs = 0, sealed = 0, controls = 0, autos = 0, pads = 0, arrivals = 0;
+            for (int b : doors) {
+                const auto& v = nav.barriers()[static_cast<std::size_t>(b)];
+                autos += v.automatic, controls += !v.automatic && !v.controls.empty(), sealed += !v.automatic && v.controls.empty();
+            }
+            for (std::size_t k = 0; k < d.items.size(); ++k) {
+                const LevelItem& i = d.items[k];
+                const bool pad = i.shape == 0x1DB, egg = i.shape == 0x194 && i.frame == 1, npc = i.shape == 0x4D0 && i.frame == 0;
+                if ((pad || egg || npc) && nav.touches(z, k)) pads += pad, arrivals += egg, npcs += npc;
+            }
+            std::printf("    zone %.1f squares, %d steps, %d NPCs, doors %d automatic %d controlled %d sealed, %d pads %d arrivals, heights",
+                        z.squares(), *std::max_element(z.steps.begin(), z.steps.end()), npcs, autos, controls, sealed, pads, arrivals);
+            for (const auto& [h, n] : heights) std::printf(" %d:%d%%", h, n * 100 / static_cast<int>(z.spots.size()));
+            std::printf("\n");
+            if (const char* dir = std::getenv("ZONE_DIR")) {
+                std::ofstream csv(std::filesystem::path(dir) / (std::to_string(map) + "-" + std::to_string(d.index) + "-" + std::to_string(static_cast<int>(z.squares() * 10)) + ".csv"));
+                for (const gen::NavSpot& q : z.spots) csv << q.x << ',' << q.y << ',' << q.z << ",1\n";
+                for (int b : doors) {
+                    const auto& v = nav.barriers()[static_cast<std::size_t>(b)];
+                    csv << "B," << v.x0 << ',' << v.y0 << ',' << v.z << ',' << v.automatic << ',' << v.controls.size() << ',' << int{v.link} << ',' << d.items[v.item].shape << '\n';
+                }
+            }
+        }
+        if (!std::getenv("REACH_DIR")) continue;
+        int automatic = 0, controlled = 0;
+        std::set<int> all;
+        for (std::size_t b = 0; b < nav.barriers().size(); ++b) {
+            all.insert(static_cast<int>(b));
+            automatic += nav.barriers()[b].automatic;
+            controlled += !nav.barriers()[b].automatic && !nav.barriers()[b].controls.empty();
+        }
+        std::printf("    %d automatic doors, %d with a control\n", automatic, controlled);
+        for (const LevelItem& i : d.items) {
+            const std::string& cls = i.shape < data.class_names.size() ? data.class_names[i.shape] : std::string();
+            const bool pad = cls == "TELEPAD", egg = i.shape == 0x194;
+            if (!pad && !egg) continue;
+            gen::NavSpot at;
+            if (!nav.stand(pad ? i.x - 32 : i.x, pad ? i.y - 32 : i.y, i.z + (pad ? 8 : 0), 64, at)) {
+                std::printf("    %s at (%d, %d, %d): no place to stand\n", pad ? "pad" : i.frame ? "arrival" : "departure", i.x, i.y, i.z);
+                continue;
+            }
+            const auto r = nav.reach(at), full = nav.reach(at, all);
+            if (const char* dir = std::getenv("REACH_DIR")) {
+                std::ofstream csv(std::filesystem::path(dir) / (std::to_string(map) + "-" + std::to_string(d.index) + "-" +
+                                                               (pad ? "pad" : i.frame ? "arr" : "dep") + std::to_string(i.quality_low()) + ".csv"));
+                for (const gen::NavSpot& q : full.spots) csv << q.x << ',' << q.y << ',' << q.z << ',' << (r.find(q) >= 0) << '\n';
+                for (const auto& v : nav.barriers()) {
+                    csv << "B," << v.x0 << ',' << v.y0 << ',' << v.z << ',' << v.automatic << ',' << v.controls.size() << ',' << int{v.link}
+                        << ',' << d.items[v.item].shape << '\n';
+                }
+            }
+            const auto area = [&](const gen::DistrictNav::Reach& q) {
+                std::set<std::pair<int, int>> c;
+                for (const auto& [key, k] : q.index) c.insert({q.spots[k].x, q.spots[k].y});
+                return c.size() / 1024.0;
+            };
+            std::printf("    %s %d at (%d, %d, %d): walks %.1f squares, all open %.1f, rounds %d\n",
+                        pad ? "pad" : i.frame ? "arrival" : "departure", i.quality_low(), i.x, i.y, i.z, area(r), area(full),
+                        r.turn.empty() ? 0 : *std::max_element(r.turn.begin(), r.turn.end()));
+        }
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -2296,12 +2735,22 @@ int main(int argc, char** argv) {
             std::filesystem::create_directories(shots_dir);
         }
         if (std::string(argv[i]) == "--mission") mission_source = std::string(argv[i + 1]) == "seed" ? -1 : std::stoi(argv[i + 1]);
+        if (std::string(argv[i]) == "--expedition" || std::string(argv[i + 1]) == "--expedition") mission_source = gen::kExpeditionSource;
         if (std::string(argv[i]) == "--review") review_dir = argv[i + 1];
         if (std::string(argv[i]) == "--bot" || std::string(argv[i + 1]) == "--bot") bot_mode = true;
         if (std::string(argv[i]) == "--views") review_views = std::stoi(argv[i + 1]);
         if (std::string(argv[i]) == "--upstairs" || std::string(argv[i + 1]) == "--upstairs") gen::no_limit_upstairs_override = 1;
     }
+    if (argc == 5 && std::string(argv[4]) == "--expedition") mission_source = gen::kExpeditionSource;
     const gen::GameData game_data = gen::GameData::load(data);
+    // --districts MAP (0: all): the districts of the original maps, and where
+    // the player can go in them.
+    for (int i = 4; i + 1 < argc; ++i) {
+        if (std::string(argv[i]) != "--districts") continue;
+        const int only = std::stoi(argv[i + 1]);
+        for (int m = only ? only : 1; m <= (only ? only : 63); ++m) list_districts(game_data, m);
+        return 0;
+    }
     // --rooms: each mission's steps and the original rooms they take, the
     // missions generated only (not played), to measure how often a room
     // comes back.

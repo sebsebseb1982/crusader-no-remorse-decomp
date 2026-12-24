@@ -57,7 +57,7 @@ The code is in `src/editor/generator/`, without SDL, so the editor, the tests an
 
 ## Using it
 
-From the game: **CRUSADER / NO LIMIT** in the main menu, between *Options* and *Credits*. After the difficulty screen, a mission (below, "Missions from set pieces": the rooms of a source map that the seed draws, "Source maps") is generated from a random seed (1 to 999,999) into `mods/mission-SEED` (next to the data folder) and played at once. While it is played, the game reads that folder as with `--mod`: the load and save screens use its `SAVEGAME` folder; *New game* goes back to the game's own missions and saves. A seed drawn again plays the folder already there. The seed is printed on the console ("Crusader: No Limit, seed N (rooms of map S): map M in ...mission-N"), and the folder can be played again later with `--mod mods/mission-SEED --map <map>` (the map is in its `NOLIMIT.JSON`, with `"source_map"`: `--regenerate` builds a mission again from it). Until 25 November 2026 the button generated the rule-built levels of milestones 1 to 4 into `mods/gen-SEED`. The player starts with the first mission's kit (issue #52: the Silencer had no weapon): the BA-40 and its clips, a blast pack, a battery, an ionic shield, an energy cube and energy 2400, as the first mission's `MISS1EGG` gives them at its arrival egg after the opening movie (a generated level keeps no `MISS1EGG`: it would play the movie). The egg sets 25 on the clips, but taking them into a new slot sets 1 (`MainActor::I_addItemCru`), in the original as here; `game_tests` checks that the kit is the first mission's, item for item.
+From the game: **CRUSADER / NO LIMIT** in the main menu, between *Options* and *Credits*. After the difficulty screen, a mission (below, "Expeditions"; until version 36, "Missions from set pieces": the rooms of a source map that the seed draws, "Source maps") is generated from a random seed (1 to 999,999) into `mods/mission-SEED` (next to the data folder) and played at once. While it is played, the game reads that folder as with `--mod`: the load and save screens use its `SAVEGAME` folder; *New game* goes back to the game's own missions and saves. A seed drawn again plays the folder already there. The seed is printed on the console ("Crusader: No Limit, seed N: map M in ...mission-N"), and the folder can be played again later with `--mod mods/mission-SEED --map <map>` (the map is in its `NOLIMIT.JSON`, with `"source_map"`, 1000 for an expedition: `--regenerate` builds a mission again from it). Until 25 November 2026 the button generated the rule-built levels of milestones 1 to 4 into `mods/gen-SEED`. The player starts with the first mission's kit (issue #52: the Silencer had no weapon): the BA-40 and its clips, a blast pack, a battery, an ionic shield, an energy cube and energy 2400, as the first mission's `MISS1EGG` gives them at its arrival egg after the opening movie (a generated level keeps no `MISS1EGG`: it would play the movie). The egg sets 25 on the clips, but taking them into a new slot sets 1 (`MainActor::I_addItemCru`), in the original as here; `game_tests` checks that the kit is the first mission's, item for item.
 
 From the editor:
 
@@ -80,7 +80,70 @@ crusader-no-remorse-editor data --regenerate mods/shared
 
 generates the same levels again, byte for byte. A seed gives the same level only with the same generator version (`"version"` in the file, raised whenever the generator changes what a seed gives: `--regenerate` refuses another version) and the same game data.
 
+## Expeditions (what the menu plays, since version 37)
+
+### What was wrong
+
+The missions of versions 5 to 36 (next section) are 7 or 8 closed rooms set side by side. Measured against the original maps (1 square = 512 × 512 units):
+
+| | Missions (version 36) | Original maps |
+|---|---|---|
+| Size | 17 to 28 squares in all | up to about 240 squares walked in one piece |
+| NPCs | 10 to 15 | 100 to 250 posts a map |
+| Furniture | 4 to 9 objects a square | 10 to 20 |
+| Heights | one, but for a lift to the way out | 2 to 5 |
+
+The rooms were the designers', but not what makes them a level: the corridors, the catwalks and pits, the rooms seen from one another, the switch that opens a door two rooms away. Rebuilding that joint by joint did not come near it.
+
+### What an expedition is
+
+4 or 5 **zones** of different original maps, each taken whole: all that the player can walk in one piece there, with its storeys, doors, switches, cards, lifts, cameras, traps and people. Teleporter pads join them, and lead back too. The zones are laid on one free map, 3,200 units or more apart (the reach of a `TRIGGER`).
+
+`district.cpp` cuts the maps into districts (what stands together) and walks them: `DistrictNav` is the player's box on the 16-unit grid, with its steps, the doors and energy walls and what opens them, the lifts. `expedition.cpp` builds the level:
+
+1. **Pick**: a map (`kMaps`, weighted by what each has to give), a district, a zone of it with 3 enemies or more. One too large is **carved**: from a place, door after door, until there is enough; the doors around stay shut, so another seed walks another part of the building.
+2. **Ways in and out**: the designers' own pads when there are some, else a pad like the map's own; the other pads go, so that a pad in sight leads somewhere.
+3. **Doors**: each keeps its reader, panel or switch when the player can come to it (and the card is laid in the part he reaches first, when the map's is not there). A door that nothing opens any more becomes automatic. Now and then a card reader is added by an automatic door.
+4. **Scrub**: only what is seen from where the player walks stays; the scripts of the mission, the black covers and what could shut the way later go.
+5. **People** (`thin_out`): see below.
+6. **Order**: the least defended zone first. Supplies lie off the way.
+
+### People
+
+On the original maps nine posts in ten do not make their NPC by themselves (bit 3 of the place's map number): a trigger egg, a relay `0x4B1`, `SKILLBOX`, `FASTSKIL`, a card reader, the alarm calls them. Taken out of its map, a zone kept its posts and lost half of its callers: zones listed 9 enemies and had nobody. So each zone has:
+
+- fighters there from the start, most of them by the way, facing where the player comes from, each with a pair of his own (a kind makes one NPC, *where the kind lies*, then loses its link);
+- some posts left on call, for what still calls them;
+- a few workers.
+
+The first two zones have guards and soldiers; the hard kinds then come in under a sum that grows. Those that kill at a stroke (the enforcer's UV-9 takes 250 points, through any shield; the player has 150) are one or two a zone, from difficulty 3 on.
+
+By the pad out lie what the player would have bought between two missions: a weapon after the first zone, the plasma shield before the hard ones, then a heavier weapon and the graviton shield. The clips laid further on are for the weapons he can have.
+
+### Checks
+
+```sh
+generator_data_tests data FIRST N --expedition              # walked and fought in, seed by seed
+generator_data_tests data SEED 1 --expedition --review DIR  # views along the way of each zone
+generator_data_tests data --districts MAP                   # the districts and zones of a map
+mapview data MAP --atlas out.png                            # a whole map in one picture
+```
+
+For each seed: the editor's level check, no black object, the same level twice; then in the engine, on the level without its guards, a walk from the first pad to the last, step by step with the player's own move, taking the cards and using the readers, switches, lifts and alarm boxes on the way; then, with the guards, a slow pass along the same way, where every zone must have somebody and the player be shot at in two zones or more. ctest `generator_expedition_tests` runs seeds 1 to 20.
+
+Version 37, seeds 1 to 200 and 700,001 to 700,200: all 400 pass. A mission has 4 or 5 zones, 24 to 98 squares (median 51), 15 to 78 fighters there from the start (37) and 2,300 to 7,800 items (4,700); the way needs 0 to 17 things picked up or used (4; none in one mission in ten); one zone in ten has two storeys. 43 zones of 18 maps were used. The level is made in under a second.
+
+### Known limits
+
+- The pass with the guards does not shoot back: it proves that they are there and fight, not that a mission is well balanced. That is for people to judge by playing.
+- The zones come from about 40 places: the same one comes back from one mission to another, by another way in or carved otherwise.
+- An `UPPLATE` holds its door open only while somebody stands on it: such a door is made automatic.
+- A lift that comes down on its pad leaves the player 10 units over the floor: he stumbles off it, as in the original.
+- Some walls end in the void where a zone was cut.
+
 ## Missions from set pieces (demo)
+
+(Versions 5 to 36. The menu plays expeditions now, above; these stay in the editor, `--mission SEED --source MAP`, and in the tests.)
 
 The levels of milestones 1 to 4 are rooms drawn as empty boxes on a grid, with mechanisms put in by rules: they can be finished, but they have no identity, no pace and no intent. The way forward (25 November 2026, a demo level first, judged in play before anything else is built on it) is to build levels **out of the designers' own rooms**, and to **tell the level before building it**.
 

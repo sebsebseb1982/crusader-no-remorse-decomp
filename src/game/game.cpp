@@ -38,7 +38,7 @@
 #include "engine/world/pickup_list.hpp"
 #include "engine/world/teleport.hpp"
 #include "editor/generator/campaign.hpp"
-#include "editor/generator/mission.hpp"
+#include "editor/generator/expedition.hpp"
 #include "editor/project.hpp"
 
 #include <algorithm>
@@ -3923,9 +3923,9 @@ bool Game::start_no_limit(int difficulty) {
         // A seed whose level fails its checks is dropped for the next one.
         std::string error;
         for (int attempt = 0; attempt < 20; ++attempt, ++seed) {
-            // A mission built from the rooms of an original map that the seed
-            // draws (editor/generator/mission.hpp).
-            const int source = gen::no_limit_source(seed);
+            // Large zones of the original maps, that the seed draws and joins
+            // (editor/generator/expedition.hpp).
+            const int source = gen::kExpeditionSource;
             const std::filesystem::path mod = no_limit_dir_ / ("mission-" + std::to_string(seed));
             int map = 0;
             if (std::filesystem::exists(mod)) {
@@ -3956,7 +3956,7 @@ bool Game::start_no_limit(int difficulty) {
             no_limit_seed_ = seed;
             start_map_ = map;
             start_egg_ = 0x1E;  // the generator's arrival egg
-            std::printf("Crusader: No Limit, seed %u (rooms of map %d): map %d in %s\n", seed, source, start_map_,
+            std::printf("Crusader: No Limit, seed %u: map %d in %s\n", seed, start_map_,
                         mod.string().c_str());
             new_game(difficulty);
             give_no_limit_kit();

@@ -1,0 +1,36 @@
+#pragma once
+// Crusader: No Limit, expeditions (docs/GENERATEUR.md, "Expeditions"): a
+// mission of four or five zones, each a piece of an original map that the
+// player can walk whole (district.hpp), taken with its storeys, catwalks,
+// lifts, doors, switches, cameras, turrets and guards as the designers laid
+// them. Zones are joined as the designers join theirs, by teleporter pads
+// and lift cabs. What the generator decides: which zones, in what order (the
+// weakest guard first), where the player comes in and must get out (the
+// longest way, past the most locks), which doors open on their own when what
+// opened them stayed behind, where the missing key cards lie, how many
+// guards each zone keeps, and the supplies.
+
+#include "editor/generator/generator.hpp"
+
+#include <cstdint>
+
+namespace crusader::editor::gen {
+
+struct GameData;
+
+// In a manifest (ManifestLevel::source_map) and for generate_mission_levels:
+// an expedition, whose zones come from all the maps.
+constexpr int kExpeditionSource = 1000;
+
+struct ExpeditionOptions {
+    std::uint32_t seed = 1;
+    int map = 0, next_map = 0;
+    std::uint8_t next_egg = 0x1E;
+};
+
+// The Result's rooms are the zones, in order, its links the teleporters
+// between them (Result::stages gives where each begins and ends). No rooms,
+// and a note, when it cannot be made.
+Result generate_expedition(const GameData& data, const ExpeditionOptions& options);
+
+}  // namespace crusader::editor::gen

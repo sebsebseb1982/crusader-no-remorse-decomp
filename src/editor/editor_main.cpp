@@ -18,6 +18,7 @@
 #include "core/language.hpp"
 #include "editor/editor_app.hpp"
 #include "editor/generator/campaign.hpp"
+#include "editor/generator/expedition.hpp"
 #include "editor/generator/pieces.hpp"
 
 #include <SDL.h>
@@ -187,7 +188,7 @@ int main(int argc, char** argv) {
     std::filesystem::path regenerate_from;
     int pieces_map = -1;
     long long mission_seed = -1;
-    int mission_source = 1;
+    int mission_source = crusader::editor::gen::kExpeditionSource;  // as the game's menu; a map: rooms of that map
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--mod") == 0 && i + 1 < argc) options.mod = argv[++i], mod_given = true;
         else if (std::strcmp(argv[i], "--generate") == 0 && i + 1 < argc) generate_seed = std::stoll(argv[++i], nullptr, 0);
@@ -218,7 +219,7 @@ int main(int argc, char** argv) {
                         "crusader-no-remorse-editor [data] --generate SEED [--levels N] [--biome B] [--mod DIR]\n"
                         "crusader-no-remorse-editor [data] --regenerate DIR [--mod DIR]   (DIR/NOLIMIT.JSON)\n"
                         "crusader-no-remorse-editor [data] --pieces MAP   (the map's rooms as set pieces)\n"
-                        "crusader-no-remorse-editor [data] --mission SEED [--source MAP] [--mod DIR]\n");
+                        "crusader-no-remorse-editor [data] --mission SEED [--source MAP] [--mod DIR]   (as the menu's; MAP: from the rooms of that map)\n");
             return 0;
         } else {
             options.data = argv[i];
@@ -260,6 +261,7 @@ int main(int argc, char** argv) {
                 return 1;
             }
             project.save();
+            gen::record_levels(options.mod, levels);
             for (const std::string& note : levels.front().result.notes) std::printf("%s\n", note.c_str());
             std::printf("written to %s; play with:\n  crusader-no-remorse %s --mod %s --map %d\n",
                         options.mod.string().c_str(), options.data.string().c_str(), options.mod.string().c_str(),
