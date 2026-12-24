@@ -1095,6 +1095,12 @@ bool shoot_objective(const std::filesystem::path& data, const std::filesystem::p
     game.new_game(1);
     run_frames(game, 60);
     World& w = game.world();
+    if (objective.kind != gen::Objective::kCards) {
+        const Item p = *w.get(1);
+        const ObjId gun = w.create(0x32E, 0);  // (without a weapon a shot does nothing)
+        add_item_cru(w, w.pop_to_coords(p.x, p.y, p.z), false);
+        CHECK(gun && w.active_weapon(1) == gun);
+    }
     const auto whole = [&](const gen::Objective::Target& t) {
         ObjId id = 0;
         w.for_each([&](const Item& i) { if (i.shape == t.shape && i.x == t.x && i.y == t.y && i.z == t.z && i.frame < gen::Objective::whole_frames(i.shape)) id = i.id; });
@@ -1133,10 +1139,13 @@ bool shoot_objective(const std::filesystem::path& data, const std::filesystem::p
                 if (const AnimFrame* one = action->frame(dir, f); one && one->fires_weapon()) muzzle = one;
             if (!muzzle) continue;
             for (int shot = 0; shot < 30 && whole(t); ++shot) {
-                // (Straight ahead: the first shot puts the crosshair up, and
-                // the next ones would go where it stays.)
+                // The crosshair on the machine, as a player puts it there (the
+                // game's own aim may choose something behind).
+                if (auto r = w.npc_record(1); !r.empty()) r[npc::kDirection] = static_cast<std::uint8_t>(dir);
                 leave_aim_mode(game.kernel(), w);
-                fire_weapon(game.kernel(), w, anims, 1, muzzle->muzzle_a * 16, muzzle->muzzle_b * 16, muzzle->muzzle_z * 8, dir, 1, true);
+                enter_aim_mode(game.kernel(), w, anims);
+                w.state.screen_sprites.move(w.state.aim.crosshair, t.x - b->footpad_x * 8, t.y - b->footpad_y * 8, static_cast<std::uint8_t>(t.z));
+                fire_weapon(game.kernel(), w, anims, 1, muzzle->muzzle_a * 16, muzzle->muzzle_b * 16, muzzle->muzzle_z * 8, dir, 1, false);
                 run_frames(game, 6);
             }
         }

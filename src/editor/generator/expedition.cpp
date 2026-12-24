@@ -199,7 +199,7 @@ private:
     std::vector<OnWall> on_walls(const Stage& s);
     bool add_switch(Stage& s, const std::vector<std::size_t>& walls);
     void add_alarm_box(Stage& s);
-    bool add_wall(Stage& s);
+    bool add_wall(Stage& s, std::size_t had);
     bool add_field(Stage& s);
     void hide_rooms(Stage& s);
     bool behind_black(const Stage& s, std::int32_t x, std::int32_t y, int z) const;
@@ -685,6 +685,8 @@ bool Builder::add_switch(Stage& s, const std::vector<std::size_t>& walls) {
         const std::int32_t mx = at.x - 23, my = at.y - 23;
         // Not next to what it cuts, nor in the first steps.
         if (std::abs(mx - wall.x) > 2800 || std::abs(my - wall.y) > 2800 || dist2(mx, my, wall.x, wall.y) < 256 * 256) continue;
+        // (Two switches side by side: he would try both.)
+        if (std::any_of(items.begin(), items.end(), [&](const LevelItem& i) { return (i.shape == kSwitchNS || i.shape == kSwitchEW) && dist2(i.x, i.y, mx, my) < 320 * 320; })) continue;
         list.push_back({p, static_cast<std::int64_t>(s.walk.steps[static_cast<std::size_t>(p.id)]) + rng.below(60)});
     }
     std::sort(list.begin(), list.end(), [](const Place& a, const Place& b) { return a.score != b.score ? a.score > b.score : a.x != b.x ? a.x < b.x : a.y < b.y; });
@@ -718,7 +720,7 @@ bool Builder::add_switch(Stage& s, const std::vector<std::size_t>& walls) {
 
 // An energy wall across a narrow passage of the way, that the designers left
 // open: where walls stand at both its ends, up to 20 cells apart.
-bool Builder::add_wall(Stage& s) {
+bool Builder::add_wall(Stage& s, std::size_t had) {
     struct Gap {
         std::int32_t x, y, z;  // its far end
         int cells;
@@ -738,6 +740,8 @@ bool Builder::add_wall(Stage& s) {
             while (hi - mid < 288 && !solid(hi + 16, 40)) hi += 16;
             const int cells = (hi - lo) / 16 + 1;
             if (cells < 5 || cells > 20) continue;
+            // (Not beside another one.)
+            if (std::any_of(s.nav->barriers().begin(), s.nav->barriers().end(), [&](const auto& o) { return o.wall && dist2(o.x0, o.y0, mx, my) < 480 * 480; })) continue;
             bool fits = true;
             for (std::int32_t h : {8, 24, 40, 56, 72, 84}) {
                 fits = fits && solid(lo - 16, h) && solid(hi + 16, h);
@@ -765,7 +769,7 @@ bool Builder::add_wall(Stage& s) {
         s.nav = std::make_unique<DistrictNav>(data, items);
         s.walk = s.nav->reach(s.in);
         // It must bar the way: no other goes round it.
-        if (s.walk.find(s.out) < 0 && s.walk.squares() >= 2 && add_switch(s, walls) && open_ways(s) && !s.uses.empty()) return true;
+        if (s.walk.find(s.out) < 0 && s.walk.squares() >= 2 && add_switch(s, walls) && open_ways(s) && s.uses.size() > had) return true;
         items = before;
         s.locked = locked, s.cards = cards, s.converted = converted, s.removed = removed, s.switches = switches;
         if (!open_ways(s)) return false;
@@ -835,10 +839,12 @@ bool Builder::add_field(Stage& s) {
 
 // A zone whose doors all open by themselves is a walk: one of those on the
 // way gets a card reader, and its card lies somewhere before it; or an energy
-// wall bars a passage.
+// wall bars a passage. False when the zone has no way through any more.
 bool Builder::add_lock(Stage& s) {
+    const std::size_t had = s.uses.size();
     const bool wall_first = rng.chance(40);
-    if (wall_first && (!add_wall(s) || !s.uses.empty())) return !s.uses.empty();
+    if (wall_first && !add_wall(s, had)) return false;
+    if (s.uses.size() > had) return true;
     std::vector<int> doors;
     const auto& barriers = s.nav->barriers();
     for (std::size_t k = 0; k < s.route.size(); ++k) {
@@ -846,7 +852,8 @@ bool Builder::add_lock(Stage& s) {
         if (k * 6 < s.route.size()) continue;
         for (int b : s.nav->across(s.route[k])) {
             const auto& door = barriers[static_cast<std::size_t>(b)];
-            if (!door.wall && std::find(doors.begin(), doors.end(), b) == doors.end()) doors.push_back(b);
+            // (Nor one that something of the zone opens already.)
+            if (!door.wall && s.walk.opened_by[static_cast<std::size_t>(b)] < 0 && std::find(doors.begin(), doors.end(), b) == doors.end()) doors.push_back(b);
         }
     }
     const std::vector<LevelItem> items = s.district.items;
@@ -855,12 +862,12 @@ bool Builder::add_lock(Stage& s) {
         const auto k = static_cast<std::size_t>(rng.below(static_cast<int>(doors.size())));
         const int door = doors[k];
         doors.erase(doors.begin() + static_cast<std::ptrdiff_t>(k));
-        if (lock(s, door) && open_ways(s) && !s.uses.empty()) return true;
+        if (lock(s, door) && open_ways(s) && s.uses.size() > had) return true;
         s.district.items = items;
         s.locked = locked, s.cards = cards, s.converted = converted, s.removed = removed, s.switches = switches;
         if (!open_ways(s)) return false;
     }
-    if (!wall_first && !add_wall(s)) return false;
+    if (!wall_first && !add_wall(s, had)) return false;
     return !s.uses.empty() || add_field(s);
 }
 
@@ -1713,8 +1720,23 @@ bool Builder::pick(std::vector<Stage>& stages, int wanted) {
         }
         s.furniture = furniture(s, zone);
         const NavSpot probe = zone.spots.front();
-        const bool chosen = choose(s, zone), open = chosen && open_ways(s);
-        if (!open || (s.uses.empty() && !add_lock(s))) {
+        const bool chosen = choose(s, zone);
+        bool open = chosen && open_ways(s) && (!s.uses.empty() || add_lock(s));
+        // The larger the zone, the more it asks for: each lock sends him to a
+        // side room for its card or its switch.
+        const double size = open ? s.walk.squares() : 0;
+        const int locks = 1 + (size >= 6 && rng.chance(80)) + (size >= 11 && rng.chance(65)) + (size >= 18 && rng.chance(50));
+        const auto asked = [&] {
+            int n = 0;
+            for (const auto& [at, k] : s.uses) n += s.district.items[k].shape != kCard;
+            return n;
+        };
+        for (int tries = 0; tries < 4 && open && asked() < locks; ++tries) {
+            const std::size_t had = s.uses.size();
+            open = add_lock(s);
+            if (s.uses.size() == had) break;  // (it has no place for one more)
+        }
+        if (!open) {
             refuse(!chosen ? "no ways in and out" : "no way through");
             continue;
         }

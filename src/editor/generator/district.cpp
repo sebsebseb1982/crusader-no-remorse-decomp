@@ -468,6 +468,8 @@ bool DistrictNav::clear_way(const NavSpot& s, std::size_t item, const Reach* r, 
     const auto mid = [&](int k) { return std::round((goal.lo[k] + goal.hi[k]) / 2); };
     const double nx = std::clamp(x, goal.lo[0] + 0.5, goal.hi[0] - 0.5), ny = std::clamp(y, goal.lo[1] + 0.5, goal.hi[1] - 0.5), top = goal.hi[2] - 0.5;
     if (shot) {
+        // (Not skimming the top of a railing: a unit too low stops it.)
+        for (Box& b : solid) b.hi[2] += 4;
         // (Straight towards its middle, at the height of the muzzle, or down to
         // a lower thing.)
         for (int up : {kTall / 2, kTall * 5 / 16}) {
