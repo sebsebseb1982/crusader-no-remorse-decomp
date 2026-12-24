@@ -200,6 +200,7 @@ private:
     bool add_wall(Stage& s);
     bool add_field(Stage& s);
     void hide_rooms(Stage& s);
+    bool behind_black(const Stage& s, std::int32_t x, std::int32_t y, int z) const;
     void find_targets(Stage& s);
     void set_objective(const std::vector<Stage>& stages);
     void scrub(Stage& s);
@@ -279,6 +280,18 @@ double Builder::furniture(const Stage& s, const DistrictNav::Reach& zone) const 
 // Posts of our own, where the designers left too few or none: most by the
 // way, their back to something, apart from each other, never at the arrival
 // nor at the pad out.
+// Whether the black tiles of the scenery hide that point from the player: the
+// tile's point on the same spot of the screen is further along x and y by twice
+// the height between them.
+bool Builder::behind_black(const Stage& s, std::int32_t x, std::int32_t y, int z) const {
+    return std::any_of(s.backdrop.begin(), s.backdrop.end(), [&](const LevelItem& t) {
+        if (!is_cover(t.shape) || t.z < z + 10) return false;
+        const ShapeInfo& tile = data.shapes[t.shape];
+        const std::int32_t tx = x + 2 * (t.z - z), ty = y + 2 * (t.z - z);
+        return tx <= t.x && tx > t.x - tile.footpad_x * 16 && ty <= t.y && ty > t.y - tile.footpad_y * 16;
+    });
+}
+
 std::vector<LevelItem> Builder::new_posts(const Stage& s, const std::vector<std::pair<std::int32_t, std::int32_t>>& taken, int wanted) {
     std::vector<std::pair<int, int>> list;  // (draw, spot)
     std::set<std::pair<int, int>> way;
@@ -286,7 +299,7 @@ std::vector<LevelItem> Builder::new_posts(const Stage& s, const std::vector<std:
     for (int id : places(s, 32)) {
         const NavSpot& at = s.walk.spots[static_cast<std::size_t>(id)];
         const std::int32_t x = at.x - 23, y = at.y - 23;
-        if (dist2(x, y, s.in.x - 23, s.in.y - 23) < 448 * 448 || dist2(x, y, s.out.x - 23, s.out.y - 23) < 160 * 160) continue;
+        if (dist2(x, y, s.in.x - 23, s.in.y - 23) < 448 * 448 || dist2(x, y, s.out.x - 23, s.out.y - 23) < 160 * 160 || behind_black(s, at.x - 7, at.y - 7, at.z + 30)) continue;
         bool by = false, on = false;
         for (int c = 0; c < 25; ++c) by = by || way.count({x / 128 + c % 5 - 2, y / 128 + c / 5 - 2});
         on = way.count({x / 128, y / 128}) != 0;
@@ -1299,6 +1312,16 @@ void Builder::scrub(Stage& s) {
         }
         return false;
     };
+    const auto walked_under = [&](const LevelItem& i) {
+        const ShapeInfo& b = data.shapes[i.shape];
+        for (int q = 0; q < b.footpad_x * b.footpad_y; ++q) {
+            if (walked.count({i.x / 16 - c0 - q % b.footpad_x, i.y / 16 - r0 - q / b.footpad_x})) return true;
+        }
+        return false;
+    };
+    // The dark of a room goes as a whole, as its event would take it away.
+    std::set<int> lit;
+    for (const LevelItem& i : s.covers) if (is_cover(i.shape) && i.quality_low() && in_sight(i, 0)) lit.insert(i.quality_low());
     // The rest of the building, as the designers show it: it does nothing, and
     // has nothing to take nor anybody.
     const auto scenery = [&](const LevelItem& i) {
@@ -1311,14 +1334,12 @@ void Builder::scrub(Stage& s) {
         // (Nothing in his way: a lift that stands at its other end.)
         if (b.is(ShapeInfo::kSolid) && b.footpad_z > 0 && on_way(b, i, i.z, i.z + b.footpad_z * 8)) return false;
         if (!is_cover(i.shape) || i.z < 80) return true;
-        // The dark over what the player sees goes; but black that no link takes
-        // away hides what the designers did not want seen, a floor that runs
-        // on: it stays where he does not walk.
-        if (i.shape == 0x21A || i.quality_low()) return !in_sight(i, 0);
-        for (int q = 0; q < b.footpad_x * b.footpad_y; ++q) {
-            if (walked.count({i.x / 16 - c0 - q % b.footpad_x, i.y / 16 - r0 - q / b.footpad_x})) return false;
-        }
-        return true;
+        // The dark over what the player sees goes, but not over the rooms
+        // round it; black that no link takes away hides what the designers did
+        // not want seen, a floor that runs on: it stays where he does not walk.
+        if (i.quality_low()) return !lit.count(i.quality_low());
+        if (i.shape == 0x21A) return !in_sight(i, 0);
+        return !walked_under(i);
     };
     const auto black_wall = [&](const LevelItem& i) { return data.black_wall_frames.count({i.shape, i.frame}) != 0; };
     std::map<std::uint32_t, LevelItem> rest;
@@ -1402,7 +1423,7 @@ void Builder::thin_out(Stage& s, int cap, int rank) {
             if (!kind || dist2(q.x, q.y, i.x, i.y) < dist2(kind->x, kind->y, i.x, i.y)) kind = &q;
         }
         if (!kind || in_story(kind->npc_number) || dist2(i.x, i.y, s.in.x, s.in.y) < 320 * 320 ||
-            dist2(i.x, i.y, s.out.x - 23, s.out.y - 23) < 160 * 160) continue;
+            dist2(i.x, i.y, s.out.x - 23, s.out.y - 23) < 160 * 160 || behind_black(s, i.x, i.y, i.z + 30)) continue;
         Post p{i, *kind, threat(kind->npc_number), rng.next()};
         // A hard one where the player has only his first rifle: a guard.
         if (weak && p.threat > 3) p.kind.npc_number = 4, p.threat = threat(4);
@@ -1570,12 +1591,13 @@ bool Builder::pick(std::vector<Stage>& stages, int wanted) {
             return true;
         });
         // What stands by it on the other islands, or on none: walls, and the
-        // black that lies over the edges of this one (for good: no link).
+        // black that lies over the edges of this one, or over a room that is
+        // still dark there.
         const auto beside = [&](const std::vector<LevelItem>& list, bool stray) {
             for (const LevelItem& i : list) {
                 if (i.x < s.district.x0 - 64 || i.x > s.district.x1 + 1024 || i.y < s.district.y0 - 64 || i.y > s.district.y1 + 1024 || i.shape >= data.shapes.size()) continue;
                 const ShapeInfo& b = data.shapes[i.shape];
-                const bool black = is_cover(i.shape) && i.shape != 0x21A && i.z >= 80 && i.quality_low() == 0;
+                const bool black = is_cover(i.shape) && i.z >= 80 && (i.shape != 0x21A || i.quality_low());
                 const bool wall = b.is(ShapeInfo::kFixed) && b.footpad_z >= 8 && std::min(b.footpad_x, b.footpad_y) <= 2 && cls(i.shape).empty() && i.x <= s.district.x1 + 320 && i.y <= s.district.y1 + 320;
                 // (A piece of this one that no floor of it is near enough to claim.)
                 const bool piece = stray && b.family <= 1 && !b.is(ShapeInfo::kEditor) && !is_cover(i.shape) && cls(i.shape).empty() && i.x <= s.district.x1 + 64 && i.y <= s.district.y1 + 64;
@@ -1632,7 +1654,8 @@ bool Builder::pick(std::vector<Stage>& stages, int wanted) {
         find_targets(s);
         scrub(s);
         std::erase_if(s.targets, [&](const auto& t) {
-            return std::none_of(s.district.items.begin(), s.district.items.end(), [&](const LevelItem& i) { return i.uid == t.first.uid; });
+            return behind_black(s, t.first.x - 16, t.first.y - 16, t.first.z + 30) ||
+                   std::none_of(s.district.items.begin(), s.district.items.end(), [&](const LevelItem& i) { return i.uid == t.first.uid; });
         });
         std::size_t items = s.district.items.size();
         for (const Stage& o : stages) items += o.district.items.size();

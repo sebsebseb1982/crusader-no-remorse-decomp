@@ -1645,6 +1645,25 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
             const auto at = static_cast<std::size_t>(levels[0].map);
             CHECK(thrice.size() == 1 && twice.size() == 1 && alike(theirs.load_map(at).items, again.load_map(at).items));
         }
+        // Nobody waits, and nothing to destroy stands, behind the black tiles
+        // of the scenery: the tile's point on the same spot of the screen is
+        // further along x and y by twice the height between them.
+        {
+            const auto hidden = [&](std::int32_t x, std::int32_t y, std::int32_t z) {
+                return std::any_of(levels[0].result.backdrop.begin(), levels[0].result.backdrop.end(), [&](const LevelItem& t) {
+                    if ((t.shape != 0x003 && t.shape != 0x00F && t.shape != 0x21A) || t.z < z + 40) return false;
+                    const ShapeInfo& tile = game_data.shapes[t.shape];
+                    const std::int32_t tx = x + 2 * (t.z - z), ty = y + 2 * (t.z - z);
+                    return tx <= t.x && tx > t.x - tile.footpad_x * 16 && ty <= t.y && ty > t.y - tile.footpad_y * 16;
+                });
+            };
+            int people = 0, machines = 0;
+            for (const LevelItem& i : level.level.items) {
+                if (i.shape == kShapeMonster && i.frame == 0 && hidden(i.x, i.y, i.z + 30)) ++people, std::printf("  behind the black: a post at (%d, %d, %d)\n", i.x, i.y, i.z);
+            }
+            for (const auto& t : levels[0].result.objective.targets) if (hidden(t.x - 16, t.y - 16, t.z + 30)) ++machines, std::printf("  behind the black: 0x%03X at (%d, %d, %d)\n", t.shape, t.x, t.y, t.z);
+            CHECK(people == 0 && machines == 0);
+        }
         CHECK(walk_expedition(data, game_data, calm, levels[0], seed));
         game_data_names = [&](std::uint16_t s) { return s < game_data.class_names.size() ? game_data.class_names[s] : std::string(); };
         CHECK(shoot_objective(data, calm, mod, levels[0], seed));
@@ -2768,7 +2787,7 @@ void review(const std::filesystem::path& data, const gen::GameData& game_data, s
             }
             // (The other views: every room lit.)
             std::vector<ObjId> tiles;
-            w.for_each([&](const Item& i) { if ((i.shape == 0x21A || i.shape == 0x003) && (i.quality & 0xFF) && i.x > zone.x0 && i.x < zone.x1 + 256 && i.y > zone.y0 && i.y < zone.y1 + 256) tiles.push_back(i.id); });
+            w.for_each([&](const Item& i) { if ((i.shape == 0x21A || i.shape == 0x003) && (i.quality & 0xFF) && i.x > zone.x0 - 1024 && i.x < zone.x1 + 1024 && i.y > zone.y0 - 1024 && i.y < zone.y1 + 1024) tiles.push_back(i.id); });
             for (ObjId id : tiles) w.destroy(id);
             for (int v = 0; v <= views; ++v) {
                 const gen::Spot& at = way[(way.size() - 1) * static_cast<std::size_t>(v) / static_cast<std::size_t>(views)];
@@ -2866,9 +2885,19 @@ void compare(const std::filesystem::path& data, const gen::GameData& game_data, 
         // The zones as made on maps 100, 101..., as they were on 120, 121...
         for (std::size_t z = 0; z < r.rooms.size(); ++z) {
             const gen::Room& room = r.rooms[z];
-            project.store_map(100 + z, scenery(with(r.level.items, r.backdrop), room, 0, 0));
-            project.store_map(120 + z, scenery(gen::flatten(game_data.maps[static_cast<std::size_t>(room.source_map)], game_data), room,
-                                               room.x0 - room.source.x, room.y0 - room.source.y));
+            // (With an arrival egg: without one the game goes back to the map
+            // it comes from, whose fights then went on in the next one, and
+            // took floors and walls away.)
+            Level made = scenery(with(r.level.items, r.backdrop), room, 0, 0);
+            Level was = scenery(gen::flatten(game_data.maps[static_cast<std::size_t>(room.source_map)], game_data), room, room.x0 - room.source.x, room.y0 - room.source.y);
+            for (Level* level : {&made, &was}) {
+                LevelItem egg;
+                egg.shape = 0x194, egg.frame = 1, egg.quality = 0x1E;
+                egg.x = r.stages[z].in.x, egg.y = r.stages[z].in.y, egg.z = r.stages[z].in.z;
+                level->items.push_back(egg);
+            }
+            project.store_map(100 + z, made);
+            project.store_map(120 + z, was);
         }
         project.save();
         std::filesystem::create_directories(mod / "SAVEGAME");
@@ -2880,7 +2909,9 @@ void compare(const std::filesystem::path& data, const gen::GameData& game_data, 
         for (std::size_t z = 0; z < r.stages.size(); ++z) {
             const auto& way = r.stages[z].way;
             for (int v = 0; v <= views; ++v) {
-                const gen::Spot& at = way[(way.size() - 1) * static_cast<std::size_t>(v) / static_cast<std::size_t>(views)];
+                // (Off the pads, 8 units high, that the original has elsewhere.)
+                const std::size_t off = std::min<std::size_t>(12, (way.size() - 1) / 2);
+                const gen::Spot& at = way[off + (way.size() - 1 - 2 * off) * static_cast<std::size_t>(v) / static_cast<std::size_t>(views)];
                 for (int old = 0; old < 2; ++old) {
                     // (By the game's own change of map, which ends what goes on
                     // here: a bare teleport left processes that moved a floor
@@ -2907,8 +2938,10 @@ void compare(const std::filesystem::path& data, const gen::GameData& game_data, 
                         std::sscanf(pixel, "%d,%d", &sx, &sy);
                         for (const DrawItem& d : build_display_list(w, game.shapes(), View{w.state.view_left, w.state.view_top}, view.width, view.height)) {
                             if (sx < d.left || sx >= d.right || sy < d.top || sy >= d.bottom) continue;
-                            std::printf("    %s draws 0x%X:%u (%d, %d, %d) flags %X quality %X\n", old ? "old" : "new", d.item->shape, d.item->frame, d.item->x, d.item->y, d.item->z,
-                                        d.item->flags, d.item->quality);
+                            const auto same = [&](const LevelItem& i) { return i.shape == d.item->shape && i.x == d.item->x && i.y == d.item->y && i.z == d.item->z; };
+                            const char* where = std::any_of(r.level.items.begin(), r.level.items.end(), same) ? "of the level" : std::any_of(r.backdrop.begin(), r.backdrop.end(), same) ? "of the scenery" : "not taken along";
+                            std::printf("    %s draws 0x%X:%u (%d, %d, %d) flags %X quality %X, %s\n", old ? "old" : "new", d.item->shape, d.item->frame, d.item->x, d.item->y, d.item->z,
+                                        d.item->flags, d.item->quality, where);
                         }
                     }
                 }
