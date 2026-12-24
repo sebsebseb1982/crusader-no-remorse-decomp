@@ -153,6 +153,7 @@ struct Stage {
     NavSpot in, out;
     double squares = 0, furniture = 0;
     int threats = 0, npcs = 0, workers = 0, called = 0, storeys = 1;
+    int always = 0;                          // of the npcs: those there at any difficulty
     std::map<std::uint16_t, double> look;
     int converted = 0, removed = 0, cards = 0, native = 0, locked = 0, switches = 0, boxes = 0, fields = 0, posted = 0;
     std::set<std::uint32_t> sealed;          // doors that stay shut: the zone's bounds in its building
@@ -1158,7 +1159,7 @@ void Builder::find_targets(Stage& s) {
 }
 
 // What the mission asks for: machines of one kind when two zones have some, and
-// not all of them; else whatever machines there are.
+// not all of them; else whatever machines there are; or enemies.
 void Builder::set_objective(const std::vector<Stage>& stages) {
     constexpr int kAny = Objective::kAny;
     Objective of[kAny + 1];
@@ -1177,7 +1178,15 @@ void Builder::set_objective(const std::vector<Stage>& stages) {
         if (k < kAny && of[k].targets.size() >= 3 && zones[k].size() >= 2) kinds.push_back(k);
     }
     if (kinds.empty() && !of[kAny].targets.empty()) kinds.push_back(kAny);
-    if (!kinds.empty()) {
+    // One mission in three, or without machines: enemies, three in five of
+    // those that are there from the start.
+    int enemies = 0;
+    for (const Stage& s : stages) enemies += s.always;
+    if (enemies >= 10 && (kinds.empty() || rng.chance(33))) {
+        r.objective.kind = Objective::kEnemies;
+        r.objective.count = std::min(enemies * 3 / 5, 40);
+        note += "; objective: " + std::to_string(r.objective.count) + " of the " + std::to_string(enemies) + " enemies";
+    } else if (!kinds.empty()) {
         const int kind = kinds[static_cast<std::size_t>(rng.below(static_cast<int>(kinds.size())))];
         r.objective = std::move(of[kind]);
         r.objective.kind = kind;
@@ -1422,7 +1431,7 @@ void Builder::thin_out(Stage& s, int cap, int rank) {
     std::sort(posts.begin(), posts.end(), [](const Post& a, const Post& b) { return a.draw != b.draw ? a.draw < b.draw : a.place.uid < b.place.uid; });
     std::vector<bool> taken(posts.size());
     std::vector<std::pair<std::int32_t, std::int32_t>> stood;
-    s.npcs = s.threats = 0;
+    s.npcs = s.threats = s.always = 0;
     int workers = 0, deadly = 0;
     // (A squad called to one place: one there, then the others if need be.)
     for (const std::int32_t apart : {224, 80}) {
@@ -1473,7 +1482,7 @@ void Builder::thin_out(Stage& s, int cap, int rank) {
             if (p.threat >= 6) m.min_difficulty = std::max(m.min_difficulty, 3);
             write_monster_pair(place, kind, m);
             items.push_back(place), items.push_back(kind);
-            if (p.threat) ++s.npcs, s.threats += p.threat;
+            if (p.threat) ++s.npcs, s.threats += p.threat, s.always += m.min_difficulty <= 1;
             else ++workers;
         }
     }

@@ -38,7 +38,7 @@
 #include "engine/world/avatar_mover.hpp"
 #include "engine/world/combat_control.hpp"
 #include "core/weapon_overlay.hpp"
-#include "editor/generator/generator.hpp"
+#include "editor/generator/manifest.hpp"
 #include "engine/world/barrel_leaks.hpp"
 #include "engine/world/glass_debris.hpp"
 #include "engine/world/scenery_debris.hpp"
@@ -68,6 +68,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <set>
 #include <vector>
 
 namespace crusader::editor::gen {
@@ -623,6 +624,10 @@ private:
     void save_config();
     void draw_autosave_icon(Surface8& screen);
     void draw_view_label(Surface8& screen) const;
+public:
+    // The label in the corner, empty when none is shown.
+    std::string view_label() const { return view_label_us_ ? view_label_ : std::string(); }
+private:
     // The pending autosave waits until no process of `lineage`
     // (Process::lineage) is left.
     void wait_for_script_line(std::uint32_t lineage);
@@ -881,17 +886,19 @@ private:
     // `mission`: its number; with `kit`, what the player comes with.
     bool start_no_limit(int difficulty, int mission, const CarriedKit* kit);
     void end_no_limit_mission();
-    // What the mission asks for (gen::Objective): machines to destroy. How many
-    // are, and the zones where others stand, from 1 on.
-    int objective_done(std::string* zones = nullptr) const;
+    // What the mission asks for (gen::Objective): machines to destroy, or
+    // enemies to kill. How many are, and the zone of each machine that still
+    // stands, in order, from 1 on.
+    int objective_done(std::multiset<int>* left = nullptr) const;
+    int enemies_killed() const;
     std::string objective_text(int count) const;
     void watch_objective();
-    editor::gen::Objective no_limit_objective_;
+    editor::gen::ManifestLevel no_limit_level_;
+    int no_limit_zone_ = -1;        // where the player was last seen, -1 not yet
     int no_limit_done_ = -1;        // as last seen, -1 not yet
     std::uint32_t no_limit_look_ = 0;  // the tick of the next look
     bool no_limit_brief_ = false;   // the briefing is still to be shown
     int no_limit_end_ = 0;      // the step to come: 1 the report, 2 the shop, 3 the next mission; 4 sent back to his objective
-    int no_limit_mission_ = 1;  // its number, from the manifest
     bool end_credits_pending_ = false; // Game::I_playCredits: its process has not run yet
     bool end_credits_ = false;         // the credits running are the end of the game's
     std::vector<std::string> next_movies_;  // Game_start: movies to play after the current one

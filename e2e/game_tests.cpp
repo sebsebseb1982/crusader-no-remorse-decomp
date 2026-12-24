@@ -2245,6 +2245,7 @@ void test_no_limit_menu(const std::filesystem::path& data) {
     CHECK(game.no_limit() && game.no_limit_seed() == 42 && game.mod() == mod);
     CHECK(std::filesystem::exists(mod / "STATIC/FIXED.DAT") && std::filesystem::exists(mod / "NOLIMIT.JSON"));
     const auto manifest = editor::gen::Manifest::read(mod);
+    CHECK(manifest && manifest->levels[0].zones.size() >= 4);
     CHECK(manifest && manifest->levels.size() == 1 && manifest->levels[0].seed == 42 &&
           manifest->levels[0].source_map == editor::gen::kExpeditionSource);
     const int map = manifest ? manifest->levels[0].map : -1;
@@ -2323,6 +2324,7 @@ void test_no_limit_menu(const std::filesystem::path& data) {
     // mission with what the player carries.
     {
         CHECK(read("no-limit-briefing-2.png"));
+        for (int i = 0; i < 30; ++i) game.update(kFrameUs);
         World& w43 = game.world();
         ObjId end = 0;
         w43.for_each([&](const Item& i) {
@@ -2343,14 +2345,29 @@ void test_no_limit_menu(const std::filesystem::path& data) {
         const auto m43 = editor::gen::Manifest::read(dir / "mission-43");
         CHECK(m43 && m43->levels.size() == 1);
         const editor::gen::Objective objective = m43 ? m43->levels[0].objective : editor::gen::Objective{};
-        CHECK(objective.count >= 1 && objective.count <= static_cast<int>(objective.targets.size()));
+        const bool enemies = objective.kind == editor::gen::Objective::kEnemies;
+        CHECK(objective.count >= 1 && (enemies || objective.count <= static_cast<int>(objective.targets.size())));
+        // The corner tells which zone he is in, as he comes into it.
+        CHECK(game.view_label().starts_with("ZONE 1 "));
+        if (m43 && m43->levels[0].zones.size() > 1) {
+            const auto& z = m43->levels[0].zones[1];
+            w43.teleport(1, (z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2, home.z, w43.current_map());
+            for (int i = 0; i < 20; ++i) game.update(kFrameUs);
+            CHECK(game.view_label().starts_with("ZONE 2 "));
+            if (const char* shots = std::getenv("TRAIL_SHOTS")) {
+                Surface8 screen(Game::kScreenWidth, Game::kScreenHeight);
+                game.render(screen);
+                write_png(std::filesystem::path(shots) / "no-limit-zone.png", screen, game.palette());
+            }
+        }
         to_the_end();
         CHECK(read("no-limit-refused.png"));
         for (int i = 0; i < 60; ++i) game.update(kFrameUs);
         CHECK(!game.screen() && game.no_limit_seed() == 43 && w43.get(1)->x == egg.x + 23);
         w43.teleport(1, home.x, home.y, home.z, w43.current_map());
         for (int i = 0; i < 60; ++i) game.update(kFrameUs);
-        for (int k = 0; k < objective.count; ++k) {
+        if (enemies) game.machine().globals()[0x0B] = static_cast<std::uint8_t>(objective.count);
+        for (int k = 0; k < objective.count && !enemies; ++k) {
             ObjId machine = 0;
             const auto& t = objective.targets[static_cast<std::size_t>(k)];
             w43.for_each([&](const Item& i) { if (i.shape == t.shape && i.x == t.x && i.y == t.y && i.z == t.z) machine = i.id; });
@@ -2369,7 +2386,7 @@ void test_no_limit_menu(const std::filesystem::path& data) {
         CHECK(read("no-limit-report.png"));
         for (int i = 0; i < 600 && !dynamic_cast<const WeaselGump*>(game.screen()); ++i) game.update(kFrameUs);
         CHECK(dynamic_cast<const WeaselGump*>(game.screen()) != nullptr);
-        CHECK(carried(w43, 0x4ED) && w43.get(carried(w43, 0x4ED))->quality == 700 + 50 * objective.count);
+        CHECK(carried(w43, 0x4ED) && w43.get(carried(w43, 0x4ED))->quality == (enemies ? 500 + 40 * objective.count : 700 + 50 * objective.count));
         for (int i = 0; i < 200 && game.no_limit_seed() == 43; ++i) {
             // (Held: his movies end after their fade in.)
             game.key(0x01, false, true, 0, 0x1B);

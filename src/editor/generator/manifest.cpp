@@ -37,6 +37,17 @@ Options ManifestLevel::options() const {
     return o;
 }
 
+int ManifestLevel::zone_at(std::int32_t x, std::int32_t y) const {
+    int nearest = -1;
+    std::int64_t best = 0;
+    for (std::size_t k = 0; k < zones.size(); ++k) {
+        const Zone& z = zones[k];
+        const std::int64_t dx = std::max({z.x0 - x, x - z.x1, 0}), dy = std::max({z.y0 - y, y - z.y1, 0});
+        if (const std::int64_t d = dx * dx + dy * dy; nearest < 0 || d < best) nearest = static_cast<int>(k), best = d;
+    }
+    return nearest;
+}
+
 ManifestLevel manifest_level(const Options& options, const Result& result, const std::vector<Biome>& biomes) {
     ManifestLevel l;
     l.map = options.map;
@@ -93,7 +104,14 @@ std::optional<Manifest> Manifest::read(const std::filesystem::path& mod, std::st
                         l.objective.targets.push_back({static_cast<std::uint16_t>(n("shape")), n("x"), n("y"), n("z"), n("zone")});
                     }
                 }
-                l.objective.count = std::min(l.objective.count, static_cast<int>(l.objective.targets.size()));
+                if (l.objective.kind != Objective::kEnemies) l.objective.count = std::min(l.objective.count, static_cast<int>(l.objective.targets.size()));
+            }
+            if (const JsonValue* zones = v.get("zones"); zones && zones->is_array()) {
+                for (const JsonValue& z : zones->array) {
+                    if (!z.is_object()) continue;
+                    const auto n = [&](const char* key) { return static_cast<std::int32_t>(z.number_at(key, 0)); };
+                    l.zones.push_back({n("x0"), n("y0"), n("x1"), n("y1")});
+                }
             }
             if (l.map > 0) m.levels.push_back(l);
         }
@@ -119,6 +137,15 @@ std::string Manifest::to_json() const {
                 comma = ", ";
             }
             out << "]}";
+        }
+        if (!l.zones.empty()) {
+            out << ",\n     \"zones\": [";
+            const char* comma = "";
+            for (const ManifestLevel::Zone& z : l.zones) {
+                out << comma << "{\"x0\": " << z.x0 << ", \"y0\": " << z.y0 << ", \"x1\": " << z.x1 << ", \"y1\": " << z.y1 << "}";
+                comma = ", ";
+            }
+            out << "]";
         }
         out << "}";
     }

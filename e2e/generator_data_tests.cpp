@@ -1040,16 +1040,55 @@ std::function<std::string(std::uint16_t)> game_data_names;
 // What the mission asks for can be done: shots of the first weapon (BA-40, fire
 // type 1), fired by the game from where the player comes up to each machine,
 // standing or kneeling, break as many as asked.
-bool shoot_objective(const std::filesystem::path& data, const std::filesystem::path& mod, const gen::GeneratedLevel& generated, std::uint32_t seed) {
+// (Enemies: those met along the way of each zone at the first difficulty, shot
+// until the game's board has counted as many as asked.)
+bool shoot_objective(const std::filesystem::path& data, const std::filesystem::path& mod, const std::filesystem::path& peopled, const gen::GeneratedLevel& generated, std::uint32_t seed) {
     const gen::Objective& objective = generated.result.objective;
     if (!objective.count) return true;
+    static const AnimDat anims = AnimDat::load(data / "STATIC/ANIM.DAT");
+    if (objective.kind == gen::Objective::kEnemies) {
+        std::filesystem::create_directories(peopled / "SAVEGAME");
+        Game game(data, peopled / "SAVEGAME", peopled);
+        game.set_start(generated.map, 0x1E);
+        game.new_game(1);
+        run_frames(game, 60);
+        World& w = game.world();
+        const auto board = [&] {
+            int n = 0;
+            for (std::size_t at = 0x0B; at <= 0x1B; at += 2) n += game.machine().globals()[at] | game.machine().globals()[at + 1] << 8;
+            return n;
+        };
+        for (const auto& st : generated.result.stages) {
+            for (std::size_t s = 0; s + 12 < st.way.size(); s += 12) {
+                const gen::Spot& at = st.way[s];
+                w.set_npc_word(1, 0x00, 200);
+                w.teleport(1, at.x, at.y, at.z, generated.map);
+                run_frames(game, 6);
+                for (int shot = 0; shot < 4; ++shot) {
+                    for (int id = 2; id < 256; ++id) {
+                        const Item* n = w.get(static_cast<ObjId>(id));
+                        if (n && !w.is_dead(static_cast<ObjId>(id)) && std::abs(n->x - at.x) < 700 && std::abs(n->y - at.y) < 700) apply_damage(game.kernel(), w, anims, static_cast<ObjId>(id), 1, 0, 250, 1);
+                    }
+                    run_frames(game, 3);
+                }
+                if (game.screen()) {
+                    game.key(0x01, false, true, 0);
+                    run_frames(game, 2);
+                    game.key(0x01, false, false, 0);
+                }
+            }
+        }
+        run_frames(game, 120);
+        std::printf("  objective: %d enemies killed along the way, %d asked\n", board(), objective.count);
+        if (board() < objective.count) std::fprintf(stderr, "seed %u: the objective cannot be met: %d killed, %d asked\n", seed, board(), objective.count);
+        return board() >= objective.count;
+    }
     std::filesystem::create_directories(mod / "SAVEGAME");
     Game game(data, mod / "SAVEGAME", mod);
     game.set_start(generated.map, 0x1E);
     game.new_game(1);
     run_frames(game, 60);
     World& w = game.world();
-    static const AnimDat anims = AnimDat::load(data / "STATIC/ANIM.DAT");
     const auto whole = [&](const gen::Objective::Target& t) {
         ObjId id = 0;
         w.for_each([&](const Item& i) { if (i.shape == t.shape && i.x == t.x && i.y == t.y && i.z == t.z && i.frame < gen::Objective::whole_frames(i.shape)) id = i.id; });
@@ -1608,7 +1647,7 @@ void check_seed(const std::filesystem::path& data, const gen::GameData& game_dat
         }
         CHECK(walk_expedition(data, game_data, calm, levels[0], seed));
         game_data_names = [&](std::uint16_t s) { return s < game_data.class_names.size() ? game_data.class_names[s] : std::string(); };
-        CHECK(shoot_objective(data, calm, levels[0], seed));
+        CHECK(shoot_objective(data, calm, mod, levels[0], seed));
         CHECK(fight_expedition(data, mod, levels[0], seed));
         std::filesystem::remove_all(mod);
         std::filesystem::remove_all(calm);

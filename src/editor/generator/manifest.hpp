@@ -47,6 +47,14 @@ struct ManifestLevel {
     int room_count = 0;
     int mission = 1;  // expeditions: how many the player had come through when it was made, and one
     Objective objective;  // expeditions
+    // Expeditions: the ground of each zone on the level, to tell the player
+    // which one he is in.
+    struct Zone {
+        std::int32_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    };
+    std::vector<Zone> zones;
+    // The zone nearest to that place, -1 without zones.
+    int zone_at(std::int32_t x, std::int32_t y) const;
 
     Options options() const;
 };

@@ -218,6 +218,9 @@ std::vector<GeneratedLevel> generate_mission_levels(Project& project, const Game
     g.entry.room_count = static_cast<int>(g.result.rooms.size());
     g.entry.objective = g.result.objective;
     g.entry.mission = mission;
+    if (source_map == kExpeditionSource) {
+        for (const Room& r : g.result.rooms) g.entry.zones.push_back({r.x0, r.y0, r.x1, r.y1});
+    }
     if (g.result.biome >= 0 && g.result.biome < static_cast<int>(data.biomes.size())) {
         g.entry.biome_name = data.biomes[static_cast<std::size_t>(g.result.biome)].name();
     }
