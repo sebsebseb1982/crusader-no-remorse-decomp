@@ -56,7 +56,7 @@ constexpr std::string_view kEnhancementKeys[] = {
     "drawonaim", "preciseaim", "advancedai", "fireonmove", "realisticreach", "togglerun", "impactmarks", "bloodmarks", "goremode", "casings",
     "barrelleaks", "debris", "glassdebris", "scenerydebris", "lasersight", "lasercolor", "remainsloot", "language",
     "fixoriginalbugs", "vibration", "vibrationintensity", "frontroll", "crouchedsteps", "lightingquality", "christmas",
-    "voxelsilencer", "analoguemovement", "minigun", "railgun", "framelimit"
+    "voxelsilencer", "analoguemovement", "smoothfalls", "minigun", "railgun", "framelimit"
 };
 
 // "lightingquality": low, medium, high (GameConfig::lighting_quality).
@@ -194,6 +194,7 @@ GameConfig GameConfig::parse(std::string_view text) {
         else if (key == "crouchedsteps") c.crouched_steps = value == "true";
         else if (key == "voxelsilencer") c.voxel_silencer = value == "true";
         else if (key == "analoguemovement") c.analogue_movement = value == "true";
+        else if (key == "smoothfalls") c.smooth_falls = value == "true";
         else if (key == "noregret") {
             // A path: as written (case, spaces), up to the end of the line.
             std::string_view raw = line.substr(line.find('=') + 1);
@@ -282,7 +283,7 @@ GameConfig GameConfig::without_enhancements() const {
     out.smooth_scaling = false;
     out.autosave = false;
     out.impact_marks = out.blood_marks = out.gore_mode = out.casings = false;
-    out.barrel_leaks = out.debris = false;
+    out.barrel_leaks = out.debris = out.smooth_falls = false;
     out.laser_sight = false;
     out.remains_loot = false;
     out.fix_original_bugs = false;
@@ -399,6 +400,8 @@ std::string GameConfig::text() const {
     else out.erase("voxelsilencer");
     if (analogue_movement) out.set("analoguemovement", "true");
     else out.erase("analoguemovement");
+    if (smooth_falls) out.set("smoothfalls", "true");
+    else out.erase("smoothfalls");
     if (fullscreen) out.set("fullscreen", "true");
     else out.erase("fullscreen");
     if (!vibration) out.set("vibration", "false");

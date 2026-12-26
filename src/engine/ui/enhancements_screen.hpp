@@ -32,7 +32,9 @@
 //   (barrel_leaks.hpp), and "debris" (GameConfig::debris): a glass wall's
 //   debris fly the way the shot that broke it went (glass_debris.hpp), the
 //   rest of the scenery that breaks bursts into pieces of what it was made
-//   of and held (scenery_debris.hpp), and blasts blow them about;
+//   of and held (scenery_debris.hpp), and blasts blow them about, and
+//   "chutes fluides" (GameConfig::smooth_falls): the player falls at once and
+//   at every tick (gravity.hpp);
 // - "jeu": "sauvegarde auto" (GameConfig::autosave): the game saves itself at
 //   the key moments of a mission, "sauveg. directe"
 //   (GameConfig::instant_quick_save): F4, F5 and F6 without their question
@@ -106,7 +108,7 @@ public:
         // Display.
         Native, Zoom, Smooth, FrameRate, Follow, Lighting, LightingQuality, Smoke, Flashlight, CeilingLights, Ambient,
         // Effects.
-        Impact, Blood, Casings, BarrelLeaks, Debris, LaserSight, LaserColour,
+        Impact, Blood, Casings, BarrelLeaks, Debris, SmoothFalls, LaserSight, LaserColour,
         // Game.
         Autosave, InstantQuickSave, AdvancedAi, FireOnMove, RealisticReach, FixBugs, Language, Updates, News, VoxelSilencer,
         AnalogueMovement,

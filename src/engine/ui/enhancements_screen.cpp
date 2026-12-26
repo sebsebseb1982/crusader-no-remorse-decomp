@@ -91,7 +91,7 @@ std::string quality_label(int quality) {
     return quality <= 0 ? tr("LOW") : quality >= 2 ? tr("HIGH") : tr("MEDIUM");
 }
 constexpr Entry kEffectsEntries[] = {Entry::Impact,     Entry::Blood,      Entry::Casings,
-                                     Entry::BarrelLeaks, Entry::Debris,    Entry::LaserSight,
+                                     Entry::BarrelLeaks, Entry::Debris,    Entry::SmoothFalls, Entry::LaserSight,
                                      Entry::LaserColour, Entry::Back};
 constexpr Entry kGameEntries[] = {Entry::Autosave, Entry::InstantQuickSave, Entry::AdvancedAi, Entry::FireOnMove,
                                   Entry::RealisticReach, Entry::FixBugs, Entry::Language, Entry::Updates,
@@ -180,6 +180,7 @@ std::string EnhancementsScreen::option_name(Entry entry) {
     case Entry::Casings: return tr("CASINGS");
     case Entry::BarrelLeaks: return tr("LEAKING BARRELS");
     case Entry::Debris: return tr("DEBRIS");
+    case Entry::SmoothFalls: return tr("SMOOTH FALLS");
     case Entry::LaserSight: return tr("LASER SIGHT");
     case Entry::LaserColour: return tr("LASER COLOUR");
     case Entry::Autosave: return tr("AUTOSAVE");
@@ -369,6 +370,9 @@ void EnhancementsScreen::draw(Surface8& screen) const {
             break;
         case Entry::Debris:
             on = config_->debris;
+            break;
+        case Entry::SmoothFalls:
+            on = config_->smooth_falls;
             break;
         case Entry::LaserSight:
             on = config_->laser_sight;
@@ -573,6 +577,7 @@ void EnhancementsScreen::activate(int row) {
     case Entry::Casings: config_->casings = !config_->casings; break;
     case Entry::BarrelLeaks: config_->barrel_leaks = !config_->barrel_leaks; break;
     case Entry::Debris: config_->debris = !config_->debris; break;
+    case Entry::SmoothFalls: config_->smooth_falls = !config_->smooth_falls; break;
     case Entry::LaserSight: config_->laser_sight = !config_->laser_sight; break;
     case Entry::LaserColour: config_->laser_colour = (config_->laser_colour + 1) % 3; break;
     case Entry::Autosave: config_->autosave = !config_->autosave; break;

@@ -28,6 +28,10 @@
 // actions 0x3B then 4 or 0, sound 0x8F), unless already in action 0x3A,
 // 0x3D, 0x3E, 0x17, 0x18 or running.
 //
+// Port addition (World::smooth_falls, the SMOOTH FALLS option): the fall of the
+// controlled NPC starts at once, not after 20 ticks in mid-air, and he moves at
+// every tick, not every 4 (GravityProcess::glide).
+//
 // Not yet: a dead NPC's landing (it ends its process of type 0xF0).
 
 #include "engine/kernel.hpp"
@@ -52,7 +56,18 @@ protected:
     void on_terminate() override;
 
 private:
+    // A step of the original, `k` times as far.
+    void step(int k);
+    // Port addition (World::smooth_falls), the controlled NPC: the same steps
+    // every 4 ticks, with the places between them shown at every tick. The
+    // steps themselves, the collisions and the landing are the original's.
+    void glide();
+
     World& world_;
+    bool gliding_ = false;
+    int glide_ticks_ = 0;        // since the last step
+    World::Point glide_from_{};  // where that step ended
+    World::Point glide_at_{};    // where he was shown since
     int steps_left_ = 200;
     bool rolling_ = false;  // +0x3A
 };

@@ -1145,6 +1145,58 @@ void test_gravity_step() {
         CHECK(cleared && !top_falls);
     }
 
+    // Port addition (smooth falls): the player lands at the same place, through
+    // the same places every 4 ticks, 19 ticks sooner, and moves at every tick.
+    // At a wall too, and with slices 2 ticks apart.
+    for (const bool wall : {false, true}) {
+        std::vector<World::Point> steps[3];
+        World::Point ends[3];
+        for (int mode = 0; mode < 3; ++mode) {  // original, smooth, smooth with 2-tick slices
+            World w(tf);
+            if (wall) place(w, 22, 265, 232, 0);  // x 250..265
+            Item player;
+            player.id = 1;
+            player.shape = 21;
+            player.x = player.y = 200;
+            player.z = 96;
+            w.add_with_id(player);
+            w.set_camera(300, 300, 0);
+            w.state.controlled_npc = 1;
+            w.set_smooth_falls(mode != 0);
+            Kernel k;
+            k.run_slice();
+            hurl(k, w, 1, 16, 4, -16, 2);
+            int still = 0, biggest = 0;
+            World::Point last{200, 200, 96};
+            const int each = mode == 2 ? 2 : 1;
+            for (int t = 0; t < 120 && k.process_count(); t += each) {
+                run(k, each, 1);
+                const Item& i = *w.get(1);
+                const World::Point now{i.x, i.y, i.z};
+                const int moved = std::max({std::abs(now.x - last.x), std::abs(now.y - last.y), std::abs(now.z - last.z)});
+                biggest = std::max(biggest, moved);
+                if (moved == 0) ++still;
+                const World::Point before = steps[mode].empty() ? World::Point{200, 200, 96} : steps[mode].back();
+                const bool elsewhere = now.x != before.x || now.y != before.y || now.z != before.z;
+                if (elsewhere && (mode == 0 || (t + each) % 4 == 0)) steps[mode].push_back(now);
+                last = now;
+            }
+            ends[mode] = last;
+            std::printf("gravity: smooth falls %d wall %d, ends at (%d, %d, %d) tick %u, %d still, %d at most\n", mode, wall,
+                        last.x, last.y, last.z, k.ticks(), still, biggest);
+            CHECK(k.process_count() == 0 && last.z == 0 && (last.x < 250) == wall);
+            CHECK(mode == 0 ? biggest >= 16 : biggest <= 7 * each);
+        }
+        for (int mode = 1; mode < 3; ++mode) {
+            CHECK(ends[mode].x == ends[0].x && ends[mode].y == ends[0].y && ends[mode].z == ends[0].z);
+            CHECK(steps[mode].size() == steps[0].size());
+            for (std::size_t i = 0; i < std::min(steps[mode].size(), steps[0].size()); ++i) {
+                CHECK(steps[mode][i].x == steps[0][i].x && steps[mode][i].y == steps[0][i].y &&
+                      steps[mode][i].z == steps[0][i].z);
+            }
+        }
+    }
+
     // Slices 4 ticks apart (DS:3A88): each step goes 4 times as far. From z
     // 100 at ticks 20, 36 and 52: 0, then -2 * 4 * 4, then -4 * 4 * 4.
     {

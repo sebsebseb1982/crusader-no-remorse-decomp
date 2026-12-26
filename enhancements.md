@@ -31,6 +31,7 @@ The changes fall into four groups:
    - [7f. Glass debris](#7f-glass-debris)
    - [7g. Laser sight](#7g-laser-sight)
    - [7h. Scenery debris](#7h-scenery-debris)
+   - [7i. Smooth falls](#7i-smooth-falls)
 8. [Autosave](#8-autosave)
    - [8b. Language](#8b-language)
 9. [Toggle run](#9-toggle-run)
@@ -116,6 +117,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | CASINGS / DOUILLES | Firearms eject casings that stay on the floor (section 7c) | `casings` |
 | LEAKING BARRELS / FUITES DES BARILS | Explosive barrels take more bullets; each pierces them, their fuel makes a pool that catches fire when they blow up and burns whoever stands in it; a barrel left in the fire blows up (section 7e) | `barrelleaks` |
 | DEBRIS / DEBRIS | What breaks bursts into pieces that fly, bounce and scatter on the floor, and blasts blow them about: a glass wall's pieces fly the way the shot went (section 7f), the rest of the scenery bursts into pieces of what it was made of and held: cans from the drinks machines, electronics from the crates and computers, papers from the desks... (section 7h) | `debris` |
+| SMOOTH FALLS / CHUTES FLUIDES | The Silencer falls at once instead of hanging in the air first, and moves at every frame (section 7i) | `smoothfalls` |
 | LASER SIGHT / VISEUR LASER | In the aiming mode, a beam from the muzzle shows where the next shot goes and locks on its target; faint in clear air, it shines in the smoke; it replaces the crosshair (section 7g) | `lasersight` |
 | LASER COLOUR / COULEUR LASER | RED / ROUGE, GREEN / VERT or BLUE / BLEU (left / right too); greyed without the laser sight | `lasercolor` |
 
@@ -795,6 +797,21 @@ Some scenery has no DAMAGE.FLX record: its own usecode breaks it (the luggage LU
 
 ---
 
+## 7i. Smooth falls
+
+**Option:** SMOOTH FALLS / CHUTES FLUIDES (`smoothfalls`), EFFECTS page, off by default.
+**Files:** `src/engine/world/gravity.*`
+
+In the original, whoever goes over an edge first hangs in the air for 20 ticks (a third of a second: 1040:12A6 puts the new gravity process to sleep), then falls in steps, one every 4 ticks: 15 a second, of 20 pixels and more, with a single sprite. With CAMERA FOLLOW, which scrolls 60 times a second, the Silencer also slides back on the screen between two steps.
+
+**Rules**
+- The fall starts on the next tick, at the speed the jump or the walk gave.
+- The steps stay the original's (`GravityProcess::step`): the same places every 4 ticks, the same collisions, the same landing. Between two of them he is shown on the way, at every tick, no further than what will stop him.
+- On a slow frame (2 ticks or more), the steps due are played one by one, instead of one step 2 to 4 times as far.
+- Only what the player controls. The jump itself, its frames and its distance do not change.
+
+---
+
 ## 8. Autosave
 
 **Option:** AUTOSAVE (`autosave`, **on by default**)
@@ -1081,7 +1098,7 @@ The original has no such weapon. The port adds one: the **RG-1 RAIL GUN**. It fi
 ## 11. Window, fullscreen, mouse and picture
 
 - **Alt+Enter**, at any time: switches between window and desktop fullscreen. The key is not passed to the game.
-- **F3**, at any time: switches between the original game and the enhanced one, a before / after. The original game plays with every enhancement of the Enhancements screen off, whatever their settings: the controls (directional move and aim, draw on aim, precise aim, toggle run, the Silencer's free movement), the view (640 x 480 instead of the native resolution, no zoom, no widescreen, sharp pixels), the camera (no follow), the effects (no 3D lighting, no laser sight: the crosshair and the target marker are back, no impact and blood marks, casings, glass and scenery debris, the explosive barrels as the original's), the game (no autosave, the original's bugs as they are), the cheats (no loot from remains), the MG-6 minigun and the RG-1 rail gun (neither sold nor given), No Regret's moves and the Christmas mode. The settings are not changed (the Enhancements screen shows and edits them, `CRUSADER.CFG` keeps them): F3 again plays with them. The picture's enhancements keep running unseen (lighting, marks, casings, debris, the voxel Silencer): F3 again shows the marks and casings left meanwhile; the leaking barrels' pools and fires are gone. What the original has too (volumes, subtitles...) and what is not part of the game (bindings, controller, language, window, news) stay as they are, and so do the always-on changes of sections 11 to 17. "ORIGINAL GAME" / "JEU ORIGINAL" or "ENHANCED GAME" / "JEU AMELIORE" shows 2 s in the top left corner. Not saved: the game always starts enhanced (`--original` starts with the original game). The key is not passed to the game. It can be moved on the keyboard and mouse screen (section 2b): like every binding, the new input works in play only, and F3 keeps switching unless given to another action. It was F12 at first, Steam's screenshot key (GitHub issue #51); it only switched the picture's enhancements until December 2026.
+- **F3**, at any time: switches between the original game and the enhanced one, a before / after. The original game plays with every enhancement of the Enhancements screen off, whatever their settings: the controls (directional move and aim, draw on aim, precise aim, toggle run, the Silencer's free movement), the view (640 x 480 instead of the native resolution, no zoom, no widescreen, sharp pixels), the camera (no follow), the effects (no 3D lighting, no laser sight: the crosshair and the target marker are back, no impact and blood marks, casings, glass and scenery debris, no smooth falls, the explosive barrels as the original's), the game (no autosave, the original's bugs as they are), the cheats (no loot from remains), the MG-6 minigun and the RG-1 rail gun (neither sold nor given), No Regret's moves and the Christmas mode. The settings are not changed (the Enhancements screen shows and edits them, `CRUSADER.CFG` keeps them): F3 again plays with them. The picture's enhancements keep running unseen (lighting, marks, casings, debris, the voxel Silencer): F3 again shows the marks and casings left meanwhile; the leaking barrels' pools and fires are gone. What the original has too (volumes, subtitles...) and what is not part of the game (bindings, controller, language, window, news) stay as they are, and so do the always-on changes of sections 11 to 17. "ORIGINAL GAME" / "JEU ORIGINAL" or "ENHANCED GAME" / "JEU AMELIORE" shows 2 s in the top left corner. Not saved: the game always starts enhanced (`--original` starts with the original game). The key is not passed to the game. It can be moved on the keyboard and mouse screen (section 2b): like every binding, the new input works in play only, and F3 keeps switching unless given to another action. It was F12 at first, Steam's screenshot key (GitHub issue #51); it only switched the picture's enhancements until December 2026.
 - The choice is remembered: Alt+Enter writes `fullscreen=true` in `CRUSADER.CFG` (and removes it when back in a window), and the next start opens the same way.
 - `--fullscreen` starts in fullscreen, without changing the remembered choice.
 - The window is resizable. Title: "Crusader: No Remorse — DECOMP". The game has its own icon (`src/game/res/crusader.ico`, a Windows resource).
@@ -1277,6 +1294,7 @@ The original reads much of its data from the CD and needs it in the drive. The p
 | `framelimit` | 0 (no limit); below 30, no limit | ≠ 0 |
 | `barrelleaks` | false; a fresh install: true | always |
 | `debris` | false; a fresh install: true; in a file written before it, true when `glassdebris` or `scenerydebris` was (both are then removed) | always |
+| `smoothfalls` | false | `true` |
 | `fixoriginalbugs` | false; a fresh install: true | always |
 | `volumetricsmoke` | true | `false` |
 | `flashlight` | true; a fresh install: false | always |

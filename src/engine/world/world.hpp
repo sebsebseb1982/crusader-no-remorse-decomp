@@ -740,6 +740,12 @@ public:
     // item selection leaves out what is behind a wall (reach.hpp).
     void set_realistic_reach(bool on) { realistic_reach_ = on; }
     bool realistic_reach() const { return realistic_reach_; }
+    // Port addition (smooth falls, gravity.hpp): the controlled NPC's falls
+    // start at once and move at every tick.
+    // @orig none: port addition (smooth falls)
+    void set_smooth_falls(bool on) { smooth_falls_ = on; }
+    // @orig none: port addition (smooth falls)
+    bool smooth_falls() const { return smooth_falls_; }
     // @orig none: analogue movement option
     void set_free_player_movement(bool enabled) { free_player_movement_ = enabled; }
     // @orig none: analogue movement option
@@ -982,6 +988,7 @@ private:
     bool fire_on_move_ = false;
     bool realistic_reach_ = false;
     bool free_player_movement_ = false;
+    bool smooth_falls_ = false;
     std::optional<PlayerSteering> player_steering_;
     std::optional<float> player_action_heading_;
     std::optional<float> player_voxel_heading_;
