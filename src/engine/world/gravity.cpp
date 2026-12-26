@@ -91,6 +91,62 @@ GravityProcess::GravityProcess(World& world, ObjId item, int vx_, int vy_, int v
 
 // @orig 1040:06D2
 void GravityProcess::run() {
+    if (world_.smooth_falls() && owner() == world_.state.controlled_npc) {
+        glide();
+        return;
+    }
+    // DS:3A88: a slice that comes late makes a step of 2 to 4 times as far.
+    const std::uint32_t late = kernel().slice_ticks();
+    step(late >= 4 ? 4 : late >= 3 ? 3 : late >= 2 ? 2 : 1);
+}
+
+// @orig none: port addition (smooth falls)
+void GravityProcess::glide() {
+    constexpr int kStepTicks = 4;
+    const ObjId id = owner();
+    const Item* item = world_.get(id);
+    // Nothing to show: the original's step ends the fall, or waits.
+    if (!item || (item->z & 0xFF) > 250 || (item->flags & kItemContained) || !(item->flags & kItemFastArea)) {
+        gliding_ = false;
+        step(1);
+        return;
+    }
+    const auto same = [](const World::Point& a, const World::Point& b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+    const World::Point at{item->x, item->y, item->z};
+    if (!gliding_ || !same(at, glide_at_)) {  // started, or moved by something else
+        gliding_ = true;
+        glide_ticks_ = 0;
+        glide_from_ = glide_at_ = at;
+    }
+    glide_ticks_ += static_cast<int>(std::clamp<std::uint32_t>(kernel().slice_ticks(), 1, 4 * kStepTicks));
+    while (glide_ticks_ >= kStepTicks) {
+        glide_ticks_ -= kStepTicks;
+        // The whole step, from where the last one ended.
+        if (!same(glide_from_, glide_at_)) world_.move_item(id, glide_from_.x, glide_from_.y, glide_from_.z);
+        step(1);
+        item = world_.get(id);
+        if (terminated() || !item) return;
+        glide_from_ = glide_at_ = {item->x, item->y, item->z};
+        if ((item->z & 0xFF) > 250 || !(item->flags & kItemFastArea)) return;
+    }
+    if (glide_ticks_ > 0) {
+        // On the way to the next step's end, no further than what stops it.
+        const World::Point& from = glide_from_;
+        const SweepResult r = sweep(world_, item->shape, id, from, {from.x + vx, from.y + vy, (from.z & 0xFF) + vz},
+                                    kSweepNoGround);
+        const auto part = [&](int v, int start, int end) {
+            const int moved = v * glide_ticks_ / kStepTicks;
+            return start + (v < 0 ? std::max(moved, std::min(end - start, 0)) : std::min(moved, std::max(end - start, 0)));
+        };
+        const World::Point there{part(vx, from.x, r.end.x), part(vy, from.y, r.end.y), part(vz, from.z, r.end.z)};
+        if (!same(there, glide_at_)) world_.move_item(id, there.x, there.y, there.z);
+        glide_at_ = there;
+    }
+    sleep(1);
+}
+
+// @orig 1040:06D2
+void GravityProcess::step(int k) {
     const ObjId id = owner();
     Item* item = world_.get(id);
     if (!item) {
@@ -110,9 +166,6 @@ void GravityProcess::run() {
     // come back (the process followed a target otherwise, see gravity.hpp).
     if (!(item->flags & kItemFastArea)) return;
 
-    // DS:3A88: a slice that comes late makes a step of 2 to 4 times as far.
-    const std::uint32_t late = kernel().slice_ticks();
-    const int k = late >= 4 ? 4 : late >= 3 ? 3 : late >= 2 ? 2 : 1;
     const bool controlled = id == world_.state.controlled_npc;  // DS:2852
     const bool npc = is_npc_id(id);
     const bool low_friction = item->flags & kItemLowFriction;
@@ -345,7 +398,8 @@ Pid hurl(Kernel& kernel, World& world, ObjId item, int vx, int vy, int vz, int g
         return existing->pid();
     }
     auto& g = kernel.spawn<GravityProcess>(world, item, vx, vy, vz, gravity);
-    g.sleep(20);
+    // Port addition (smooth falls): not hanging in the air first.
+    g.sleep(world.smooth_falls() && item == world.state.controlled_npc ? 1 : 20);
     return g.pid();
 }
 
