@@ -480,7 +480,8 @@ void Gamepad::press_slot(int slot, bool pressed) {
         // Run is Shift held with the move key (stick or d-pad), never Shift + up: that Up would be
         // released with the stick and stop the run while the button is still held.
         if (action == kPadRun) action = kPadShift;
-        const PadAction& a = kPadActions[action];
+        static constexpr PadAction kYes{"YES", 0x15, false, 'y'};
+        const PadAction& a = menu_ && question_ && slot == kPadA ? kYes : kPadActions[action];
         if (a.scancode == 0) return;
         sent_[slot] = &a;
         if (a.modifier) press_key(a.modifier, false, true);

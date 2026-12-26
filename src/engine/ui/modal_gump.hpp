@@ -29,6 +29,9 @@ public:
     // Likewise a key or mouse button (key_config.hpp) for the keyboard screen.
     virtual bool waiting_for_key() const { return false; }
     virtual void key_input(int) {}
+    // Port addition: it asks a yes / no question answered with Y or N, which
+    // a controller does not have: its A then sends Y (Game::asks_yes_no).
+    virtual bool asks_yes_no() const { return false; }
 
     virtual bool closed() const = 0;
     // The gump's result once closed (Gump_run_modal's return value).

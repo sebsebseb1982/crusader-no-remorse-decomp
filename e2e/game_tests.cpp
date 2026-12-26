@@ -9995,12 +9995,18 @@ void test_weasel(const std::filesystem::path& data) {
     for (const auto& i : gump()->items()) ammo += i.shape != 0;
     std::printf("weasel: ammunition, %d of %zu items\n", ammo, gump()->items().size());
     CHECK(ammo == 4);
+    // Up and down, for a controller.
+    press(game, 0x48, true);
+    CHECK(gump()->level() == 2 && gump()->button_shown(WeaselGump::kAmmo));
+    press(game, 0x50, true);
+    press(game, 0x50, true);
+    CHECK(gump()->level() == 1 && gump()->button_shown(WeaselGump::kWeapons) && !game.asks_yes_no());
     // Exit: back to the weapons, the confirmation with its movie.
     press(game, 0x01, false, 0x1B);
     CHECK(gump()->level() == 2 && gump()->state() == WeaselGump::kConfirm);
     skip_movie("21A/21B");
     CHECK(gump()->state() == WeaselGump::kConfirm && gump()->button_shown(WeaselGump::kYes) &&
-          !gump()->button_shown(WeaselGump::kBuy));
+          !gump()->button_shown(WeaselGump::kBuy) && game.asks_yes_no());
     // Refused: the credits back, the cart emptied.
     press(game, 0x31, false, 'n');
     CHECK(gump()->credits() == before && gump()->cart().empty() && gump()->state() == WeaselGump::kRefused);

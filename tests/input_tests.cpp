@@ -208,6 +208,18 @@ void test_gamepad() {
     CHECK(keys[2].scancode == 0x1C && keys[2].pressed && keys[2].ascii == '\r');
     CHECK(keys[3].scancode == 0x1C && !keys[3].pressed);
     CHECK(pad.take_keys().empty());
+    // A yes / no question (Weasel's shop): A answers Y, B is still Escape.
+    pad.set_question(true);
+    pad.feed(button(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_A));
+    pad.set_question(false);
+    pad.feed(button(SDL_CONTROLLERBUTTONUP, SDL_CONTROLLER_BUTTON_A));
+    pad.set_question(true);
+    pad.feed(button(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_B));
+    pad.feed(button(SDL_CONTROLLERBUTTONUP, SDL_CONTROLLER_BUTTON_B));
+    pad.set_question(false);
+    keys = pad.take_keys();
+    CHECK(keys.size() == 4 && keys[0].scancode == 0x15 && keys[0].pressed && keys[0].ascii == 'y');
+    CHECK(keys[1].scancode == 0x15 && !keys[1].pressed && keys[2].scancode == 0x01);
     pad.set_menu(false);
 
     // D-pad and left stick share the arrow; the stick has hysteresis.
