@@ -898,13 +898,15 @@ bool Game::spider_control_active() const {
 
 // @orig none: analogue movement
 void Game::handle_control_key(const GameKeyEvent& event) {
-    if (free_movement_ && spider_control_active()) {
+    if (spider_control_active()) {
         // CRU_SPID reads the crouching Silencer's aim. Let the original
-        // relative turns change it, and stop movement keys from lifting him.
+        // relative turns change it, and stop the movement keys and the jump
+        // (Tab, J) from lifting him, whatever the movement options.
         switch (event.scancode) {
         case 0x4B: case 0x4D:
             if (event.extended && event.pressed && !(event.flags & (kCtrl | kAlt))) combat_->handle_key(event);
             return;
+        case 0x0F: case 0x24:
         case 0x35: case 0x47: case 0x48: case 0x49: case 0x4C:
         case 0x4F: case 0x50: case 0x51: case 0x52: case 0x53:
             return;

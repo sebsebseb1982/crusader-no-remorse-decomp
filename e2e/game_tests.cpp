@@ -5108,6 +5108,47 @@ void test_unreachable_items_dropped(const std::filesystem::path& data) {
     }
 }
 
+// While he steers a spider bomb the Silencer stays crouched where he is: the
+// movement keys and the jump made him walk off as the bomb went on, except with
+// analogue movement. Left and right still turn him, and with him the bomb.
+void test_spider_bomb_holds_player(const std::filesystem::path& data) {
+    struct Key { std::uint8_t scancode; bool extended, turns; };
+    // Up, keypad 8 and 4 (the left stick with DIRECTIONAL MOVE), Tab, left.
+    for (const Key key : {Key{0x48, true, false}, Key{0x48, false, false}, Key{0x4B, false, false}, Key{0x0F, false, false},
+                          Key{0x4B, true, true}}) {
+        Game game(data, test_saves(data));
+        game.load_save_file(test_saves(data) / "SAVEGAME.2");
+        for (int f = 0; f < 10; ++f) game.update(kFrameUs);
+        World& w = game.world();
+        const ObjId bomb = w.create(0x560, 0);
+        w.get(bomb)->quality = 1;
+        CHECK(add_item_cru(w, bomb, false));
+        ObjId carried_bomb = 0;
+        for (int s = 0; s < 30; ++s)
+            if (const Item* i = w.get(w.npc_equip(1, s)); i && i->shape == 0x560) carried_bomb = i->id;
+        CHECK(carried_bomb != 0);
+        if (!carried_bomb) return;
+        use_item(w, carried_bomb);
+        for (int f = 0; f < 60; ++f) game.update(kFrameUs);
+        CHECK(game.spider_control_active());
+        const World::Point from{w.get(1)->x, w.get(1)->y, w.get(1)->z};
+        const int faced = w.npc_direction(1);
+        int steered = 0, moved = 0;
+        bool turned = false;
+        game.key(key.scancode, key.extended, true, 0);
+        for (int f = 0; f < 60 && game.spider_control_active(); ++f, ++steered) {
+            const Item* player = w.get(1);
+            moved += player->x != from.x || player->y != from.y || player->z != from.z || !(w.npc_record(1)[npc::kFlags13] & 0x04);
+            turned |= w.npc_direction(1) != faced;
+            game.update(kFrameUs);
+        }
+        game.key(key.scancode, key.extended, false, 0);
+        std::printf("spider bomb, key %02X%s: %d frames steered, off his place in %d, turned %d\n", key.scancode,
+                    key.extended ? " extended" : "", steered, moved, turned);
+        CHECK(steered > 20 && moved == 0 && turned == key.turns);
+    }
+}
+
 // A spider bomb let loose (item 0x560, CRU_SPID) becomes the crawler 0x584,
 // which runs where the player faces in its thrower's event 0x20; saved on
 // its way, it stood still after a load, the loop's process dropped (No
@@ -13159,6 +13200,7 @@ int run_tests(int argc, char** argv) {
     }
     if (argc > 2 && std::string(argv[2]) == "--spider-bomb") {
         test_spider_bomb_after_load(data);
+        test_spider_bomb_holds_player(data);
         return failures ? 1 : 0;
     }
     if (argc > 2 && std::string(argv[2]) == "--unreachable-items") {
@@ -13473,6 +13515,7 @@ int run_tests(int argc, char** argv) {
     test_lasers_after_load(data);
     test_unreachable_items_dropped(data);
     test_spider_bomb_after_load(data);
+    test_spider_bomb_holds_player(data);
     test_monitor(data);
     test_security_camera(data);
     test_camera_in_wide_view(data);

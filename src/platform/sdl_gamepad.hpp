@@ -113,8 +113,9 @@ public:
     // mouse; aim_stick() gives the direction it points, for the engine to put
     // the crosshair there.
     void set_directional_aim(bool on);
-    // While steering a spider bomb, the left stick sends relative turns.
-    void set_spider_control(bool on);
+    // While steering a spider bomb, the left stick sends relative turns, and
+    // with `hold_aim` the right stick does nothing.
+    void set_spider_control(bool on, bool hold_aim);
     // True while the right stick is pushed in directional aiming; `deg` is its
     // direction on the screen, counter-clockwise from east.
     bool aim_stick(double* deg) const;
@@ -162,10 +163,11 @@ private:
     // the old one and Alt are released first, so that the new key is not sent
     // with the wrong flags.
     void set_move_key(int scancode, bool extended, bool alt);
-    bool aim_directional_active() const { return directional_aim_ && !spider_control_ && !menu_ && !capture_; }
+    bool aim_directional_active() const { return directional_aim_ && !hold_aim_ && !menu_ && !capture_; }
     void sync_right_stick();
     void update_aim();
     bool has_role(int slot) const;  // a direction acting as arrow key or mouse
+    bool held_for_spider(int slot) const;  // a stick direction without its action
     void trigger(int index, bool on);
     void press_key(std::uint8_t scancode, bool extended, bool pressed, std::uint8_t ascii = 0);
     void open(int device_index);
@@ -202,6 +204,7 @@ private:
     std::optional<double> roll_direction_;
     bool directional_aim_ = false;
     bool spider_control_ = false;
+    bool hold_aim_ = false;
     bool weapon_out_ = false;  // with aim_on_: directional movement strafes
     bool aim_on_ = false;      // right stick past its threshold
     double aim_deg_ = 0;

@@ -696,6 +696,41 @@ void test_gamepad_free_movement_turn_back() {
     CHECK(keys.size() == 1 && keys[0].scancode == 0x4D && !keys[0].pressed);
 }
 
+// While a spider bomb is steered, the left stick only sends the left and right
+// arrows, in directional movement too; the right stick still aims, unless held.
+void test_gamepad_spider_control() {
+    constexpr std::uint8_t kArrowLeft = 0x4B;
+    for (const bool directional : {false, true}) {
+        Gamepad pad;
+        pad.set_directional(directional);
+        pad.set_directional_aim(true);
+        std::uint32_t now = 1000;
+        const auto read = [&] {
+            pad.update(now += 200);
+            return pad.take_keys();
+        };
+        pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTY, -30000));
+        CHECK(!read().empty());  // he walks
+        pad.set_spider_control(true, false);
+        for (const KeyEvent& k : read()) CHECK(!k.pressed);  // what was held is let go, nothing new
+        pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTY, 30000));
+        CHECK(read().empty());
+        pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTY, 0));
+        pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTX, -30000));
+        auto keys = read();
+        CHECK(keys.size() == 1 && keys[0].scancode == kArrowLeft && keys[0].extended && keys[0].pressed);
+        double deg = 0;
+        pad.feed(axis(SDL_CONTROLLER_AXIS_RIGHTX, 30000));
+        CHECK(read().empty() && pad.aim_stick(&deg) && std::abs(deg) < 1);
+        pad.set_spider_control(true, true);
+        CHECK(!pad.aim_stick(&deg));
+        pad.set_spider_control(false, false);
+        CHECK(pad.aim_stick(&deg));
+        keys = read();
+        CHECK(!keys.empty() && keys[0].scancode == kArrowLeft && !keys[0].pressed);
+    }
+}
+
 void test_gamepad_held_roll_mode() {
     Gamepad pad;
     pad.set_directional(true);
@@ -1186,6 +1221,7 @@ int main() {
     test_gamepad_directional_snapback();
     test_gamepad_directional_turn_back();
     test_gamepad_free_movement_turn_back();
+    test_gamepad_spider_control();
     test_gamepad_held_roll_mode();
     test_gamepad_gravis();
     test_gamepad_mapping_fixes();
