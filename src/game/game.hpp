@@ -342,6 +342,8 @@ public:
     // the platform gives with pad_button() instead of sending its key.
     bool waiting_for_pad() const;
     void pad_button(int button);
+    // Weasel's shop asks a yes / no question: the controller's A sends Y.
+    bool asks_yes_no() const;
     // Keyboard screen (options, issue #34): it waits for a key or a mouse
     // button to bind, which the platform gives with key_input() (an input of
     // key_config.hpp) instead of sending it.

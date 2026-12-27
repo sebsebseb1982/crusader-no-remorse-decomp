@@ -173,6 +173,9 @@ public:
     void update(std::uint32_t ticks) override;
     bool closed() const override { return closed_; }
     bool over_view() const override { return true; }
+    bool asks_yes_no() const override {
+        return !closed_ && !hidden_ && !step_pending_ && (state_ == kQuestion || state_ == kConfirm);
+    }
 
     int x() const { return x_; }
     int y() const { return y_; }

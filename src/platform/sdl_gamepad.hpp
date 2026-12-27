@@ -85,6 +85,9 @@ public:
     // True in menus, message boxes and screens: A confirms, B cancels.
     void set_menu(bool menu);
 
+    // True while a screen asks a yes / no question (Weasel's shop): A sends Y.
+    void set_question(bool on) { question_ = on; }
+
     // Directional movement (the enhancements window's option): in play, the
     // left stick sends the keypad's screen directions (8 ways, the original's
     // absolute moves) instead of its tank bindings, and "run" is Shift alone.
@@ -159,6 +162,7 @@ private:
     _SDL_GameController* controller_ = nullptr;
     int instance_ = -1;
     bool menu_ = false;
+    bool question_ = false;
     bool capture_ = false;
     std::vector<int> captured_;
     bool active_[kPadButtonCount] = {};  // direction inputs past their threshold

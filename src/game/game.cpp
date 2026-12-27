@@ -764,6 +764,9 @@ bool Game::waiting_for_pad() const {
     return screen_ && screen_->waiting_for_pad();
 }
 
+// @orig none: Weasel's questions answered with a controller
+bool Game::asks_yes_no() const { return !movie_ && !message_ && !menu_ && screen_ && screen_->asks_yes_no(); }
+
 // @orig none
 void Game::pad_button(int button) {
     if (menu_) menu_->pad_button(button);

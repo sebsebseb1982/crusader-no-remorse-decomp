@@ -1138,6 +1138,7 @@ int main(int argc, char** argv) {
             gamepad.set_free_movement(steer_player);
             gamepad.update(SDL_GetTicks());  // the sticks, now that both axes of each are in
             gamepad.set_menu(!game.mouse_in_play());
+            gamepad.set_question(game.asks_yes_no());
             gamepad.set_capture(game.waiting_for_pad());
             gamepad.set_directional(!spider && (steer_player || game.played_config().directional_move));
             gamepad.set_directional_aim(!spider && (steer_player || game.played_config().directional_aim));

@@ -466,6 +466,14 @@ void WeaselGump::key(std::uint16_t code) {
     case '\t':
         if (state_ == kBrowsing) button(level_ == kAmmoLevel ? kWeapons : kAmmo);
         break;
+    // Port addition: down the ammunition, up the weapons, for a controller,
+    // which has no Tab in menus.
+    case gump_key::kDown:
+        if (state_ == kBrowsing) button(kAmmo);
+        break;
+    case gump_key::kUp:
+        if (state_ == kBrowsing) button(kWeapons);
+        break;
     default:
         break;
     }

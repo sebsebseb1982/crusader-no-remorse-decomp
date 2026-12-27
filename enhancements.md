@@ -273,6 +273,7 @@ Two inputs may hold the same modifier (ALT and a step aside on the left stick, C
 In menus, message boxes and screens, some inputs are **fixed**, whatever the bindings, so a bad configuration can never lock the player out:
 - **A** = Enter, **B** = Escape, **Start** = Escape.
 - Directions keep their role (arrows, mouse) and do not send the action bound to them.
+- In **Weasel's shop**, A puts the item in the cart, down and up go to the ammunition and back to the weapons, B leaves the list; at "Are you sure you want to buy this?" and "Do you want anything else?", **A** answers yes and **B** no.
 
 ### 2.8 Quitting
 Holding **Select + Start** together quits the game. It is the only way out on handhelds (PortMaster), where `gptokeyb` is not used.
