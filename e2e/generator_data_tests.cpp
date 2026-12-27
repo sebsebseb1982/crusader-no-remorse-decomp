@@ -1470,7 +1470,7 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
                     ObjId call = 0;
                     const int link = lift->quality & 0xFF;
                     w.for_each([&](const Item& i) {
-                        const LevelItem as{0, i.x, i.y, i.z, i.shape, i.frame, i.flags, i.quality, i.npc_number, i.map_number};
+                        const LevelItem as{0, i.x, i.y, i.z, i.shape, static_cast<std::uint8_t>(i.frame), i.flags, i.quality, i.npc_number, i.map_number};
                         if ((i.quality & 0xFF) == link && i.shape != 0x4CD && i.shape != 0x4B1 && trigger_target(as) == 0x12F && std::abs(i.z - p->z) < 90 && std::abs(i.x - p->x) < 512 &&
                             std::abs(i.y - p->y) < 512) call = i.id;
                     });
@@ -1495,7 +1495,7 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
                         w.for_each([&](const Item& i) { if (i.shape == 0x12F && std::abs(i.x - to.x) < 160 && std::abs(i.y - to.y) < 160) link = i.quality & 0xFF; });
                         ObjId call = 0;
                         w.for_each([&](const Item& i) {
-                            const LevelItem as{0, i.x, i.y, i.z, i.shape, i.frame, i.flags, i.quality, i.npc_number, i.map_number};
+                            const LevelItem as{0, i.x, i.y, i.z, i.shape, static_cast<std::uint8_t>(i.frame), i.flags, i.quality, i.npc_number, i.map_number};
                             if (link && (i.quality & 0xFF) == link && i.shape != 0x4CD && i.shape != 0x4B1 && trigger_target(as) == 0x12F && std::abs(i.x - p->x) < 512 && std::abs(i.y - p->y) < 512) call = i.id;
                         });
                         if (call) use_item(w, call);
@@ -1557,7 +1557,7 @@ bool walk_expedition(const std::filesystem::path& data, const gen::GameData& gam
                         ObjId call = 0;
                         const int link = plate ? plate->quality & 0xFF : 0;
                         if (plate) w.for_each([&](const Item& i) {
-                            const LevelItem as{0, i.x, i.y, i.z, i.shape, i.frame, i.flags, i.quality, i.npc_number, i.map_number};
+                            const LevelItem as{0, i.x, i.y, i.z, i.shape, static_cast<std::uint8_t>(i.frame), i.flags, i.quality, i.npc_number, i.map_number};
                             if ((i.quality & 0xFF) == link && i.shape != 0x4CD && i.shape != 0x4B1 && trigger_target(as) == 0x12F && std::abs(i.z - p->z) < 90 && std::abs(i.x - p->x) < 512 &&
                                 std::abs(i.y - p->y) < 512) call = i.id;
                         });

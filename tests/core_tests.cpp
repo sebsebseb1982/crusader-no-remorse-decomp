@@ -903,7 +903,7 @@ void check_no_regret() {
     check(!find_no_regret({}), "no regret: none found");
     set_no_regret_dirs({});
 
-    check(GameConfig::parse("noregret=C:\Games\No Regret\r\n").no_regret_path == "C:\Games\No Regret" &&
+    check(GameConfig::parse("noregret=C:\\Games\\No Regret\r\n").no_regret_path == "C:\\Games\\No Regret" &&
               GameConfig::parse("noregret=x\r\n").text().find("noregret=x") != std::string::npos,
           "config noregret kept");
     fs::remove_all(dir, ignored0);
