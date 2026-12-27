@@ -10,11 +10,16 @@
 //   A / B / X / Y       select (S) / jump / confirm / next weapon
 //   LB / RB             roll left / right          L3 / R3  run (Shift) / kneel or stand (Ctrl + down)
 //   d-pad               use item / medkit / previous item / next item
-//   Start               menu
+//   Start               menu                       Select + d-pad down  drop the weapon
 // The actions of the inputs, and the right stick's speed and dead zone, come
 // from PadSettings, set by the controller screen. An action may be a
 // combination (Ctrl + left rolls, Alt + left steps aside): the modifier goes
 // down first and up last.
+//
+// An action may be on a combination instead (PadSettings::combos): its input
+// pressed while a given button is held. The held button's own action, when it
+// is one sent once, waits for the release and is not sent after a combination;
+// one that is held (fire, a move...) goes down at once.
 //
 // The inputs are the buttons, the triggers and the directions of the d-pad
 // and of both sticks (PadButton). A direction left on its default keeps its
@@ -78,9 +83,11 @@ public:
     // While on, a press of an input (button, trigger or direction) sends no
     // key: it is kept for take_captured(), so the controller screen can bind
     // it. The arrow keys of the d-pad and left stick are held back as well.
+    // A button or trigger counts once let go, or with the input pressed while
+    // it is held (a combination); a direction at once.
     void set_capture(bool on);
-    // Inputs (PadButton) pressed while capturing, since the last call.
-    std::vector<int> take_captured();
+    // Inputs and combinations captured since the last call.
+    std::vector<PadInput> take_captured();
 
     // True in menus, message boxes and screens: A confirms, B cancels.
     void set_menu(bool menu);
@@ -136,7 +143,12 @@ private:
     enum Dir { kUp, kDown, kLeft, kRight };
 
     void button(int sdl_button, bool pressed);
-    void press_slot(int slot, bool pressed);
+    // An input went down or up: captured, a combination, or its own action.
+    void input(int slot, bool pressed);
+    // The action whose combination `slot` completes with the buttons held, or -1.
+    int combo_action(int slot) const;
+    void press_slot(int slot, bool pressed) { press_slot(slot, pressed, settings_->buttons[slot]); }
+    void press_slot(int slot, bool pressed, int action);
     void axis(int sdl_axis, int value);
     void stick(int first_slot, Dir negative, Dir positive, int value);
     void direction(int slot, bool on);
@@ -164,10 +176,14 @@ private:
     bool menu_ = false;
     bool question_ = false;
     bool capture_ = false;
-    std::vector<int> captured_;
+    std::vector<PadInput> captured_;
+    int capture_held_ = -1;  // a button down while capturing: alone, or the start of a combination
     bool active_[kPadButtonCount] = {};  // direction inputs past their threshold
     bool arrow_down_[4] = {};            // the arrow key as last sent
     bool held_[32] = {};       // buttons down
+    bool down_[kPadButtonCount] = {};      // inputs down
+    bool waits_[kPadButtonCount] = {};     // down, its action not sent yet (it may start a combination)
+    bool combined_[kPadButtonCount] = {};  // down as the end of a combination: neither its action nor its role
     PadSettings defaults_;
     const PadSettings* settings_ = &defaults_;
     // The key each configurable button sent when pressed, for its release.

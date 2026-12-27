@@ -411,6 +411,33 @@ void check_config() {
     check(a.buttons[kPadB] == kPadFire && a.buttons[kPadRightTrigger] == kPadNone && a.button_of(kPadJump) < 0 &&
               a.button_of(kPadFire) == kPadB,
           "pad assign moves the action");
+    // Combinations: they leave the single actions alone, an action has one binding.
+    check(a.input_of(kPadDropWeapon) == PadInput{kPadDpadDown, kPadBack} && a.input_of(kPadFire) == kPadB,
+          "pad default combination");
+    a.assign({kPadX, kPadLeftBumper}, kPadFire);
+    check(a.buttons[kPadB] == kPadNone && a.buttons[kPadX] == kPadConfirm && a.buttons[kPadLeftBumper] == kPadRollLeft &&
+              a.input_of(kPadFire) == PadInput{kPadX, kPadLeftBumper},
+          "pad assign a combination");
+    a.assign({kPadDpadDown, kPadBack}, kPadFire);  // taken from the drop
+    check(a.input_of(kPadDropWeapon) == PadInput{} && a.input_of(kPadFire) == PadInput{kPadDpadDown, kPadBack},
+          "pad combination moves to the new action");
+    GameConfig combo;
+    combo.pad = a;
+    check(GameConfig::parse(combo.text()).pad.combos == a.combos, "config pad combinations round trip");
+    a.unbind(kPadFire);
+    combo.pad = a;
+    check(GameConfig::parse(combo.text()).pad.combos == a.combos && a.input_of(kPadFire).button < 0, "config no pad combination");
+    PadSettings only = PadSettings{};
+    only.assign(kPadLeftTrigger, kPadDropWeapon);
+    check(only.input_of(kPadDropWeapon) == kPadLeftTrigger && !only.combos[kPadDropWeapon].is_combo(), "pad drop on one button");
+    // A file from before the combinations keeps the default one; bad items are skipped
+    // (held: a direction, Select + Start, the same input twice; unknown numbers; a combination given twice).
+    check(GameConfig::parse("padmap=1\r\n").pad.combos == PadSettings::default_combos(), "config older pad file");
+    const GameConfig bad = GameConfig::parse("padcombos=1:20+2,2:11+10,3:4+4,99:4+5,5:4+99,x,7:4+2,8:4+2\r\n");
+    PadSettings one;
+    one.combos = {};
+    one.combos[kPadCrouch] = {kPadX, kPadLeftBumper};
+    check(bad.pad.combos == one.combos, "config bad pad combinations skipped");
     // A short list leaves the other inputs at their defaults; a direction round-trips.
     check(c2.pad.buttons[kPadRightStickUp] == kPadDefaultRole && c2.pad.buttons[kPadDpadRight] == PadSettings{}.buttons[kPadDpadRight],
           "config pad directions default");

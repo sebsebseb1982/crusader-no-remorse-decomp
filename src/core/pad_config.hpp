@@ -39,6 +39,9 @@ enum PadActionId : int {
     // Ctrl and Alt alone, held like SHIFT: with the d-pad's arrows they make
     // the original's moves, as the Gravis GamePad's buttons 2 and 3 did (issue #60).
     kPadCtrl, kPadAlt,
+    // Ctrl + D, the original's drop of the active weapon. Rare, and it costs the
+    // weapon: on a combination by default (default_combos).
+    kPadDropWeapon,
     kPadActionCount,
 };
 
@@ -73,6 +76,7 @@ constexpr std::array<PadAction, kPadActionCount> kPadActions = {{
     {"DETONATE BOMB", 0x30, false, 'b'},
     {"CTRL", kScCtrl, false, 0},
     {"ALT", kScAlt, false, 0},
+    {"DROP WEAPON", 0x20, false, 0, kScCtrl},
 }};
 
 // The inputs of the controller, in the order of PadSettings::buttons: the
@@ -98,6 +102,22 @@ constexpr std::array<const char*, kPadButtonCount> kPadButtonLabels = {
     "L STICK UP", "L STICK DOWN", "L STICK LEFT", "L STICK RIGHT",
     "R STICK UP", "R STICK DOWN", "R STICK LEFT", "R STICK RIGHT",
     "D-PAD UP", "D-PAD DOWN", "D-PAD LEFT", "D-PAD RIGHT",
+};
+
+// What an action is bound to: an input (PadButton) alone, or pressed while the
+// button `held` is down. An action not bound has button -1.
+struct PadInput {
+    int button = -1;
+    int held = -1;
+    constexpr PadInput(int b = -1, int h = -1) : button(b), held(h) {}
+    friend constexpr bool operator==(const PadInput&, const PadInput&) = default;
+    // The held one is a button or a trigger, the other any input. Select +
+    // Start is taken: it quits the game (Gamepad::quit_requested).
+// @orig none: port-only gamepad settings
+    constexpr bool is_combo() const {
+        return held >= 0 && held < kPadFirstDirection && button >= 0 && button < kPadButtonCount && button != held &&
+               !((held == kPadBack && button == kPadStart) || (held == kPadStart && button == kPadBack));
+    }
 };
 
 struct PadSettings {
@@ -167,12 +187,21 @@ struct PadSettings {
         for (int d = kPadDpadUp; d <= kPadDpadRight; ++d) b[d] = kPadDefaultRole;
         return b;
     }
+// @orig none: port-only gamepad settings
+    static constexpr std::array<PadInput, kPadActionCount> default_combos() {
+        std::array<PadInput, kPadActionCount> c{};
+        c[kPadDropWeapon] = {kPadDpadDown, kPadBack};
+        return c;
+    }
     // The action (PadActionId) of each input, or kPadDefaultRole.
     std::array<int, kPadButtonCount> buttons = default_buttons();
+    // The combination of each action, button -1 for none. The two inputs keep
+    // the actions they have alone.
+    std::array<PadInput, kPadActionCount> combos = default_combos();
     int aim = kDefaultAim;            // 1..kAimLevels
     int dead_zone = kDefaultDeadZone;  // 0..kDeadZoneLevels - 1
 
-    // The input bound to `action`, or -1.
+    // The input bound to `action` alone, or -1.
 // @orig none: port-only gamepad settings
     
     int button_of(int action) const {
@@ -181,15 +210,29 @@ struct PadSettings {
         }
         return -1;
     }
-    // Binds `action` to `button`: the input's previous action is unbound, and
-    // so is the input `action` was on (an action has one input).
-    void assign(int button, int action) {
+    // The input or the combination `action` is on.
+// @orig none: port-only gamepad settings
+    PadInput input_of(int action) const {
+        const int button = button_of(action);
+        return button >= 0 ? PadInput{button} : combos[action];
+    }
+    // Binds `action` to an input or a combination: its previous action is
+    // unbound, and so is the input `action` was on (an action has one input).
+    void assign(PadInput input, int action) {
         unbind(action);
-        buttons[button] = action;
+        if (input.held < 0) {
+            buttons[input.button] = action;
+            return;
+        }
+        for (PadInput& c : combos) {
+            if (c == input) c = {};
+        }
+        combos[action] = input;
     }
     // Takes `action` off its input: a button then does nothing, a direction
     // goes back to its role.
     void unbind(int action) {
+        combos[action] = {};
         for (int b = 0; b < kPadButtonCount; ++b) {
             if (buttons[b] == action) buttons[b] = b >= kPadFirstDirection ? kPadDefaultRole : kPadNone;
         }
@@ -197,7 +240,7 @@ struct PadSettings {
 
     bool is_default() const {
         const PadSettings d;
-        return buttons == d.buttons && aim == d.aim && dead_zone == d.dead_zone;
+        return buttons == d.buttons && combos == d.combos && aim == d.aim && dead_zone == d.dead_zone;
     }
 };
 

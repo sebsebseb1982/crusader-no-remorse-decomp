@@ -223,6 +223,20 @@ GameConfig GameConfig::parse(std::string_view text) {
                 if (std::find(c.keys.inputs.begin(), listed, c.keys.inputs[a]) != listed) c.keys.inputs[a] = kInputNone;
             }
         }
+        else if (key == "padcombos") {  // absent (an older file): the default ones
+            c.pad.combos = {};
+            for (std::string_view rest = value; !rest.empty();) {
+                const auto comma = rest.find(',');
+                const std::string_view item = rest.substr(0, comma);
+                rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
+                const auto colon = item.find(':'), plus = item.find('+');
+                if (colon == std::string_view::npos || plus == std::string_view::npos || plus < colon) continue;
+                const int action = number(item.substr(0, colon));
+                const PadInput input{number(item.substr(plus + 1)), number(item.substr(colon + 1, plus - colon - 1))};
+                if (action <= kPadNone || action >= kPadActionCount || !input.is_combo()) continue;
+                if (std::find(c.pad.combos.begin(), c.pad.combos.end(), input) == c.pad.combos.end()) c.pad.combos[action] = input;
+            }
+        }
         else if (key == "padmap") {
             std::string_view rest = value;
             for (int& b : c.pad.buttons) {
@@ -413,12 +427,20 @@ std::string GameConfig::text() const {
     out.erase("padbuttons");
     if (pad.is_default()) {
         out.erase("padmap");
+        out.erase("padcombos");
         out.erase("padaim");
         out.erase("paddeadzone");
     } else {
         std::string buttons;
         for (const int b : pad.buttons) buttons += (buttons.empty() ? "" : ",") + std::to_string(b);
         out.set("padmap", buttons);
+        std::string combos;
+        for (int a = 0; a < kPadActionCount; ++a) {
+            const PadInput& i = pad.combos[a];
+            if (i.button < 0) continue;
+            combos += (combos.empty() ? "" : ",") + std::to_string(a) + ":" + std::to_string(i.held) + "+" + std::to_string(i.button);
+        }
+        out.set("padcombos", combos.empty() ? "none" : combos);
         out.set("padaim", std::to_string(pad.aim));
         out.set("paddeadzone", std::to_string(pad.dead_zone));
     }

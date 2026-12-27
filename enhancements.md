@@ -207,6 +207,7 @@ Each controller input is **translated into a key, or a key combination, of the o
 | DETONATE BOMB / FAIRE EXPLOSER | `b` (sets off the detpacs; issue #44) |
 | CTRL | Ctrl alone, held (issue #60) |
 | ALT | Alt alone, held (issue #60) |
+| DROP WEAPON | Ctrl + `d`, down and up at once |
 
 ### 2.3 Configurable inputs (24)
 - 12 buttons: A, B, X, Y, LB, RB, LT, RT, left stick click (L3), right stick click (R3), Start, Select.
@@ -232,6 +233,7 @@ Each controller input is **translated into a key, or a key combination, of the o
 | Right stick ← / → | Turn left / right |
 | Right stick ↑ / ↓ | Default role: aim (mouse movement) |
 | D-pad ↑ / ↓ / ← / → | Use item / medkit / previous item / next item |
+| Select + d-pad ↓ | Drop weapon |
 
 > The table in `tools/portmaster/README.md` describes an older mapping. The code (`PadSettings::default_buttons`) is authoritative.
 
@@ -248,12 +250,16 @@ The original's joystick driver (US `SEG130`, `JoystickProcess`, its table `DS:64
 | 2 + 3 | `s` (select) | LB |
 | 1 + 3 with ← / → / ↑ / ↓ | `q` / `w` / `i` / `o` (weapons, items) | RT next weapon, LT next item |
 
-The two-button chords are not reproduced: their keys go on the shoulders and triggers, which a GamePad Pro has. **GRAVIS GAMEPAD**, on the last line of the controller screen, sets these bindings (`PadSettings::gravis_buttons`): the d-pad back to the arrows, the medical kit on Select, the detonation on L3, the flashlight on R3, Start for the menu; the sticks keep their default actions, and the stick speed and dead zone stay as they are. Holding Shift only runs while held with **TOGGLE RUN** off; on, Y switches running on and off.
+The two-button chords are not reproduced: their keys go on the shoulders and triggers, which a GamePad Pro has. **GRAVIS GAMEPAD**, on the last line of the controller screen, sets these bindings (`PadSettings::gravis_buttons`): the d-pad back to the arrows, the medical kit on Select, the detonation on L3, the flashlight on R3, Start for the menu, the drop of the weapon on its default combination; the sticks keep their default actions, and the stick speed and dead zone stay as they are. Holding Shift only runs while held with **TOGGLE RUN** off; on, Y switches running on and off.
 
 Two inputs may hold the same modifier (ALT and a step aside on the left stick, CTRL and a roll): it goes down with the first and up with the last.
 
 ### 2.5 Binding rules
-- **An action can be on one input only.** Binding it to a new input removes it from the old one.
+- **An action can be on one input only**, or on one combination. Binding it to a new input removes it from the old one.
+- **Combinations** (`PadSettings::combos`): on the controller screen, hold a button and press another input. The held one is a button or a trigger, the other any input; Select + Start cannot be used, it quits. A button pressed and let go alone is bound alone.
+  - The order counts: the held button first. Both inputs keep the actions they have alone, which are not sent with the combination.
+  - For that, a button that starts a combination sends its own action when it is **released**, if that action is sent once (flashlight, medkit, next weapon...). An action that is held (fire, Shift, a move) or the jump goes down at once, and stays down during the combination.
+  - Combinations are off in menus. The action lasts as long as the second input is held.
 - The previous action of the chosen input becomes unbound.
 - An unbound input:
   - a **button** does nothing (NONE);
@@ -1308,6 +1314,7 @@ The original reads much of its data from the CD and needs it in the drive. The p
 | `newsread` | 0 | old way, no longer written: the news dated before it are read (UTC seconds) |
 | `viewzoom` | 0 (auto), 1..4 with decimals (`1.5`); a fresh install: x2 | always |
 | `padmap` | see section 2.4 | controller config ≠ default. 24 comma-separated action numbers; `-1` = default role; values clamped |
+| `padcombos` | `28:11+21` (Select + d-pad ↓ drops the weapon) | same. Comma-separated `action:held+pressed`, or `none`; absent: the default; invalid items skipped |
 | `padaim` | 3, clamped to 1..5 | same |
 | `paddeadzone` | 2, clamped to 0..4 | same |
 | `keymap` | the original keys (section 2b) | keyboard and mouse bindings ≠ default. 28 comma-separated inputs, in the screen's order: a key's set 1 scancode (+ 128 for an E0 key), 256 + n for mouse button n (6 wheel up, 7 wheel down), 0 for none; other values give 0 |

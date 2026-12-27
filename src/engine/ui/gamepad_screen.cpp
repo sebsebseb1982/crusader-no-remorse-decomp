@@ -9,16 +9,18 @@ namespace crusader {
 
 namespace {
 
-constexpr int kPanelX0 = 20, kPanelY0 = 10, kPanelX1 = 619, kPanelY1 = 477;
-constexpr int kTitleY = 34;
-constexpr int kRowX0 = 50, kRowX1 = 589, kRowY0 = 44, kRowStep = 14, kRowHeight = 13;
-constexpr int kValueX0 = 340;
-constexpr int kLabelX = 58, kTextDrop = 11;  // glyphs hang from their baseline
+// As wide as the keyboard screen's: the combinations ("SELECT + STICK L
+// RECHTS", 295 pixels in font 14) need the room.
+constexpr int kPanelX0 = 8, kPanelY0 = 2, kPanelX1 = 631, kPanelY1 = 477;
+constexpr int kTitleY = 21;
+constexpr int kRowX0 = 20, kRowX1 = 619, kRowY0 = 30, kRowStep = 14, kRowHeight = 13;
+constexpr int kValueX0 = 311;
+constexpr int kLabelX = kRowX0 + 8, kTextDrop = 11;  // glyphs hang from their baseline
 constexpr int kHintY = 471;
 // The buttons of the last line: "par defaut", "gravis gamepad" (the widest
 // text, 196 pixels in font 14) and "retour", 8 pixels apart, the whole row wide.
 constexpr int kButtonGap = 8;
-constexpr int kButtonWidths[3] = {156, 212, 156};
+constexpr int kButtonWidths[3] = {186, 212, 186};
 static_assert(kButtonWidths[0] + kButtonWidths[1] + kButtonWidths[2] + 2 * kButtonGap == kRowX1 - kRowX0 + 1);
 constexpr int kHintFont = 7;
 constexpr std::uint8_t kFrameColour = 0x57, kGreen = 0x0C, kDimGreen = 0x75;
@@ -55,6 +57,14 @@ std::string GamepadScreen::stick_value(int row) const {
     const int level = row == kAimRow ? pad.aim : pad.dead_zone + 1;
     const int levels = row == kAimRow ? PadSettings::kAimLevels : PadSettings::kDeadZoneLevels;
     return "< " + std::to_string(level) + " / " + std::to_string(levels) + " >";
+}
+
+// @orig none: port-only gamepad screen
+std::string GamepadScreen::input_name(PadInput input) {
+    if (input.button < 0) return tr("NONE");
+    if (input.held < 0) return tr(kPadButtonLabels[input.button]);
+    const auto part = [](int b) -> std::string { return b == kPadLeftStick ? "L3" : b == kPadRightStick ? "R3" : tr(kPadButtonLabels[b]); };
+    return part(input.held) + " + " + part(input.button);
 }
 
 // Text in one colour: the font is drawn on a scratch surface, then its
@@ -103,10 +113,7 @@ void GamepadScreen::draw(Surface8& screen) const {
         if (row < kActionRows) {
             const int action = action_of(row);
             label = tr(kPadActions[action].label);
-            const int button = pad.button_of(action);
-            value = waiting_ && focused ? tr("PRESS A KEY...")
-                    : button < 0           ? tr("NONE")
-                                           : tr(kPadButtonLabels[button]);
+            value = waiting_ && focused ? tr("PRESS A KEY...") : input_name(pad.input_of(action));
         } else if (row == kAimRow) {
             label = tr("AIM SPEED");
             value = stick_value(row);
@@ -125,7 +132,7 @@ void GamepadScreen::draw(Surface8& screen) const {
     }
 
     // A one-line help under the rows, in the dim green of the labels.
-    const std::string hint = waiting_ ? tr("PRESS A BUTTON OR PUSH A STICK   ESC: CANCEL")
+    const std::string hint = waiting_ ? tr("PRESS A BUTTON, OR HOLD ONE + ANOTHER   ESC: CANCEL")
                                       : tr("CLICK: ASSIGN A BUTTON   DEL: CLEAR");
     TextWriter hint_writer(*fonts_, kHintFont);
     constexpr int kPad = 4, kAbove = 32, kHeight = 48;
@@ -159,6 +166,7 @@ void GamepadScreen::activate(int row) {
         config_->pad = PadSettings{};
     } else if (row == kGravisRow) {
         config_->pad.buttons = PadSettings::gravis_buttons();  // the sticks' speed and dead zone stay
+        config_->pad.combos = PadSettings::default_combos();
     } else if (row == kBackRow) {
         closed_ = true;
     } else {
@@ -166,10 +174,11 @@ void GamepadScreen::activate(int row) {
     }
 }
 
-void GamepadScreen::pad_button(int button) {
-    if (!waiting_ || button < 0 || button >= kPadButtonCount) return;
+void GamepadScreen::pad_button(PadInput input) {
+    if (!waiting_ || input.button < 0 || input.button >= kPadButtonCount) return;
+    if (input.held >= 0 && !input.is_combo()) return;
     waiting_ = false;
-    config_->pad.assign(button, action_of(*focus_));
+    config_->pad.assign(input, action_of(*focus_));
 }
 
 void GamepadScreen::update(std::uint32_t ticks) {

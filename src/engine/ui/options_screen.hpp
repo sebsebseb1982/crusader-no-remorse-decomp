@@ -107,8 +107,8 @@ public:
     void update(std::uint32_t ticks);
     // The controller screen waits for a button press to bind (see Gamepad::set_capture).
     bool waiting_for_pad() const { return enh_ && enh_->waiting(); }
-    void pad_button(int button) {
-        if (enh_) enh_->pad_button(button);
+    void pad_button(PadInput input) {
+        if (enh_) enh_->pad_button(input);
     }
     // The keyboard screen waits for a key or mouse button to bind (issue #34).
     bool waiting_for_key() const { return enh_ && enh_->waiting_for_key(); }

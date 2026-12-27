@@ -54,8 +54,6 @@ enum KeyActionId : int {
 // original. Game::key takes it for itself. (Not F12, Steam's screenshot key:
 // GitHub issue #51.)
 constexpr std::uint8_t kScOriginalView = 0x3D;
-// D, with Ctrl: the original's drop of the active weapon.
-constexpr std::uint8_t kScDrop = 0x20;
 
 // The keys they send: those of the controller's actions (the same labels),
 // the original's three modifiers, Shift (run), Ctrl (roll, kneel) and Alt
@@ -88,7 +86,7 @@ constexpr std::array<PadAction, kKeyActionCount> kKeyActions = {{
     kPadActions[kPadFlashlight],
     kPadActions[kPadDetonate],
     {"ORIGINAL GAME", kScOriginalView, false, 0},
-    {"DROP WEAPON", kScDrop, false, 0, kScCtrl},
+    kPadActions[kPadDropWeapon],
 }};
 
 // The action of `modifier` (a PadAction's modifier scancode), -1 for none.

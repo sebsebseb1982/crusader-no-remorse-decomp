@@ -9,17 +9,19 @@
 // focused row (0x0C, as the options screen). Two columns, rows 14 pixels apart:
 //   left   the actions of the game (TIR, COURIR, ROULADE GAUCHE, ARME SUIVANTE...),
 //          then "vitesse de visee" and "zone morte" (the right stick)
-//   right  the controller button each action is on ("A", "LB"..., or "AUCUN"),
+//   right  the controller button each action is on ("A", "LB"..., "SELECT +
+//          CROIX BAS" for a combination, or "AUCUN"),
 //          "< 3 / 5 >" on the two stick rows
 // and, on the last line, three buttons side by side: "par defaut", "gravis
 // gamepad" (the original's layout for that pad, PadSettings::gravis_buttons)
 // and "retour".
 //
 // Binding: pressing an action's button (a click, Enter) makes the screen wait
-// ("APPUYEZ SUR UN BOUTON"): the next controller button pressed is bound to
-// the action (the platform layer hands it over with pad_button(), instead of
-// sending its key). The button's previous action is unbound, and so is the
-// button the action was on. Escape, any click, or 10 seconds without a button
+// ("APPUYEZ SUR UN BOUTON"): the next controller button pressed and let go is
+// bound to the action, or the combination when another input is pressed while
+// it is held (the platform layer hands it over with pad_button(), instead of
+// sending its key). The input's previous action is unbound, and so is the one
+// the action was on. Escape, any click, or 10 seconds without a button
 // cancel. Delete unbinds the focused action.
 //
 // Keys, as the options screen: up / '8' and down / '2' change row; left / '4'
@@ -63,14 +65,17 @@ public:
     void mouse_down(int x, int y);
     // Timer ticks: the wait for a button times out.
     void update(std::uint32_t ticks);
-    // A controller button (PadButton) pressed while waiting().
-    void pad_button(int button);
+    // A controller input, or a combination, pressed while waiting().
+    void pad_button(PadInput input);
 
     bool closed() const { return closed_; }
     int focus() const { return *focus_; }
     bool waiting() const { return waiting_; }
     // The action of an action row (PadActionId).
     static int action_of(int row) { return row + 1; }
+    // "LB", "SELECT + D-PAD DOWN"; the stick clicks are "L3" and "R3" in a
+    // combination, which would not fit otherwise.
+    static std::string input_name(PadInput input);
     Rect row_rect(int row) const;
     Rect value_rect(int row) const;
 

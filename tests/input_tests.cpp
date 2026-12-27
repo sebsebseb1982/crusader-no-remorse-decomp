@@ -380,8 +380,8 @@ void test_gamepad() {
     pad.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 30000));
     pad.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT, 0));
     pad.feed(button(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_START));
-    pad.set_capture(false);
     pad.feed(button(SDL_CONTROLLERBUTTONUP, SDL_CONTROLLER_BUTTON_START));
+    pad.set_capture(false);
     CHECK(pad.take_keys().empty());
     const auto captured = pad.take_captured();
     CHECK(captured.size() == 3 && captured[0] == kPadLeftBumper && captured[1] == kPadLeftTrigger && captured[2] == kPadStart);
@@ -1000,6 +1000,178 @@ void test_key_remap() {
     CHECK(out.size() == 2 && out[0].scancode == 0x20 && !out[0].pressed && out[1].scancode == 0x1D && !out[1].pressed);
 }
 
+// A combination: an input pressed while a button is held sends its action and
+// nothing else; the held button sends its own when it is let go without one.
+// By default Select + d-pad down drops the weapon.
+void test_gamepad_combos() {
+    const auto down = [](SDL_GameControllerButton b) { return button(SDL_CONTROLLERBUTTONDOWN, b); };
+    const auto up = [](SDL_GameControllerButton b) { return button(SDL_CONTROLLERBUTTONUP, b); };
+    const SDL_GameControllerButton select = SDL_CONTROLLER_BUTTON_BACK, dpad = SDL_CONTROLLER_BUTTON_DPAD_DOWN;
+    const PadAction& drop = kPadActions[kPadDropWeapon];
+    const auto is_drop = [&](const std::vector<KeyEvent>& k) {
+        return k.size() == 4 && k[0].scancode == kScCtrl && k[0].pressed && k[1].scancode == drop.scancode &&
+               k[1].pressed && k[1].ctrl() && k[2].scancode == drop.scancode && !k[2].pressed &&
+               k[3].scancode == kScCtrl && !k[3].pressed && !k[3].ctrl();
+    };
+    const auto is_key = [](const std::vector<KeyEvent>& k, int action, bool pressed) {
+        return k.size() == 1 && k[0].scancode == kPadActions[action].scancode && k[0].pressed == pressed;
+    };
+    const auto is_tap = [](const std::vector<KeyEvent>& k, int action) {
+        return k.size() == 2 && k[0].scancode == kPadActions[action].scancode && k[0].pressed && !k[0].ctrl() &&
+               k[1].scancode == k[0].scancode && !k[1].pressed;
+    };
+    const PadSettings defaults;
+    Gamepad pad;
+    pad.set_settings(&defaults);
+    // Whichever is let go first: neither the flashlight nor the medical kit.
+    for (bool select_first : {true, false}) {
+        pad.feed(down(select));
+        CHECK(pad.take_keys().empty());
+        pad.feed(down(dpad));
+        CHECK(is_drop(pad.take_keys()));
+        pad.feed(up(select_first ? select : dpad));
+        pad.feed(up(select_first ? dpad : select));
+        CHECK(pad.take_keys().empty());
+    }
+    // Twice in a row, Select kept down.
+    pad.feed(down(select));
+    for (int i = 0; i < 2; ++i) {
+        pad.feed(down(dpad));
+        CHECK(is_drop(pad.take_keys()));
+        pad.feed(up(dpad));
+        CHECK(pad.take_keys().empty());
+    }
+    pad.feed(up(select));
+    CHECK(pad.take_keys().empty());
+    // Each alone keeps its action: the flashlight at the release, the medical kit.
+    pad.feed(down(select));
+    CHECK(pad.take_keys().empty());
+    pad.feed(up(select));
+    CHECK(is_tap(pad.take_keys(), kPadFlashlight));
+    pad.feed(down(dpad));
+    CHECK(is_key(pad.take_keys(), kPadMedkit, true));
+    // The d-pad first, Select after: not the combination.
+    pad.feed(down(select));
+    pad.feed(up(dpad));
+    CHECK(is_key(pad.take_keys(), kPadMedkit, false));
+    pad.feed(up(select));
+    pad.take_keys();
+    // In a menu: no combination, and a menu opened while Select is down does not get its key.
+    pad.feed(down(select));
+    pad.set_menu(true);
+    pad.feed(down(dpad));
+    auto keys = pad.take_keys();
+    CHECK(keys.size() == 1 && keys[0].scancode == 0x50 && keys[0].pressed);
+    pad.feed(up(dpad));
+    pad.feed(up(select));
+    keys = pad.take_keys();
+    CHECK(keys.size() == 1 && keys[0].scancode == 0x50 && !keys[0].pressed);
+    pad.set_menu(false);
+    // The other d-pad directions and a button that starts nothing are not delayed.
+    pad.feed(down(select));
+    pad.feed(down(SDL_CONTROLLER_BUTTON_DPAD_UP));
+    CHECK(is_key(pad.take_keys(), kPadUseItem, true));
+    pad.feed(up(SDL_CONTROLLER_BUTTON_DPAD_UP));
+    pad.feed(up(select));
+    pad.take_keys();
+    pad.feed(down(SDL_CONTROLLER_BUTTON_Y));
+    CHECK(is_key(pad.take_keys(), kPadNextWeapon, true));
+    pad.feed(up(SDL_CONTROLLER_BUTTON_Y));
+    pad.take_keys();
+    // An action that is held (Fire), or a jump, on Select goes down at once.
+    for (int action : {kPadFire, kPadJump}) {
+        PadSettings held = defaults;
+        held.assign(kPadBack, action);
+        pad.set_settings(&held);
+        pad.feed(down(select));
+        CHECK(is_key(pad.take_keys(), action, true));
+        pad.feed(up(select));
+        CHECK(is_key(pad.take_keys(), action, false));
+        pad.set_settings(&defaults);
+    }
+
+    // Any action, any inputs. LB + RT: fire is held as long as the trigger.
+    PadSettings mine = defaults;
+    mine.assign({kPadRightTrigger, kPadLeftBumper}, kPadFire);
+    mine.assign(kPadLeftBumper, kPadMedkit);
+    mine.assign(kPadRightTrigger, kPadNextWeapon);
+    // One button starting two combinations; the end on a stick, and on a direction left on its role.
+    mine.assign({kPadLeftStickUp, kPadLeftBumper}, kPadFlashlight);
+    mine.unbind(kPadPrevItem);
+    CHECK(mine.buttons[kPadDpadLeft] == kPadDefaultRole);
+    mine.assign({kPadDpadLeft, kPadLeftBumper}, kPadCrouch);
+    // And one on the right bumper, which the roll combination delays too.
+    mine.assign({kPadX, kPadRightBumper}, kPadDetonate);
+    pad.set_settings(&mine);
+    pad.feed(down(SDL_CONTROLLER_BUTTON_LEFTSHOULDER));
+    CHECK(pad.take_keys().empty());
+    pad.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 20000));
+    CHECK(is_key(pad.take_keys(), kPadFire, true) && pad.fire_partial());
+    pad.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 32767));
+    CHECK(!pad.fire_partial());
+    pad.feed(up(SDL_CONTROLLER_BUTTON_LEFTSHOULDER));
+    CHECK(pad.take_keys().empty());
+    pad.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 0));
+    CHECK(is_key(pad.take_keys(), kPadFire, false));
+    pad.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 32767));
+    CHECK(is_key(pad.take_keys(), kPadNextWeapon, true));
+    pad.feed(axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT, 0));
+    pad.take_keys();
+    pad.feed(down(SDL_CONTROLLER_BUTTON_LEFTSHOULDER));
+    for (int y : {-20000, -30000, -20000}) pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTY, y));
+    CHECK(is_key(pad.take_keys(), kPadFlashlight, true));
+    pad.feed(axis(SDL_CONTROLLER_AXIS_LEFTY, 0));
+    CHECK(is_key(pad.take_keys(), kPadFlashlight, false));
+    pad.feed(down(SDL_CONTROLLER_BUTTON_DPAD_LEFT));  // no left arrow with it
+    keys = pad.take_keys();
+    CHECK(keys.size() == 2 && keys[0].scancode == kScCtrl && keys[1].scancode == 0x50 && keys[1].ctrl());
+    pad.set_menu(true);  // nor in a menu opened meanwhile
+    CHECK(pad.take_keys().empty());
+    pad.set_menu(false);
+    pad.feed(up(SDL_CONTROLLER_BUTTON_DPAD_LEFT));
+    keys = pad.take_keys();
+    CHECK(keys.size() == 2 && !keys[0].pressed && !keys[1].pressed && !keys[1].ctrl());
+    pad.feed(up(SDL_CONTROLLER_BUTTON_LEFTSHOULDER));
+    CHECK(pad.take_keys().empty());
+    pad.feed(down(SDL_CONTROLLER_BUTTON_DPAD_LEFT));  // alone it is the arrow again
+    keys = pad.take_keys();
+    CHECK(keys.size() == 1 && keys[0].scancode == 0x4B && keys[0].pressed);
+    pad.feed(up(SDL_CONTROLLER_BUTTON_DPAD_LEFT));
+    pad.take_keys();
+    pad.set_directional(true);
+    pad.set_roll_combo(true);
+    pad.feed(down(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER));
+    CHECK(pad.roll_mode_held() && pad.take_keys().empty());
+    pad.feed(down(SDL_CONTROLLER_BUTTON_X));
+    CHECK(is_key(pad.take_keys(), kPadDetonate, true));
+    pad.feed(up(SDL_CONTROLLER_BUTTON_X));
+    CHECK(is_key(pad.take_keys(), kPadDetonate, false));
+    pad.feed(up(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER));
+    CHECK(!pad.roll_mode_held() && pad.take_keys().empty());
+    pad.feed(down(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER));  // alone: its roll
+    pad.feed(up(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER));
+    CHECK(pad.take_keys().size() == 4);
+    pad.set_directional(false);
+
+    // Capture: a button counts at its release, or with the input pressed while it is held.
+    pad.set_capture(true);
+    pad.feed(down(select));
+    CHECK(pad.take_captured().empty());
+    pad.feed(down(dpad));
+    pad.feed(up(dpad));
+    pad.feed(up(select));
+    auto got = pad.take_captured();
+    CHECK(got.size() == 1 && got[0] == (PadInput{kPadDpadDown, kPadBack}));
+    pad.feed(down(dpad));  // a direction at once
+    got = pad.take_captured();
+    CHECK(got.size() == 1 && got[0] == kPadDpadDown);
+    pad.feed(up(dpad));
+    pad.feed(down(select));
+    pad.set_capture(false);  // cancelled with the button down
+    pad.feed(up(select));
+    CHECK(pad.take_captured().empty() && pad.take_keys().empty());
+}
+
 int main() {
     SDL_SetMainReady();
     test_scancodes();
@@ -1008,6 +1180,7 @@ int main() {
     test_mouse();
     test_mouse_queue();
     test_gamepad();
+    test_gamepad_combos();
     test_gamepad_directional_weapon_out();
     test_gamepad_directional_release();
     test_gamepad_directional_snapback();
