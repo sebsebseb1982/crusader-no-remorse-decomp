@@ -1615,6 +1615,7 @@ void Game::update(std::uint32_t elapsed_us) {
         world_->set_advanced_ai(played.advanced_ai);
         world_->set_fire_on_move(played.fire_on_move);
         world_->set_realistic_reach(played.realistic_reach);
+        world_->set_smooth_falls(played.smooth_falls);
         world_->set_remains_loot(played.remains_loot);
         world_->set_minigun(played.minigun);
         // The minigun's barrels stop for a menu or a window (their sounds

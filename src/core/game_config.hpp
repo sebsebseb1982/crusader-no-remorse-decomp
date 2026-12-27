@@ -138,6 +138,9 @@ public:
     // (scenery_debris.hpp). Files written before read "glassdebris" and
     // "scenerydebris", the two options it gathers: on when either was.
     bool debris = false;
+    // Port addition, written only when set: "smoothfalls", the player falls at
+    // once and at every tick (engine/world/gravity.hpp).
+    bool smooth_falls = false;
     // Port addition, written only when set: "lasersight", a beam from the
     // muzzle shows where the next shot goes in the aiming mode, locking on
     // the target it would take (laser_sight.hpp).

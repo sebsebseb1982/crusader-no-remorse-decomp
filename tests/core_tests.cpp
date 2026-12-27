@@ -88,6 +88,11 @@ void check_config() {
     check(voxels.voxel_silencer && !voxels.voxel_library_available, "config voxel mode persists the preference only");
     check(GameConfig::parse(voxels.text()).voxel_silencer, "config voxel mode round trips");
     check(!voxels.analogue_movement, "voxel mode leaves movement alone");
+    GameConfig falls = GameConfig::parse("smoothfalls=true\r\n");
+    check(falls.smooth_falls && GameConfig::parse(falls.text()).smooth_falls && !falls.without_enhancements().smooth_falls,
+          "smooth falls round trips, off in the original game");
+    falls.smooth_falls = false;
+    check(falls.text().find("smoothfalls") == std::string::npos, "smooth falls written only when set");
     GameConfig movement = GameConfig::parse("analoguemovement=true\r\n");
     check(movement.analogue_movement && !movement.voxel_silencer,
           "analogue movement can be enabled on its own");

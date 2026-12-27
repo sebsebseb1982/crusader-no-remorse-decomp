@@ -254,6 +254,11 @@ void test_enhancements_pages() {
     CHECK(config.debris && !config.barrel_leaks);
     choose(screen, Entry::Debris);
     CHECK(!config.debris);
+    CHECK(!config.smooth_falls);
+    choose(screen, Entry::SmoothFalls);
+    CHECK(config.smooth_falls);
+    choose(screen, Entry::SmoothFalls);
+    CHECK(!config.smooth_falls);
     // Laser sight, and the colour that cycles red, green, blue.
     choose(screen, Entry::LaserSight);
     CHECK(config.laser_sight);

@@ -5,6 +5,7 @@
 #include "editor/item_semantics.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <deque>
 #include <limits>
