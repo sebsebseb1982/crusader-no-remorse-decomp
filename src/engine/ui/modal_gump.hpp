@@ -4,6 +4,7 @@
 // game hands it gump key codes (gump_keys.hpp), mouse events in screen
 // coordinates and the timer ticks.
 
+#include "core/pad_config.hpp"
 #include "core/palette.hpp"
 #include "core/surface.hpp"
 
@@ -25,7 +26,7 @@ public:
     // Port addition: a controller button (PadButton) pressed while
     // waiting_for_pad(), which the platform layer then keeps from the game.
     virtual bool waiting_for_pad() const { return false; }
-    virtual void pad_button(int) {}
+    virtual void pad_button(PadInput) {}
     // Likewise a key or mouse button (key_config.hpp) for the keyboard screen.
     virtual bool waiting_for_key() const { return false; }
     virtual void key_input(int) {}

@@ -1151,7 +1151,7 @@ int main(int argc, char** argv) {
             std::uint8_t move_key = 0;
             const bool move_pushed = steer_player && gamepad.move_stick(&move_deg, &move_key);
             game.set_move_stick(move_pushed, move_deg, move_key);
-            for (int b : gamepad.take_captured()) game.pad_button(b);
+            for (const PadInput& i : gamepad.take_captured()) game.pad_button(i);
             for (const KeyEvent& k : gamepad.take_keys()) {
                 if (pad_debug) std::printf("[key] pad %02x%s %s\n", k.scancode, k.extended ? " ext" : "", k.pressed ? "down" : "up");
                 game.key(k.scancode, k.extended, k.pressed, k.flags, k.ascii);

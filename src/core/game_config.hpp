@@ -251,7 +251,8 @@ public:
     // the ones above `limit_pct` left out; back to 0 (auto) after the last.
     static int next_view_zoom(int current_pct, int limit_pct);
     // Port addition, written only when changed: "padmap" (comma-separated
-    // action numbers, see PadButton), "padaim" and "paddeadzone".
+    // action numbers, see PadButton), "padcombos" (comma-separated
+    // action:held+pressed, or "none"), "padaim" and "paddeadzone".
     PadSettings pad;
     // Port addition (issue #34), written only when changed: "keymap" (comma-
     // separated inputs, in the order of KeyActionId).

@@ -160,8 +160,8 @@ public:
     void update(std::uint32_t ticks);
     // The controller screen of the options waits for a button, and gets it.
     bool waiting_for_pad() const { return options_ && options_->waiting_for_pad(); }
-    void pad_button(int button) {
-        if (options_) options_->pad_button(button);
+    void pad_button(PadInput input) {
+        if (options_) options_->pad_button(input);
     }
     bool waiting_for_key() const { return options_ && options_->waiting_for_key(); }
     void key_input(int input) {

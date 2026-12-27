@@ -67,6 +67,18 @@ int sector_of(double angle, int count, int held, double hold) {
     return want;
 }
 
+// Actions sent once: they can wait for the release of a button that may start
+// a combination. The others are held, or (the jump) must answer at once.
+bool can_wait(int action) {
+    switch (action) {
+        case kPadPrevWeapon: case kPadNextWeapon: case kPadPrevItem: case kPadNextItem: case kPadUseItem:
+        case kPadMedkit: case kPadMenu: case kPadConfirm: case kPadSelect: case kPadFlashlight: case kPadDetonate:
+        case kPadDropWeapon:
+            return true;
+        default: return false;
+    }
+}
+
 }  // namespace
 
 // Controllers whose SDL mapping is wrong, corrected from a player's
@@ -135,6 +147,8 @@ bool Gamepad::quit_requested() const {
 }
 
 void Gamepad::release_all() {
+    std::fill(std::begin(waits_), std::end(waits_), false);  // let go without their actions
+    capture_held_ = -1;
     for (int s = kPadFirstDirection; s < kPadButtonCount; ++s) {
         if (active_[s]) direction(s, false);
     }
@@ -251,14 +265,16 @@ void Gamepad::refresh_arrows() {
 // down or up like a button's.
 void Gamepad::direction(int slot, bool on) {
     active_[slot] = on;
+    if (!(spider_control_ && slot >= kPadLeftStickUp && slot <= kPadRightStickRight)) input(slot, on);
     refresh_arrows();
-    if (spider_control_ && slot >= kPadLeftStickUp && slot <= kPadRightStickRight) return;
-    press_slot(slot, on);
 }
 
 // In menus the directions always act as the arrows and the mouse, so that
-// no setting makes them unusable.
-bool Gamepad::has_role(int slot) const { return menu_ || settings_->buttons[slot] == kPadDefaultRole; }
+// no setting makes them unusable. One that ends a combination has no role until
+// it is let go.
+bool Gamepad::has_role(int slot) const {
+    return !combined_[slot] && (menu_ || settings_->buttons[slot] == kPadDefaultRole);
+}
 
 void Gamepad::set_menu(bool menu) {
     if (menu_ == menu) return;
@@ -271,6 +287,7 @@ void Gamepad::set_menu(bool menu) {
 void Gamepad::set_capture(bool on) {
     if (capture_ == on) return;
     capture_ = on;
+    capture_held_ = -1;
     refresh_arrows();
     sync_left_stick();
     sync_right_stick();
@@ -457,20 +474,62 @@ void Gamepad::set_move_key(int scancode, bool extended, bool alt) {
 void Gamepad::trigger(int index, bool on) {
     if (triggers_[index] == on) return;
     triggers_[index] = on;
-    press_slot(index == 0 ? kPadLeftTrigger : kPadRightTrigger, on);
+    input(index == 0 ? kPadLeftTrigger : kPadRightTrigger, on);
+}
+
+// @orig none: port-only gamepad (combinations)
+int Gamepad::combo_action(int slot) const {
+    if (menu_ || capture_) return -1;
+    for (int a = 0; a < kPadActionCount; ++a) {
+        const PadInput& c = settings_->combos[a];
+        if (c.button == slot && c.held >= 0 && down_[c.held]) return a;
+    }
+    return -1;
+}
+
+// @orig none: port-only gamepad (combinations)
+void Gamepad::input(int slot, bool pressed) {
+    down_[slot] = pressed;
+    if (!pressed) {
+        if (capture_ && capture_held_ == slot) {
+            captured_.push_back(slot);
+            capture_held_ = -1;
+        }
+        combined_[slot] = false;
+        // A menu opened meanwhile: the key was for the game.
+        if (std::exchange(waits_[slot], false) && !menu_ && !capture_) press_slot(slot, true);
+        press_slot(slot, false);
+        return;
+    }
+    if (capture_) {
+        if (capture_held_ < 0 && slot < kPadFirstDirection) {
+            capture_held_ = slot;
+        } else {
+            captured_.push_back({slot, capture_held_});
+            capture_held_ = -1;
+        }
+        return;
+    }
+    if (const int action = combo_action(slot); action >= 0) {
+        const int held = settings_->combos[action].held;
+        waits_[held] = false;
+        if (held == kPadRightBumper && roll_held_) roll_flicked_ = true;  // its release sends nothing
+        combined_[slot] = true;
+        press_slot(slot, true, action);
+        return;
+    }
+    const bool starts = std::any_of(settings_->combos.begin(), settings_->combos.end(),
+                                    [&](const PadInput& c) { return c.button >= 0 && c.held == slot; });
+    if (starts && !menu_ && can_wait(settings_->buttons[slot])) waits_[slot] = true;
+    else press_slot(slot, true);
 }
 
 // A configurable button went down or up. The action is the one set for it,
 // except in menus where A, B and Start are fixed (Enter, Esc, Esc), so that
 // a bad setting never locks the player out.
-void Gamepad::press_slot(int slot, bool pressed) {
-    if (pressed && capture_) {
-        captured_.push_back(slot);
-        return;
-    }
+void Gamepad::press_slot(int slot, bool pressed, int action) {
     if (pressed) {
         if (sent_[slot]) return;
-        int action = settings_->buttons[slot];
         if (menu_) {
             if (slot == kPadA) action = kPadConfirm;
             else if (slot == kPadB || slot == kPadStart) action = kPadMenu;
@@ -486,6 +545,8 @@ void Gamepad::press_slot(int slot, bool pressed) {
         sent_[slot] = &a;
         if (a.modifier) press_key(a.modifier, false, true);
         press_key(a.scancode, a.extended, true, a.ascii);
+        // Let go at once: the moves made meanwhile must not carry its Ctrl.
+        if (action == kPadDropWeapon) press_slot(slot, false);
     } else if (sent_[slot]) {
         // The key sent at the press is the one released, even if a menu opened meanwhile.
         const PadAction& a = *sent_[slot];
@@ -503,33 +564,34 @@ void Gamepad::button(int b, bool pressed) {
         case SDL_CONTROLLER_BUTTON_DPAD_DOWN: direction(kPadDpadDown, pressed); break;
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT: direction(kPadDpadLeft, pressed); break;
         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: direction(kPadDpadRight, pressed); break;
-        case SDL_CONTROLLER_BUTTON_A: press_slot(kPadA, pressed); break;
-        case SDL_CONTROLLER_BUTTON_B: press_slot(kPadB, pressed); break;
-        case SDL_CONTROLLER_BUTTON_X: press_slot(kPadX, pressed); break;
-        case SDL_CONTROLLER_BUTTON_Y: press_slot(kPadY, pressed); break;
-        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: press_slot(kPadLeftBumper, pressed); break;
+        case SDL_CONTROLLER_BUTTON_A: input(kPadA, pressed); break;
+        case SDL_CONTROLLER_BUTTON_B: input(kPadB, pressed); break;
+        case SDL_CONTROLLER_BUTTON_X: input(kPadX, pressed); break;
+        case SDL_CONTROLLER_BUTTON_Y: input(kPadY, pressed); break;
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: input(kPadLeftBumper, pressed); break;
         case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:
             // With the roll combo, RB held with a flick of the left stick is
             // a move; RB let go without one is its own action (the roll right
             // by default), sent then.
-            if (pressed && roll_combo_ && directional_active()) {
+            if (pressed && roll_combo_ && directional_active() && combo_action(kPadRightBumper) < 0) {
+                down_[kPadRightBumper] = true;
                 roll_held_ = true;
                 roll_flicked_ = false;
             } else if (!pressed && roll_held_) {
-                roll_held_ = false;
+                roll_held_ = down_[kPadRightBumper] = false;
                 roll_direction_.reset();
                 if (!roll_flicked_) {
                     press_slot(kPadRightBumper, true);
                     press_slot(kPadRightBumper, false);
                 }
             } else {
-                press_slot(kPadRightBumper, pressed);
+                input(kPadRightBumper, pressed);
             }
             break;
-        case SDL_CONTROLLER_BUTTON_LEFTSTICK: press_slot(kPadLeftStick, pressed); break;
-        case SDL_CONTROLLER_BUTTON_RIGHTSTICK: press_slot(kPadRightStick, pressed); break;
-        case SDL_CONTROLLER_BUTTON_START: press_slot(kPadStart, pressed); break;
-        case SDL_CONTROLLER_BUTTON_BACK: press_slot(kPadBack, pressed); break;
+        case SDL_CONTROLLER_BUTTON_LEFTSTICK: input(kPadLeftStick, pressed); break;
+        case SDL_CONTROLLER_BUTTON_RIGHTSTICK: input(kPadRightStick, pressed); break;
+        case SDL_CONTROLLER_BUTTON_START: input(kPadStart, pressed); break;
+        case SDL_CONTROLLER_BUTTON_BACK: input(kPadBack, pressed); break;
         default: break;
     }
 }
@@ -578,8 +640,8 @@ void Gamepad::axis(int a, int value) {
     }
 }
 
-std::vector<int> Gamepad::take_captured() {
-    std::vector<int> out;
+std::vector<PadInput> Gamepad::take_captured() {
+    std::vector<PadInput> out;
     out.swap(captured_);
     return out;
 }

@@ -206,7 +206,7 @@ public:
     void mouse_up(int x, int y) override { s_.mouse_up(x, y); }
     void update(std::uint32_t ticks) override { s_.update(ticks); }
     bool waiting_for_pad() const override { return s_.waiting_for_pad(); }
-    void pad_button(int button) override { s_.pad_button(button); }
+    void pad_button(PadInput input) override { s_.pad_button(input); }
     bool waiting_for_key() const override { return s_.waiting_for_key(); }
     void key_input(int input) override { s_.key_input(input); }
     bool closed() const override { return s_.closed(); }
@@ -768,9 +768,9 @@ bool Game::waiting_for_pad() const {
 bool Game::asks_yes_no() const { return !movie_ && !message_ && !menu_ && screen_ && screen_->asks_yes_no(); }
 
 // @orig none
-void Game::pad_button(int button) {
-    if (menu_) menu_->pad_button(button);
-    else if (screen_) screen_->pad_button(button);
+void Game::pad_button(PadInput input) {
+    if (menu_) menu_->pad_button(input);
+    else if (screen_) screen_->pad_button(input);
 }
 
 // @orig none: the keyboard screen's "press a key" (issue #34)

@@ -1270,9 +1270,17 @@ void test_options(const std::filesystem::path& data) {
         CHECK(!pad->waiting());
         game.pad_button(kPadY);  // not waiting: ignored
         CHECK(ps.button_of(kPadFire) == kPadX);
+        // A combination: fire leaves X, the two buttons keep their own actions.
+        press(game, 0x1C, false, 0x0D);
+        game.pad_button({kPadStart, kPadBack});  // quits the game: refused
+        CHECK(pad->waiting());
+        game.pad_button({kPadY, kPadLeftBumper});
+        CHECK(!pad->waiting() && ps.input_of(kPadFire) == (PadInput{kPadY, kPadLeftBumper}) && ps.buttons[kPadX] == kPadNone &&
+              ps.buttons[kPadY] == kPadNextWeapon && ps.buttons[kPadLeftBumper] == kPadRollLeft);
+        game.render(screen);
         // Delete unbinds the focused action.
         press(game, 0x53, true);
-        CHECK(ps.button_of(kPadFire) < 0);
+        CHECK(ps.input_of(kPadFire).button < 0);
         // The mouse: a click on a value binds, on a label only focuses.
         const auto v = pad->value_rect(2);
         game.mouse_button(true, v.x0 + 5, v.y0 + 5);
@@ -1605,7 +1613,11 @@ void test_menu_texts_fit(const std::filesystem::path& data) {
         for (const char* label : kPadButtonLabels) fits("controller button", GamepadScreen::kFont, tr(label), value_room);
         for (const char* label : {"NONE", "PRESS A KEY..."}) fits("controller value", GamepadScreen::kFont, tr(label), value_room);
         // The hints under the rows (font 7), inside the frames.
-        for (const char* hint : {"PRESS A BUTTON OR PUSH A STICK   ESC: CANCEL", "CLICK: ASSIGN A BUTTON   DEL: CLEAR"})
+        for (int held = 0; held < kPadFirstDirection; ++held)
+            for (int b = 0; b < kPadButtonCount; ++b)
+                if (const PadInput combo{b, held}; combo.is_combo())
+                    fits("controller combination", GamepadScreen::kFont, GamepadScreen::input_name(combo), value_room);
+        for (const char* hint : {"PRESS A BUTTON, OR HOLD ONE + ANOTHER   ESC: CANCEL", "CLICK: ASSIGN A BUTTON   DEL: CLEAR"})
             fits("controller hint", 7, tr(hint), 600 - 2 * 10);
         for (const char* hint : {"PRESS A KEY OR A MOUSE BUTTON   ESC: CANCEL", "CLICK: ASSIGN A KEY   DEL: CLEAR"})
             fits("keyboard hint", 7, tr(hint), 624 - 2 * 10);

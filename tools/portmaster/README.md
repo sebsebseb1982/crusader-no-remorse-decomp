@@ -67,7 +67,7 @@ The muOS front-end does not read them from the port: it shows the images of its 
 
 ## Gamepad
 
-The game reads the gamepad itself (SDL_GameController): `gptokeyb` is not used (its default keys doubled every input: RT also sent End, which moves backward). Select + Start quits the game. `CRUSADER_PAD_DEBUG=1` logs the gamepad to `log.txt`. The defaults are those of the "CONTROLLER" options screen, where each action can be reassigned (written to `data/CRUSADER.CFG`, keys `padmap`, `padaim`, `paddeadzone`):
+The game reads the gamepad itself (SDL_GameController): `gptokeyb` is not used (its default keys doubled every input: RT also sent End, which moves backward). Select + Start quits the game. `CRUSADER_PAD_DEBUG=1` logs the gamepad to `log.txt`. The defaults are those of the "CONTROLLER" options screen, where each action can be reassigned (written to `data/CRUSADER.CFG`, keys `padmap`, `padcombos`, `padaim`, `paddeadzone`):
 
 | Input | Action |
 |---|---|

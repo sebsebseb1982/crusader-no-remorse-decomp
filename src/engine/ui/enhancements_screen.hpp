@@ -135,8 +135,8 @@ public:
     void mouse_down(int x, int y);
     void update(std::uint32_t ticks);
     bool waiting() const { return pad_ && pad_->waiting(); }
-    void pad_button(int button) {
-        if (pad_) pad_->pad_button(button);
+    void pad_button(PadInput input) {
+        if (pad_) pad_->pad_button(input);
     }
     // The keyboard screen waits for a key or a mouse button to bind.
     bool waiting_for_key() const { return keys_ && keys_->waiting(); }
