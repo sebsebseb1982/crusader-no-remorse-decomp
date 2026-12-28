@@ -56,6 +56,10 @@ Supported versions: French 1.08 and US 1.23. The game writes its saves (`SAVEGAM
 
 The port's sources are in `tools/portmaster/port/` (`port.json`, `README.md`, `gameinfo.xml`, launcher, `cover.png`, `screenshot.png`).
 
+### Updating over Wi-Fi
+
+The game can also update itself over Wi-Fi: answer YES to its question about online updates, then choose UPDATE TO x.y.z in the main menu. It never touches `data/`, and does not replace the launcher `Crusader No Remorse.sh`. If no update shows up, `log.txt` says why.
+
 ### Artwork
 
 - `screenshot.png`: 640×480 in-game capture at native scale (what the console shows).

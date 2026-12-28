@@ -11,6 +11,7 @@
 #endif
 
 #include <cstddef>
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <system_error>
@@ -154,7 +155,9 @@ using CurlEasyInit = void* (*)();
 using CurlEasySetopt = int (*)(void*, int, ...);
 using CurlEasyPerform = int (*)(void*);
 using CurlEasyCleanup = void (*)(void*);
-constexpr int kOptWriteData = 10001, kOptUrl = 10002, kOptUserAgent = 10018, kOptWriteFunction = 20011;
+constexpr int kOptWriteData = 10001, kOptUrl = 10002, kOptErrorBuffer = 10010, kOptUserAgent = 10018,
+              kOptWriteFunction = 20011;
+constexpr std::size_t kErrorSize = 256;  // CURL_ERROR_SIZE
 constexpr int kOptFailOnError = 45, kOptFollowLocation = 52, kOptNoSignal = 99, kOptTimeoutMs = 155,
               kOptConnectTimeoutMs = 156, kOptMaxRedirs = 68, kOptLowSpeedLimit = 19, kOptLowSpeedTime = 20;
 
@@ -180,9 +183,15 @@ const Curl* curl() {
             if (c.init && c.setopt && c.perform && c.cleanup) return &c;
             dlclose(lib);
         }
+        std::fprintf(stderr, "no libcurl on this system: no search for a new version\n");
         return nullptr;
     }();
     return loaded;
+}
+
+// For the log: on a handheld, nothing else tells why there is no update.
+void log_failure(const std::string& url, int result, const char* why) {
+    std::fprintf(stderr, "cannot get %s: libcurl error %d %s\n", url.c_str(), result, why);
 }
 
 struct Body {
@@ -232,6 +241,8 @@ bool http_download(const std::string& url, const std::filesystem::path& file, st
         download.out.open(file, std::ios::binary | std::ios::trunc);
         download.progress = &progress;
         if (void* handle = download.out ? c->init() : nullptr) {
+            char why[kErrorSize] = {};
+            c->setopt(handle, kOptErrorBuffer, why);
             c->setopt(handle, kOptUrl, url.c_str());
             c->setopt(handle, kOptUserAgent, kUserAgent);
             c->setopt(handle, kOptWriteFunction, &write_file);
@@ -247,6 +258,7 @@ bool http_download(const std::string& url, const std::filesystem::path& file, st
             c->setopt(handle, kOptLowSpeedTime, static_cast<long>(timeout_ms / 1000 > 0 ? timeout_ms / 1000 : 1));
             const int result = c->perform(handle);
             c->cleanup(handle);
+            if (result != 0 && !download.stopped) log_failure(url, result, why);
             download.out.close();
             ok = result == 0 && !download.stopped && !download.out.fail() &&
                  (expected_size == 0 || download.written == expected_size);
@@ -266,6 +278,8 @@ std::optional<std::string> http_get(const std::string& url, int timeout_ms) {
     void* handle = c->init();
     if (!handle) return std::nullopt;
     Body body;
+    char why[kErrorSize] = {};
+    c->setopt(handle, kOptErrorBuffer, why);
     c->setopt(handle, kOptUrl, url.c_str());
     c->setopt(handle, kOptUserAgent, kUserAgent);
     c->setopt(handle, kOptWriteFunction, &write_body);
@@ -278,6 +292,7 @@ std::optional<std::string> http_get(const std::string& url, int timeout_ms) {
     c->setopt(handle, kOptTimeoutMs, static_cast<long>(timeout_ms) * 2);
     const int result = c->perform(handle);
     c->cleanup(handle);
+    if (result != 0) log_failure(url, result, why);
     if (result != 0 || body.too_big) return std::nullopt;
     return std::move(body.text);
 }

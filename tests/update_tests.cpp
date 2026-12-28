@@ -399,7 +399,37 @@ void check_install() {
         check((perms & fs::perms::owner_exec) != fs::perms::none, "tar.gz: executable bit");
 #endif
     }
-    // Without an archive for this system (PortMaster), or with a foreign one.
+    // A handheld: the package of PortMaster, whose other files are not for the folder of the game.
+    // The game files, the saves and CRUSADER.CFG are in data/.
+    {
+        Scratch scratch;
+        write_text(scratch.dir / "crusader-no-remorse", "OLDEXE");
+        write_text(scratch.dir / "conf/kept", "kept");
+        write_text(scratch.dir / "data/CRUSADER.CFG", "user options");
+        write_text(scratch.dir / "data/SAVEGAME/SAVEGAME.1", "a save");
+        FakeRelease release(vec(kPortMasterZip));
+        ReleaseAsset& asset = release.info.assets[0];
+        asset.name = "crusader-no-remorse-1.80.0-portmaster-aarch64.zip";
+        asset.url = std::string(kReleaseDownloadPrefix) + "v1.80.0/" + asset.name;
+        release.sums = sha256_hex(release.archive.data(), release.archive.size()) + "  " + asset.name + "\n";
+        SelfUpdater updater(release.hooks, scratch.dir, "crusader-no-remorse", "-portmaster-aarch64.zip");
+        check(updater.can_install(release.info), "handheld: possible");
+        updater.start(release.info, true);
+        check(updater.status().phase == UpdatePhase::kDone, "handheld: done");
+        check(read_text(scratch.dir / "crusader-no-remorse") == "NEWEXE\n" &&
+                  read_text(scratch.dir / "languages/fr/port.txt") == "NEW = NOUVEAU\n" &&
+                  read_text(scratch.dir / "cover.png") == "cover 2\n",
+              "handheld: new files");
+        check(read_text(scratch.dir / "data/CRUSADER.CFG") == "user options" &&
+                  read_text(scratch.dir / "data/SAVEGAME/SAVEGAME.1") == "a save" &&
+                  read_text(scratch.dir / "conf/kept") == "kept" &&
+                  !fs::exists(scratch.dir / "data/PUT_GAME_DATA_HERE.txt"),
+              "handheld: data/ and conf/ are not touched");
+        check(!fs::exists(scratch.dir / "Crusader No Remorse.sh") && !fs::exists(scratch.dir / "port.json") &&
+                  !fs::exists(scratch.dir / "README.md"),
+              "handheld: the files beside the folder are not installed");
+    }
+    // Without an archive for this system (Android), or with a foreign one.
     {
         Scratch scratch;
         FakeRelease release(vec(kZip));

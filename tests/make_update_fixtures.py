@@ -15,6 +15,20 @@ FILES = [  # (path, content, mode, method)
     ("pkg/crusader-no-remorse-editor.exe", exe("NEWEDITOR"), 0o755, "deflate"),
 ]
 
+# The layout of the PortMaster package (release.yml): files beside the folder, entries for the folders.
+PORTMASTER_FILES = [
+    ("README.md", b"readme 2\n", 0o644, "deflate"),
+    ("port.json", b"{}\n", 0o644, "deflate"),
+    ("crusader-no-remorse/", b"", 0o755, "store"),
+    ("crusader-no-remorse/data/", b"", 0o755, "store"),
+    ("crusader-no-remorse/data/PUT_GAME_DATA_HERE.txt", b"put the data here\n", 0o644, "deflate"),
+    ("crusader-no-remorse/languages/", b"", 0o755, "store"),
+    ("crusader-no-remorse/languages/fr/port.txt", b"NEW = NOUVEAU\n", 0o644, "deflate"),
+    ("crusader-no-remorse/cover.png", b"cover 2\n", 0o644, "deflate"),
+    ("crusader-no-remorse/crusader-no-remorse", b"NEWEXE\n", 0o755, "deflate"),
+    ("Crusader No Remorse.sh", b"#!/bin/bash\n", 0o755, "deflate"),
+]
+
 def make_zip(files, dirs=True):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
@@ -25,7 +39,7 @@ def make_zip(files, dirs=True):
         for path, content, mode, method in files:
             zi = zipfile.ZipInfo(path, date_time=(2026, 11, 25, 12, 0, 0))
             zi.compress_type = zipfile.ZIP_DEFLATED if method == "deflate" else zipfile.ZIP_STORED
-            zi.external_attr = (mode | 0o100000) << 16
+            zi.external_attr = ((mode | 0o40000) << 16) | 0x10 if path.endswith("/") else (mode | 0o100000) << 16
             zi.create_system = 3
             z.writestr(zi, content)
     return buf.getvalue()
@@ -71,6 +85,8 @@ out.append("// zip, deflate and stored entries, in this order: " + ", ".join(f[0
 out.append(array("kZip", zip_bytes))
 out.append("// a zip with the path pkg/../evil.txt")
 out.append(array("kEvilZip", evil))
+out.append("// a zip with the layout of the PortMaster package")
+out.append(array("kPortMasterZip", make_zip(PORTMASTER_FILES, dirs=False)))
 out.append("// the same files as a tar.gz (ustar), and a file with a long path (prefix)")
 out.append(array("kTarGz", targz))
 out.append("// raw deflate (dynamic Huffman) of text(); the digest of the text: " + hashlib.sha256(text).hexdigest())

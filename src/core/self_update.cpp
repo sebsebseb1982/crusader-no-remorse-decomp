@@ -144,6 +144,8 @@ const char* platform_archive_suffix() {
     return "-windows-x64.zip";
 #elif defined(__linux__) && defined(__x86_64__)
     return "-linux-x64.tar.gz";
+#elif defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+    return "-portmaster-aarch64.zip";
 #else
     return nullptr;
 #endif
