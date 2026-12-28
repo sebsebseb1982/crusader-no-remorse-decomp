@@ -6,6 +6,10 @@
 // system, "crusader-no-remorse-X.Y.Z-windows-x64.zip" or "...-linux-x64.tar.gz"
 // with a folder of the same name inside (the executables, languages/,
 // ceiling_lights/, data/PUT_GAME_DATA_HERE.txt, README.md), and SHA256SUMS.
+// The archive of the handhelds, "...-portmaster-aarch64.zip", has the layout
+// of PortMaster: the folder is "crusader-no-remorse", and the launcher and the
+// texts for PortMaster are beside it. They belong to other folders of the
+// console: not installed.
 //
 // The steps, on a thread of their own (SelfUpdater):
 //   1. SHA256SUMS of the release is read; the archive of this system is
@@ -48,8 +52,9 @@ namespace crusader {
 inline constexpr const char* kChecksumsAsset = "SHA256SUMS";
 
 // The end of the name of the archive made for this build's system
-// ("-windows-x64.zip", "-linux-x64.tar.gz"), null where releases ship none
-// (the aarch64 build of PortMaster handhelds is updated by PortMaster).
+// ("-windows-x64.zip", "-linux-x64.tar.gz", "-portmaster-aarch64.zip"), null
+// where there is none it can install (Android: only the system installs an
+// APK).
 const char* platform_archive_suffix();
 ArchiveFormat archive_format_of(std::string_view archive_name);
 
@@ -64,7 +69,8 @@ bool is_trusted_download_url(std::string_view url);
 std::optional<std::string> checksum_of(std::string_view sums, std::string_view name);
 
 // Where the archive's `path` is installed, relative to the install folder:
-// none for what is not installed (data/, folders, odd paths: "..", absolute,
+// none for what is not installed (data/, files beside the folder, folders,
+// odd paths: "..", absolute,
 // drive letters, hidden files).
 std::optional<std::string> install_path(std::string_view archive_path);
 

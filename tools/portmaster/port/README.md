@@ -65,6 +65,12 @@ Updating from a version that installed to `ports/crusader/` (with `ROMS/Ports/Cr
 rename that folder to `ports/crusader-no-remorse/` (your data and saves come along), delete
 the old `crusader` binary in it and the old `Crusader.sh` launcher, then install as above.
 
+## Updates
+
+The game can update itself over Wi-Fi: answer YES to its question about online updates, then choose
+UPDATE TO x.y.z in the main menu. It never touches `data/`, and does not replace the launcher
+`Crusader No Remorse.sh`. If no update shows up, `log.txt` says why.
+
 ## Controls
 
 | Input | Action |
