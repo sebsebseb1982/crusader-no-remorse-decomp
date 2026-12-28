@@ -174,6 +174,7 @@ void GamepadScreen::activate(int row) {
     }
 }
 
+// @orig none: port-only gamepad screen
 void GamepadScreen::pad_button(PadInput input) {
     if (!waiting_ || input.button < 0 || input.button >= kPadButtonCount) return;
     if (input.held >= 0 && !input.is_combo()) return;

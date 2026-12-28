@@ -218,6 +218,7 @@ struct PadSettings {
     }
     // Binds `action` to an input or a combination: its previous action is
     // unbound, and so is the input `action` was on (an action has one input).
+// @orig none: port-only gamepad settings
     void assign(PadInput input, int action) {
         unbind(action);
         if (input.held < 0) {
@@ -231,6 +232,7 @@ struct PadSettings {
     }
     // Takes `action` off its input: a button then does nothing, a direction
     // goes back to its role.
+// @orig none: port-only gamepad settings
     void unbind(int action) {
         combos[action] = {};
         for (int b = 0; b < kPadButtonCount; ++b) {
