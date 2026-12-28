@@ -140,6 +140,10 @@ struct GameState {
     std::uint16_t difficulty = 1;     // World::I_gameDifficulty
     std::uint16_t battery = 0;        // DS:7E1F, MainActor::I_getMaxEnergy
     std::uint32_t keycards = 0;       // DS:7E1B, bit n: keycard n (MainActor::I_hasKeycard)
+    // Port addition (GameConfig::keycard_display): the item frame (colour) of
+    // each keycard picked up, plus one; 0: not known yet (a saved game:
+    // World::resolve_keycard_frames). Not saved.
+    std::array<std::uint8_t, 32> keycard_frames{};
     // The 21-byte player block at DS:7E0E (saved game entry 20) as last
     // loaded; the fields the port keeps elsewhere are written over it when
     // saving (+2 stasis, +4 random seed, +0xB difficulty, +0xD keycards,
@@ -521,6 +525,12 @@ public:
     // current map only (DS:10FE; -1 before the first one); NPCs stay in it
     // across maps.
     void set_fixed(const FlexArchive* fixed) { fixed_ = fixed; }
+
+    // Port addition (issue #73): a saved game keeps the numbers of the
+    // keycards, not their colours. Gives each card owned without a colour in
+    // GameState::keycard_frames that of the card of its number laid in the
+    // current map (frame 0 when the map has none).
+    void resolve_keycard_frames();
     // STATIC/TRIG.DAT; computed values until it is set.
     void set_trig(const TrigTables* trig) { trig_ = trig; }
     const TrigTables& trig() const;

@@ -42,7 +42,9 @@
 //   the enemies hunt the player (hunt.hpp), "tir en mouvement"
 //   (GameConfig::fire_on_move): the player fires while he walks
 //   (moving_fire.hpp), "portee realiste" (GameConfig::realistic_reach):
-//   nothing is used through a wall (reach.hpp), "correctifs original"
+//   nothing is used through a wall (reach.hpp), "voir les passes"
+//   (GameConfig::keycard_display): the keycards owned, by the status bar
+//   (status_bar.hpp), "correctifs original"
 //   (GameConfig::fix_original_bugs): bugs of the original game's scripts are
 //   corrected, and "langue" (GameConfig::language): the
 //   language of the port's texts, auto (the data's), then the others offered
@@ -110,8 +112,8 @@ public:
         // Effects.
         Impact, Blood, Casings, BarrelLeaks, Debris, SmoothFalls, LaserSight, LaserColour,
         // Game.
-        Autosave, InstantQuickSave, AdvancedAi, FireOnMove, RealisticReach, FixBugs, Language, Updates, News, VoxelSilencer,
-        AnalogueMovement,
+        Autosave, InstantQuickSave, AdvancedAi, FireOnMove, RealisticReach, Keycards, FixBugs, Language, Updates, News,
+        VoxelSilencer, AnalogueMovement,
         // Bonus.
         Minigun, Railgun, Christmas, RemainsLoot,
         // No Regret (only offered when No Regret's data is found).

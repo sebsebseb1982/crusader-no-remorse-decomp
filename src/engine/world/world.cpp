@@ -410,6 +410,7 @@ std::size_t World::load_saved_items(const FlexArchive& save) {
     if (player.size() >= 0x0D) state.difficulty
  = static_cast<std::uint16_t>(player[0x0B] | player[0x0C] << 8);
     if (player.size() >= 0x11) state.keycards = read_u32(player, 0x0D);
+    state.keycard_frames.fill(0);
     if (player.size() >= 0x13) state.battery = static_cast<std::uint16_t>(player[0x11] | player[0x12] << 8);
     // +4: the state of SYSTEM.C's generator (DS:7E12), set back by
     // NPC_10f0_38dd through random_seed.

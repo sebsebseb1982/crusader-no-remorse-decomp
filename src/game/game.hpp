@@ -567,6 +567,7 @@ private:
     // Palette and cursor of the menu's difficulty screen when it opens or closes.
     void follow_menu_screen();
     void apply_status_bar_mouse_range();
+    void draw_keycards(Surface8& screen);
     void run_credits(std::uint32_t ticks_before);
     void play_end_credits();
     void open_menu(bool no_game);

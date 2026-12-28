@@ -56,7 +56,7 @@ constexpr std::string_view kEnhancementKeys[] = {
     "drawonaim", "preciseaim", "advancedai", "fireonmove", "realisticreach", "togglerun", "impactmarks", "bloodmarks", "goremode", "casings",
     "barrelleaks", "debris", "glassdebris", "scenerydebris", "lasersight", "lasercolor", "remainsloot", "language",
     "fixoriginalbugs", "vibration", "vibrationintensity", "frontroll", "crouchedsteps", "lightingquality", "christmas",
-    "voxelsilencer", "analoguemovement", "smoothfalls", "minigun", "railgun", "framelimit"
+    "voxelsilencer", "analoguemovement", "smoothfalls", "minigun", "railgun", "framelimit", "keycarddisplay"
 };
 
 // "lightingquality": low, medium, high (GameConfig::lighting_quality).
@@ -156,6 +156,7 @@ GameConfig GameConfig::parse(std::string_view text) {
         else if (key == "advancedai") c.advanced_ai = value == "true";
         else if (key == "fireonmove") c.fire_on_move = value == "true";
         else if (key == "instantquicksave") c.instant_quick_save = value == "true";
+        else if (key == "keycarddisplay") c.keycard_display = value == "true";
         else if (key == "realisticreach") c.realistic_reach = value == "true";
         else if (key == "togglerun") c.toggle_run = value == "true";
         else if (key == "impactmarks") c.impact_marks = value == "true";
@@ -290,6 +291,7 @@ GameConfig GameConfig::without_enhancements() const {
     out.follow_player = false;
     out.directional_move = out.directional_aim = out.draw_on_aim = out.precise_aim = false;
     out.instant_quick_save = false;
+    out.keycard_display = false;
     out.advanced_ai = out.fire_on_move = out.realistic_reach = false;
     out.toggle_run = false;
     out.native_resolution = out.widescreen_16_9 = false;
@@ -349,6 +351,8 @@ std::string GameConfig::text() const {
     else out.erase("fireonmove");
     if (instant_quick_save) out.set("instantquicksave", "true");
     else out.erase("instantquicksave");
+    if (keycard_display) out.set("keycarddisplay", "true");
+    else out.erase("keycarddisplay");
     if (realistic_reach) out.set("realisticreach", "true");
     else out.erase("realisticreach");
     out.set("togglerun", toggle_run ? "true" : "false");

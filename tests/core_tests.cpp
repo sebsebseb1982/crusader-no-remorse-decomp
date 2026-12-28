@@ -282,6 +282,12 @@ void check_config() {
     check(GameConfig::parse(instant.text()).instant_quick_save, "config instantquicksave on round trip");
     check(!instant.without_enhancements().instant_quick_save && !GameConfig::parse("").instant_quick_save,
           "config instantquicksave off");
+    GameConfig cards;
+    check(!cards.keycard_display && cards.text().find("keycarddisplay") == std::string::npos,
+          "config keycarddisplay default off");
+    cards.keycard_display = true;
+    check(GameConfig::parse(cards.text()).keycard_display, "config keycarddisplay on round trip");
+    check(!cards.without_enhancements().keycard_display, "config keycarddisplay off");
     // "fireonmove" (port addition): likewise.
     GameConfig moving = GameConfig::parse("followplayer=false\r\n");
     check(!moving.fire_on_move && moving.text().find("fireonmove") == std::string::npos, "config fireonmove default off");

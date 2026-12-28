@@ -5214,6 +5214,72 @@ void test_saved_busy_items(const std::filesystem::path& data) {
     CHECK(false);
 }
 
+// Port addition (GameConfig::keycard_display, issue #73): the keycards owned,
+// with the icon of each as picked up, right of the status bar where the screen
+// is wide enough, else above its inventory box. CRUSADER_TEST_SHOTS keeps the
+// pictures.
+void test_keycard_display(const std::filesystem::path& data) {
+    const auto dir = std::filesystem::temp_directory_path() / "crusader_keycard_display_test";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    std::filesystem::copy_file(test_saves(data) / "SAVEGAME.2", dir / "SAVEGAME.2");
+    const char* shots = std::getenv("CRUSADER_TEST_SHOTS");
+    Game game(data, test_saves(data));
+    game.set_save_dir(dir);
+    game.config().autosave = false;
+    game.config().keycard_display = false;
+    game.load_save(2);
+    settle(game);
+
+    // Pick up one card of each colour.
+    game.world().state.keycards = 0;
+    for (std::uint8_t frame = 0; frame < 4; ++frame) {
+        World& w = game.world();
+        const ObjId card = w.create(0x111, frame);
+        CHECK(card != 0);
+        if (!card) return;
+        w.get(card)->quality = static_cast<std::uint16_t>(20 + frame);
+        w.pop_to_coords(w.get(1)->x, w.get(1)->y, w.get(1)->z);
+        CHECK(add_item_cru(w, card, false));
+        CHECK(w.state.keycard_frames[20u + frame] == frame + 1);
+    }
+    for (int i = 0; i < 400; ++i) game.update(kFrameUs);  // the pickup list goes
+
+    for (const auto& [width, height, beside] :
+         {std::tuple{640, 480, false}, {854, 480, true}, {1280, 720, true}}) {
+        Surface8 without(width, height), with(width, height);
+        game.config().keycard_display = false;
+        game.render(without);
+        game.config().keycard_display = true;
+        game.render(with);
+        CHECK(with.pixels != without.pixels);
+        const auto box = game.status_bar().draw_keycards(without, game.world());
+        const int left = (width - Game::kScreenWidth) / 2;
+        CHECK(box.x0 >= 0 && box.x1 < width && box.y0 >= 0 && box.y1 < height);
+        CHECK(beside ? box.x0 > left + game.status_bar().box(4).x1 && box.y0 == height - 30
+                     : box.x0 == left + game.status_bar().box(2).x0 && box.y1 < height - 30);
+        if (shots) {
+            write_png(std::filesystem::path(shots) / ("keycards-" + std::to_string(width) + ".png"), with,
+                      game.palette());
+        }
+    }
+
+    // A saved game keeps the numbers only: the colours come from the map.
+    game.save_game(5);
+    game.load_save(5);
+    settle(game);
+    CHECK(game.world().state.keycards == (0xFu << 20));
+    CHECK(game.world().state.keycard_frames[20] == 0);
+    game.world().resolve_keycard_frames();
+    CHECK(game.world().state.keycard_frames[20] != 0);
+
+    // No card, no box.
+    Surface8 screen(1280, 720);
+    game.world().state.keycards = 0;
+    game.render(screen);
+    CHECK(game.status_bar().draw_keycards(screen, game.world()).x1 < 0);
+}
+
 // Port addition (GameConfig::instant_quick_save, issue #65): F5 saves and F4 and
 // F6 load at once, without a dialog; a key held acts once.
 void test_instant_quick_save(const std::filesystem::path& data) {
@@ -13306,6 +13372,10 @@ int run_tests(int argc, char** argv) {
     }
     if (argc > 2 && std::string(argv[2]) == "--instant-quick-save") {
         test_instant_quick_save(data);
+        return failures ? 1 : 0;
+    }
+    if (argc > 2 && std::string(argv[2]) == "--keycard-display") {
+        test_keycard_display(data);
         return failures ? 1 : 0;
     }
     if (argc > 2 && std::string(argv[2]) == "--autosave-question") {

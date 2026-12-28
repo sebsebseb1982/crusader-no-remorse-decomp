@@ -153,6 +153,7 @@ std::vector<std::uint16_t> register_npc_intrinsics(UCMachine& m, World& w, const
     // MainActor::I_clrKeycards (10F0:3D4B), MainActor::I_hasKeycard(n) (10F0:3CE8).
     m.set_intrinsic(0x079, [&w](UCMachine&, UCProcess&, Args) -> std::uint32_t {
         w.state.keycards = 0;
+        w.state.keycard_frames.fill(0);
         return 0;
     });
     m.set_intrinsic(0x0FD, [&w](UCMachine&, UCProcess&, Args a) -> std::uint32_t {

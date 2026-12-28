@@ -97,6 +97,9 @@ public:
     // (F5) and the quick loads (F4, F6) act at once, without the question
     // before nor the notice after.
     bool instant_quick_save = false;
+    // Port addition, written only when set: "keycarddisplay", a box of the
+    // keycards owned by the status bar (engine/ui/status_bar.hpp; issue #73).
+    bool keycard_display = false;
     // Port addition, written only when set: "realisticreach", the player does
     // not use, search nor pick up what is behind a wall or a window
     // (engine/world/reach.hpp).

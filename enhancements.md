@@ -32,6 +32,7 @@ The changes fall into four groups:
    - [7g. Laser sight](#7g-laser-sight)
    - [7h. Scenery debris](#7h-scenery-debris)
    - [7i. Smooth falls](#7i-smooth-falls)
+   - [7j. Keycard display](#7j-keycard-display)
 8. [Autosave](#8-autosave)
    - [8b. Language](#8b-language)
 9. [Toggle run](#9-toggle-run)
@@ -130,6 +131,7 @@ The original has nothing like it. This screen gathers every option the port adds
 | ADVANCED AI / IA AVANCEE | Enemies spot the player at once, look for where a shot came from, find their way to him, hunt him where they last saw him, take cover, step aside and kneel between two bursts, fall back when wounded and work as a group (section 9c); off by default | `advancedai` |
 | FIRE ON THE MOVE / TIR EN MOUVEMENT | The Silencer fires while he walks: advancing, retreating, stepping aside; not running (section 9d); off by default | `fireonmove` |
 | REALISTIC REACH / PORTEE REALISTE | Nothing is used, searched or picked up through a wall, a window or a closed door (section 9e); off by default | `realisticreach` |
+| KEYCARD DISPLAY / VOIR LES PASSES | A box of the keycards owned, by the status bar (section 7j); off by default | `keycarddisplay` |
 | ORIGINAL BUG FIXES / CORRECTIFS BUGS | Corrects bugs of the original game that can block a mission | `fixoriginalbugs` |
 | LANGUAGE / LANGUE | Cycles the language: AUTO → each folder of `languages` → AUTO; a language's game files need a restart (section 8b) | `language` |
 | UPDATES / MISES A JOUR | The main menu's notice of a newer version of the port (section 12c) | `checkupdates` |
@@ -816,6 +818,19 @@ In the original, whoever goes over an edge first hangs in the air for 20 ticks (
 - The steps stay the original's (`GravityProcess::step`): the same places every 4 ticks, the same collisions, the same landing. Between two of them he is shown on the way, at every tick, no further than what will stop him.
 - On a slow frame (2 ticks or more), the steps due are played one by one, instead of one step 2 to 4 times as far.
 - Only what the player controls. The jump itself, its frames and its distance do not change.
+
+---
+
+## 7j. Keycard display
+
+**Option:** KEYCARD DISPLAY / VOIR LES PASSES (`keycarddisplay`), GAME page, off by default (issue #73).
+**Files:** `src/engine/ui/status_bar.*`
+
+The original never shows which keycards the player owns. With the option, a box like those of the status bar holds one icon per card owned, that of the "picked up" strip, in the card's colour (orange, red, blue or green).
+
+- On a screen wide enough (854 x 480 and up), it is a sixth box, right of the energy box; else it sits above the inventory box.
+- It shows with the status bar, while the player controls the Silencer, once he owns a card. Many cards overlap a little.
+- A saved game keeps the numbers of the cards, not their colours: after a load, each card takes the colour of the card of its number in the current map.
 
 ---
 

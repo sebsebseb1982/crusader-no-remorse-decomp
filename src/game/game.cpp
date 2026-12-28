@@ -1583,6 +1583,7 @@ void Game::new_game(int difficulty) {
     world_->add_with_id(std::move(player));
     world_->set_npc_word(1, 0x00, 150);
     s.keycards = 0;
+    s.keycard_frames.fill(0);
     s.battery = 0;
     s.avatar_in_stasis = false;
 
@@ -3722,6 +3723,7 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
         if (screen.width >= kScreenWidth && screen.height >= kScreenHeight) {
             draw_window(screen, (screen.width - kScreenWidth) / 2, screen.height - kScreenHeight,
                         [this](Surface8& s) { status_bar_.draw(s, *world_); });
+            draw_keycards(screen);
         }
         return;
     }
@@ -3869,8 +3871,16 @@ void Game::render_view(Surface8& screen, RenderStats* stats, bool keep_view) {
     // The status bar is laid out for 640 pixels: centred at the bottom.
     draw_window(screen, ui_x_, screen.height - kScreenHeight,
                 [this](Surface8& s) { status_bar_.draw(s, *world_); });
+    draw_keycards(screen);
     // DISPLAY_1190_010f, not in the menu mode (DS:2CEE, set with DS:2D8F).
     if (!sprites_suspended_) pickup_area_.draw(screen, world_->state.pickups);
+}
+
+// @orig none: port addition (GameConfig::keycard_display, issue #73)
+void Game::draw_keycards(Surface8& screen) {
+    if (!played_config().keycard_display) return;
+    world_->resolve_keycard_frames();
+    status_bar_.draw_keycards(screen, *world_);
 }
 
 void Game::move_camera(std::int32_t dx, std::int32_t dy) {

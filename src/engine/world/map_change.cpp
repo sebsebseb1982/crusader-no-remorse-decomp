@@ -147,4 +147,25 @@ void World::teleport(ObjId npc, std::int32_t x, std::int32_t y, std::int32_t z, 
     }
 }
 
+// @orig none: port addition (issue #73)
+void World::resolve_keycard_frames() {
+    std::uint32_t unknown = 0;
+    for (int card = 0; card < 32; ++card) {
+        if (((state.keycards >> card) & 1) && !state.keycard_frames[static_cast<std::size_t>(card)])
+            unknown |= std::uint32_t{1} << card;
+    }
+    if (!unknown) return;
+    if (fixed_ && current_map() > 0) {
+        for (const FixedRecord& r : read_fixed_map(*fixed_, static_cast<std::size_t>(current_map()))) {
+            const int card = r.quality & 0xFF;
+            if (r.shape != 0x111 || card >= 32 || !((unknown >> card) & 1)) continue;
+            state.keycard_frames[static_cast<std::size_t>(card)] = static_cast<std::uint8_t>(r.frame + 1);
+            unknown &= ~(std::uint32_t{1} << card);
+        }
+    }
+    for (int card = 0; card < 32; ++card) {
+        if ((unknown >> card) & 1) state.keycard_frames[static_cast<std::size_t>(card)] = 1;
+    }
+}
+
 }  // namespace crusader

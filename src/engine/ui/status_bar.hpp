@@ -62,6 +62,16 @@ public:
     // Draws over the view when GameState::status_bar_visible is set.
     void draw(Surface8& screen, const World& world) const;
 
+    // Port addition (GameConfig::keycard_display, issue #73): a box of the
+    // keycards the player owns, each with the icon it had when picked up
+    // (pickup_list.hpp), its colour from GameState::keycard_frames
+    // (World::resolve_keycard_frames). `screen` is the whole screen, the bar
+    // centred at its bottom: the box is right of the bar where it fits, else
+    // above the inventory box. Nothing is drawn without a card, without the
+    // bar, or while another NPC is controlled. Returns the box in screen
+    // coordinates, empty (x1 < x0) when nothing is drawn.
+    Rect draw_keycards(Surface8& screen, const World& world) const;
+
     // What the boxes show, read from the world (exposed for tests).
     struct Contents {
         ObjId weapon = 0;

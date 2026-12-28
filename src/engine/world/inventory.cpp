@@ -147,7 +147,10 @@ bool add_item_cru(World& world, ObjId item_id, bool show) {
 
     if (shape == 0x111) {
         const int card = item->quality & 0xFF;
-        if (card < 0x20) world.state.keycards |= std::uint32_t{1} << card;
+        if (card < 0x20) {
+            world.state.keycards |= std::uint32_t{1} << card;
+            world.state.keycard_frames[static_cast<std::size_t>(card)] = static_cast<std::uint8_t>(item->frame + 1);
+        }
         shown();
         world.destroy(item_id);
         if (world.hooks().autosave) world.hooks().autosave();

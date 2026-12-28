@@ -284,6 +284,11 @@ void test_enhancements_pages() {
     CHECK(config.instant_quick_save);
     choose(screen, Entry::InstantQuickSave);
     CHECK(!config.instant_quick_save);
+    CHECK(!config.keycard_display);
+    choose(screen, Entry::Keycards);
+    CHECK(config.keycard_display);
+    choose(screen, Entry::Keycards);
+    CHECK(!config.keycard_display);
     CHECK(!config.fire_on_move);
     choose(screen, Entry::FireOnMove);
     CHECK(config.fire_on_move && !config.advanced_ai);

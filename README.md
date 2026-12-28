@@ -43,6 +43,7 @@ This repository contains **no game files**: you need your own copy of the origin
   - Fire on the move (Game page, off by default): the Silencer fires while he walks, forwards, backwards or sideways, with every weapon, instead of only standing still. He does not fire running.
   - Smooth falls (Effects page, off by default): dropping to a lower floor, the Silencer no longer hangs in the air for a third of a second first, and moves at every frame instead of 15 times a second (`smoothfalls=true` in `CRUSADER.CFG`). See [enhancements.md](enhancements.md#7i-smooth-falls)
   - Realistic reach (Game page, off by default): the Silencer no longer uses switches and computers, searches chests or picks items up through walls, windows and closed doors (`realisticreach=true` in `CRUSADER.CFG`). See [enhancements.md](enhancements.md#9e-realistic-reach)
+  - Keycard display (Game page, off by default): a box by the status bar shows the keycards you own, with the same icon as when you pick them up: right of the bar on a wide screen, above the inventory box otherwise (`keycarddisplay=true` in `CRUSADER.CFG`). See [enhancements.md](enhancements.md#7j-keycard-display)
 - Fullscreen toggle: press **Alt+Enter** at any time to switch between windowed and fullscreen. The game starts the next time in the mode you left it in.
 
 ## No Regret moves (front roll, crouched steps)

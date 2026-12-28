@@ -94,8 +94,8 @@ constexpr Entry kEffectsEntries[] = {Entry::Impact,     Entry::Blood,      Entry
                                      Entry::BarrelLeaks, Entry::Debris,    Entry::SmoothFalls, Entry::LaserSight,
                                      Entry::LaserColour, Entry::Back};
 constexpr Entry kGameEntries[] = {Entry::Autosave, Entry::InstantQuickSave, Entry::AdvancedAi, Entry::FireOnMove,
-                                  Entry::RealisticReach, Entry::FixBugs, Entry::Language, Entry::Updates,
-                                  Entry::News, Entry::VoxelSilencer, Entry::Back};
+                                  Entry::RealisticReach, Entry::Keycards, Entry::FixBugs, Entry::Language,
+                                  Entry::Updates, Entry::News, Entry::VoxelSilencer, Entry::Back};
 constexpr Entry kBonusEntries[] = {Entry::Minigun, Entry::Railgun, Entry::RemainsLoot, Entry::Back};
 // From 24 to 31 December (EnhancementsScreen::set_christmas_option).
 constexpr Entry kBonusEntriesChristmas[] = {Entry::Minigun, Entry::Railgun, Entry::Christmas, Entry::RemainsLoot,
@@ -188,6 +188,7 @@ std::string EnhancementsScreen::option_name(Entry entry) {
     case Entry::AdvancedAi: return tr("ADVANCED AI");
     case Entry::FireOnMove: return tr("FIRE ON THE MOVE");
     case Entry::RealisticReach: return tr("REALISTIC REACH");
+    case Entry::Keycards: return tr("KEYCARD DISPLAY");
     case Entry::FixBugs: return tr("ORIGINAL BUG FIXES");
     case Entry::Language: return tr("LANGUAGE");
     case Entry::Updates: return tr("UPDATES");
@@ -399,6 +400,9 @@ void EnhancementsScreen::draw(Surface8& screen) const {
         case Entry::RealisticReach:
             on = config_->realistic_reach;
             break;
+        case Entry::Keycards:
+            on = config_->keycard_display;
+            break;
         case Entry::FixBugs:
             on = config_->fix_original_bugs;
             break;
@@ -440,7 +444,7 @@ void EnhancementsScreen::draw(Surface8& screen) const {
     if (page_ == Page::Game && language_needs_restart()) {
         const std::string note = tr("RESTART TO LOAD ITS GAME FILES");
         const int width = TextWriter(*fonts_, kFont).measure(note).width;
-        print_tinted(screen, *fonts_, (screen.width - width) / 2, panel_y1 + 30, note, kDimGreen);
+        print_tinted(screen, *fonts_, (screen.width - width) / 2, panel_y1 + 24, note, kDimGreen);
     }
     if (page_ == Page::Game && focus_ == row_of(Entry::VoxelSilencer)) {
         // Without its library, the option generates it from the game data
@@ -451,7 +455,7 @@ void EnhancementsScreen::draw(Surface8& screen) const {
                                  : config_->voxel_library_available ? tr("GAMEPAD RECOMMENDED")
                                                                      : tr("GENERATED ON FIRST USE");
         const int width = TextWriter(*fonts_, kFont).measure(note).width;
-        const int y = panel_y1 + (language_needs_restart() ? 56 : 30);
+        const int y = panel_y1 + (language_needs_restart() ? 44 : 30);
         print_tinted(screen, *fonts_, (screen.width - width) / 2, y, note, kDimGreen);
         if (generating) {
             constexpr int kBarWidth = 160, kBarHeight = 6;
@@ -588,6 +592,7 @@ void EnhancementsScreen::activate(int row) {
     case Entry::AdvancedAi: config_->advanced_ai = !config_->advanced_ai; break;
     case Entry::FireOnMove: config_->fire_on_move = !config_->fire_on_move; break;
     case Entry::RealisticReach: config_->realistic_reach = !config_->realistic_reach; break;
+    case Entry::Keycards: config_->keycard_display = !config_->keycard_display; break;
     case Entry::FixBugs: config_->fix_original_bugs = !config_->fix_original_bugs; break;
     case Entry::Language: {
         // The next language offered, back to the data's after the last.

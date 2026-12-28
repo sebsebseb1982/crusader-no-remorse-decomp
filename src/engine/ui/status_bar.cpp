@@ -2,6 +2,8 @@
 
 #include "engine/world/actor_anim.hpp"
 
+#include <algorithm>
+#include <bit>
 #include <string>
 
 namespace crusader {
@@ -15,6 +17,12 @@ constexpr std::uint8_t kHealthColour = 0x41;
 constexpr std::uint8_t kEnergyColour = 0xF5;
 constexpr int kAmmoFont = 15;
 constexpr int kItemFont = 12;
+constexpr int kScreenWidth = 640;
+constexpr int kScreenHeight = 480;
+constexpr std::uint16_t kCardShape = 5;  // the icon of the pickup list
+constexpr std::uint16_t kCardFrame = 13;
+constexpr int kCardStep = 13;            // between the icons, less when many
+constexpr int kCardMargin = 8;           // box edge to the first icon's centre
 
 // Equipment slot `slot_field` of the player's record (NPC_10f0_33b8 / 3420):
 // slot 0 means none.
@@ -89,6 +97,39 @@ StatusBar::Contents StatusBar::contents(const World& world) const {
         c.energy_width = static_cast<int>(std::uint32_t{energy} * kBarLength / 10000);
     }
     return c;
+}
+
+// @orig none: port addition (issue #73)
+StatusBar::Rect StatusBar::draw_keycards(Surface8& screen, const World& world) const {
+    const Rect none{0, 0, -1, -1};
+    const std::uint32_t cards = world.state.keycards;
+    if (!cards || !world.state.status_bar_visible || world.state.controlled_npc != kPlayer) return none;
+    const int width = boxes_[0].x1 - boxes_[0].x0 + 1;
+    const int height = boxes_[0].y1 - boxes_[0].y0 + 1;
+    const int bar_left = (screen.width - kScreenWidth) / 2;
+    const int bar_top = screen.height - kScreenHeight;
+    // A sixth box after the energy one, as far as the others are apart, closer
+    // when the screen is just wide enough.
+    const int spacing = boxes_[1].x0 - boxes_[0].x0;
+    int x = bar_left + std::min(boxes_[0].x0 + spacing * kBoxes, screen.width - bar_left - width - 2);
+    int y = bar_top + kTop;
+    if (x < bar_left + boxes_[kBoxes - 1].x1 + 2) {
+        x = bar_left + boxes_[2].x0;
+        y -= height + 2;
+    }
+    draw_gump(screen, kBoxShape, kBoxFrames[0], x, y, xform_);
+
+    const int count = std::popcount(cards);
+    const int room = width - 2 * kCardMargin;
+    const int step = count > 1 ? std::min(kCardStep, room / (count - 1)) : 0;
+    int cx = x + width / 2 - step * (count - 1) / 2;
+    for (int card = 0; card < 32; ++card) {
+        if (!((cards >> card) & 1)) continue;
+        const int frame = std::max(world.state.keycard_frames[static_cast<std::size_t>(card)] - 1, 0);
+        draw_gump(screen, kCardShape, static_cast<std::uint16_t>(kCardFrame + frame), cx, y + height / 2);
+        cx += step;
+    }
+    return {x, y, x + width - 1, y + height - 1};
 }
 
 // @orig 11B8:0192
