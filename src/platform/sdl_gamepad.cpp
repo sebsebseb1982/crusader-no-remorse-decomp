@@ -143,7 +143,7 @@ bool Gamepad::fire_partial() const {
 }
 
 bool Gamepad::quit_requested() const {
-    return held_[SDL_CONTROLLER_BUTTON_BACK] && held_[SDL_CONTROLLER_BUTTON_START];
+    return held_[SDL_CONTROLLER_BUTTON_START] && (held_[SDL_CONTROLLER_BUTTON_BACK] || held_[SDL_CONTROLLER_BUTTON_GUIDE]);
 }
 
 void Gamepad::release_all() {

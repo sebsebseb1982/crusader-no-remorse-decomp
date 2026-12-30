@@ -284,7 +284,7 @@ In menus, message boxes and screens, some inputs are **fixed**, whatever the bin
 - In **Weasel's shop**, A puts the item in the cart, down and up go to the ammunition and back to the weapons, B leaves the list; at "Are you sure you want to buy this?" and "Do you want anything else?", **A** answers yes and **B** no.
 
 ### 2.8 Quitting
-Holding **Select + Start** together quits the game. It is the only way out on handhelds (PortMaster), where `gptokeyb` is not used.
+Holding **Select + Start** or **M + Start** (the guide button) together quits the game. It is the only way out on handhelds (PortMaster), where `gptokeyb` is not used.
 
 ### 2.8b Save names without a keyboard (PortMaster)
 Handhelds have no keyboard to type a save's name, and the original refuses to save under an empty one. With **`--auto-save-names`**, which only the PortMaster launcher (`Crusader No Remorse.sh`) passes:
@@ -1417,7 +1417,7 @@ These differences are deliberate or not yet resolved. They are documented in the
 - `Crusader No Remorse.sh` launcher, which checks the data and logs to `log.txt`.
 - `port.json` and `gameinfo.xml` metadata.
 - The game reads the controller itself, **without `gptokeyb`**, whose default keys doubled every input.
-- Select + Start quits the game.
+- Select + Start or M + Start quits the game.
 - An update script over MTP for the RG40XX-H.
 
 **Releases and tests**

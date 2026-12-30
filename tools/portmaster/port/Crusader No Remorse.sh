@@ -42,8 +42,8 @@ fi
 
 chmod +x "$GAMEDIR/crusader-no-remorse"
 
-# The game reads the controller itself (SDL_GameController, Select + Start quits);
-# gptokeyb is not used: its default key mapping would double every input.
+# The game reads the controller itself (SDL_GameController; M + Start and Select +
+# Start quit); gptokeyb is not used: its default key mapping would double every input.
 # CRUSADER_PAD_DEBUG=1 logs the controller and its inputs in log.txt.
 # No keyboard to type a save's name: --auto-save-names proposes the date and
 # time, confirmed with A.

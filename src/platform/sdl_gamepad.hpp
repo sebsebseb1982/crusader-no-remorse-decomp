@@ -135,8 +135,9 @@ public:
     // (GameState::fire_partial); a trigger pressed to the end fires it.
     bool fire_partial() const;
 
-    // Select + Start held together: the way out on handhelds, where nothing
-    // else (PortMaster's gptokeyb is not used) can quit the game.
+    // Select + Start, or Guide + Start (M + Start on Anbernic handhelds, the exit
+    // hotkey of the other games there), held together: the way out on handhelds,
+    // where nothing else (PortMaster's gptokeyb is not used) can quit the game.
     bool quit_requested() const;
 
 private:

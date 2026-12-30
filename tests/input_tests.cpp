@@ -465,6 +465,20 @@ void test_gamepad() {
 // Directional movement: the left stick keeps the keypad's absolute screen
 // directions with the weapon out, and strafes (Alt + arrow, relative to the
 // aim) only while the right stick aims.
+// Select + Start and M (Guide) + Start quit, held together only.
+void test_gamepad_quit() {
+    for (const auto other : {SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_GUIDE}) {
+        Gamepad pad;
+        pad.feed(button(SDL_CONTROLLERBUTTONDOWN, other));
+        CHECK(!pad.quit_requested());
+        pad.feed(button(SDL_CONTROLLERBUTTONUP, other));
+        pad.feed(button(SDL_CONTROLLERBUTTONDOWN, SDL_CONTROLLER_BUTTON_START));
+        CHECK(!pad.quit_requested());
+        pad.feed(button(SDL_CONTROLLERBUTTONDOWN, other));
+        CHECK(pad.quit_requested());
+    }
+}
+
 void test_gamepad_directional_weapon_out() {
     Gamepad pad;
     pad.set_directional(true);
@@ -1181,6 +1195,7 @@ int main() {
     test_mouse_queue();
     test_gamepad();
     test_gamepad_combos();
+    test_gamepad_quit();
     test_gamepad_directional_weapon_out();
     test_gamepad_directional_release();
     test_gamepad_directional_snapback();
