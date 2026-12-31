@@ -22,7 +22,9 @@ Use both options with a gamepad for continuous movement, aiming and animation. T
 
 **Wall sliding.** In eight-direction movement, the original walk and run startup could try a nearby sideways position when a stride would hit scenery. Analogue movement checks the actual path of each stride, so holding an oblique angle into a wall could leave the Silencer stuck. On a blocked stride, the game tries to keep the part of the motion that runs along the wall, so the walking animation and movement can continue without a sideways jump.
 
-**Spider-bomb controls.** With directional movement enabled, the stick sends absolute movement commands. The analogue locomotion code treats those commands as a request to rise from a crouch and move, which could make the Silencer stand up and walk during spider-bomb control. The original spider script steers using the crouched Silencer's aim. While that script is active, the port suspends directional movement and aiming and routes horizontal left-stick input to the original relative turns. The Silencer stays crouched while the bomb changes direction.
+**Spider-bomb controls.** With directional movement enabled, the stick sends absolute movement commands. The analogue locomotion code treats those commands as a request to rise from a crouch and move, which could make the Silencer stand up and walk during spider-bomb control. The original spider script steers using the crouched Silencer's aim. While that script is active, the port suspends directional movement and aiming and routes horizontal left-stick input to the original relative turns. The Silencer stays crouched while the bomb changes direction, and the other movement keys and the jump do nothing until the bomb is gone.
+
+The same lock applies without Analogue Movement, where Directional Move (or the forward key) made him stand up and walk off while the bomb went on. There the right stick and the mouse still aim the bomb.
 
 ## Optional forward roll
 

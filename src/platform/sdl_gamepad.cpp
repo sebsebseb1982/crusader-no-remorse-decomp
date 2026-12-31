@@ -265,8 +265,14 @@ void Gamepad::refresh_arrows() {
 // down or up like a button's.
 void Gamepad::direction(int slot, bool on) {
     active_[slot] = on;
-    if (!(spider_control_ && slot >= kPadLeftStickUp && slot <= kPadRightStickRight)) input(slot, on);
+    if (!held_for_spider(slot)) input(slot, on);
     refresh_arrows();
+}
+
+// @orig none: port addition, the sticks while a spider bomb is steered
+bool Gamepad::held_for_spider(int slot) const {
+    if (slot >= kPadLeftStickUp && slot <= kPadLeftStickRight) return spider_control_;
+    return hold_aim_ && slot >= kPadRightStickUp && slot <= kPadRightStickRight;
 }
 
 // In menus the directions always act as the arrows and the mouse, so that
@@ -312,13 +318,19 @@ void Gamepad::set_directional_aim(bool on) {
 }
 
 // @orig none: analogue movement
-void Gamepad::set_spider_control(bool on) {
-    if (spider_control_ == on) return;
-    for (int s = kPadLeftStickUp; s <= kPadRightStickRight; ++s)
-        if (active_[s]) direction(s, false);
-    spider_control_ = on;
-    sync_left_stick();
-    sync_right_stick();
+void Gamepad::set_spider_control(bool on, bool hold_aim) {
+    if (spider_control_ != on) {
+        for (int s = kPadLeftStickUp; s <= kPadLeftStickRight; ++s)
+            if (active_[s]) direction(s, false);
+        spider_control_ = on;
+        sync_left_stick();
+    }
+    if (hold_aim_ != hold_aim) {
+        for (int s = kPadRightStickUp; s <= kPadRightStickRight; ++s)
+            if (active_[s]) direction(s, false);
+        hold_aim_ = hold_aim;
+        sync_right_stick();
+    }
 }
 
 bool Gamepad::aim_stick(double* deg) const {
@@ -690,7 +702,7 @@ std::vector<KeyEvent> Gamepad::take_keys() {
 }
 
 void Gamepad::mouse_motion(double seconds, int* dx, int* dy) {
-    if (aim_directional_active() || spider_control_) {
+    if (aim_directional_active() || hold_aim_) {
         *dx = *dy = 0;
         rem_x_ = rem_y_ = 0;
         return;

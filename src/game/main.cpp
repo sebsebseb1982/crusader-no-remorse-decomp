@@ -1133,16 +1133,20 @@ int main(int argc, char** argv) {
             }
 #endif
             // The controller: A/B confirm/cancel in menus, its stick moves the mouse.
-            const bool spider = analogue_movement && game.spider_control_active();
-            const bool steer_player = analogue_movement && !spider && game.world().state.controlled_npc == 1;
+            // A spider bomb: the left stick only turns it. The right stick still
+            // aims it, except with analogue movement.
+            const bool spider = game.spider_control_active();
+            const bool hold_aim = analogue_movement && spider;
+            const bool analogue_player = analogue_movement && game.world().state.controlled_npc == 1;
+            const bool steer_player = analogue_player && !spider;
             gamepad.set_free_movement(steer_player);
             gamepad.update(SDL_GetTicks());  // the sticks, now that both axes of each are in
             gamepad.set_menu(!game.mouse_in_play());
             gamepad.set_question(game.asks_yes_no());
             gamepad.set_capture(game.waiting_for_pad());
-            gamepad.set_directional(!spider && (steer_player || game.played_config().directional_move));
-            gamepad.set_directional_aim(!spider && (steer_player || game.played_config().directional_aim));
-            gamepad.set_spider_control(spider && game.mouse_in_play());
+            gamepad.set_directional(analogue_player || game.played_config().directional_move);
+            gamepad.set_directional_aim(analogue_player || game.played_config().directional_aim);
+            gamepad.set_spider_control(spider && game.mouse_in_play(), hold_aim && game.mouse_in_play());
             gamepad.set_weapon_out(game.weapon_out());
             double aim_deg = 0;
             const bool aim_pushed = gamepad.aim_stick(&aim_deg);  // (argument order is unspecified)
